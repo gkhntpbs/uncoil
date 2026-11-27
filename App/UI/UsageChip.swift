@@ -121,6 +121,10 @@ struct UsageChip: View {
     @EnvironmentObject private var usage: UsageStore
     @EnvironmentObject private var settings: SettingsStore
     @State private var showCard = false
+    /// The account whose trust question is being answered in a terminal.
+    /// Presented from the chip, not the card: a sheet asked for from inside a
+    /// closing popover never appears.
+    @State private var trustTerminal: UsageTrustTarget?
     @State private var hovering = false
     /// Ticks while the card is open so "in 2h 14m" keeps counting rather than
     /// freezing at whatever it said when the popover appeared.
@@ -192,7 +196,8 @@ struct UsageChip: View {
         // the window: a popover asked for while it is still being assembled has
         // nothing to anchor to.
         .onAppear {
-            guard LaunchConfig.shared.usageFixture, UsageCardAutoOpen.claim() else { return }
+            guard LaunchConfig.shared.usageFixture || LaunchConfig.shared.usageFixtureTrust,
+                  UsageCardAutoOpen.claim() else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { showCard = true }
         }
         .popover(isPresented: $showCard, arrowEdge: .bottom) {
@@ -210,11 +215,23 @@ struct UsageChip: View {
                 },
                 onRefresh: {
                     Task { await usage.refresh(key: key, account: context, userInitiated: true) }
+                },
+                onFixTrust: {
+                    let target = UsageTrustTarget(
+                        key: key, account: context,
+                        accountName: account?.name ?? provider.displayName
+                    )
+                    showCard = false
+                    Task {
+                        let step = await UsageTrustRepair.reprobe(store: usage, key: key, account: context)
+                        if step == .openTerminal { trustTerminal = target }
+                    }
                 }
             )
             .sweepScrollers()
         }
         .dismissWithTransientPopups($showCard)
+        .usageTrustTerminal($trustTerminal, usage: usage, settings: settings)
         // Driven from the chip because the chip is what is on screen: a session
         // nobody is looking at costs nothing, and the loop stops with the view.
         .task(id: key) {

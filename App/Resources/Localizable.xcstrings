@@ -27402,7 +27402,197 @@
           }
         }
       }
+    },
+    "Claude Code is waiting for a one-time folder approval before it shows usage. Use Fix to approve Uncoil's usage folder. Previous usage is shown until a new reading succeeds." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code, kullanımı göstermeden önce tek seferlik bir klasör onayı bekliyor. Uncoil’in kullanım klasörünü onaylamak için Düzelt’i kullanın. Yeni bir okuma başarılı olana kadar önceki kullanım gösterilir."
+          }
+        }
+      }
+    },
+    "Claude Code asks once whether to trust the folder Uncoil reads usage from. Your login is fine. Use Fix to answer \"Yes, I trust this folder\" in a terminal, then refresh." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code, Uncoil’in kullanımı okuduğu klasöre güvenip güvenmediğinizi bir kez sorar. Girişinizde sorun yok. Bir terminalde \"Yes, I trust this folder\" yanıtını vermek için Düzelt’i kullanın, ardından yenileyin."
+          }
+        }
+      }
+    },
+    "Needs one-time folder approval" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tek seferlik klasör onayı gerekiyor"
+          }
+        }
+      }
+    },
+    "CLI not found" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI bulunamadı"
+          }
+        }
+      }
+    },
+    "Needs one-time approval" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tek seferlik onay gerekiyor"
+          }
+        }
+      }
+    },
+    "Read through the Keychain" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtar Zinciri üzerinden okunuyor"
+          }
+        }
+      }
+    },
+    "Not checked yet" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz kontrol edilmedi"
+          }
+        }
+      }
+    },
+    "Choose \"Yes, I trust this folder\", then type /exit." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"Yes, I trust this folder\" seçeneğini seçin, ardından /exit yazın."
+          }
+        }
+      }
+    },
+    "Fix" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzelt"
+          }
+        }
+      }
+    },
+    "Read usage again; if Claude Code still asks, open it in a terminal to approve the folder once." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanımı yeniden okur; Claude Code hâlâ soruyorsa klasörü bir kez onaylamanız için bir terminalde açar."
+          }
+        }
+      }
+    },
+    "Copy command" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komutu kopyala"
+          }
+        }
+      }
+    },
+    "Usage troubleshooting" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanım sorunlarını giderme"
+          }
+        }
+      }
+    },
+    "Claude Code asks once whether to trust the folder Uncoil reads usage from." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code, Uncoil’in kullanımı okuduğu klasöre güvenip güvenmediğinizi bir kez sorar."
+          }
+        }
+      }
+    },
+    "Usage is read by running the Claude CLI in a folder of Uncoil's own, with every tool disabled. Fix opens it there so you can approve that folder once; Uncoil never edits Claude's settings." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanım, Claude CLI tüm araçları kapalı olarak Uncoil’e ait bir klasörde çalıştırılarak okunur. Düzelt onu orada açar, böylece o klasörü bir kez onaylayabilirsiniz; Uncoil, Claude’un ayarlarını hiçbir zaman düzenlemez."
+          }
+        }
+      }
+    },
+    "Approve Uncoil's usage folder" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncoil’in kullanım klasörünü onaylayın"
+          }
+        }
+      }
+    },
+    "One time, per Claude account" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her Claude hesabı için bir kez"
+          }
+        }
+      }
+    },
+    "Settings — usage reading needs a one-time approval" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarlar — kullanım okuması tek seferlik bir onay bekliyor"
+          }
+        }
+      }
+    },
+    "Usage reading needs approval" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanım okuması onay bekliyor"
+          }
+        }
+      }
+    },
+    "Usage reading: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanım okuması: %@"
+          }
+        }
+      }
     }
-  },
+},
   "version" : "1.0"
 }

@@ -245,6 +245,7 @@ struct OnboardingCLIStep: View {
 /// second, isolated profile is a separate question, asked underneath.
 struct OnboardingAccountsStep: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var usage: UsageStore
     let onContinue: () -> Void
     let onSkip: () -> Void
     let onBack: () -> Void
@@ -363,6 +364,39 @@ struct OnboardingAccountsStep: View {
                 }
             }
             .padding(.top, 2)
+
+            if entry.profile.provider == .claude, isSignedIn {
+                usageRow(for: entry.profile)
+            }
+        }
+    }
+
+    /// Whether usage can be read for this login, probed in the background.
+    /// Not a step of its own: the one-time folder approval is a Fix beside
+    /// the account it belongs to.
+    @ViewBuilder
+    private func usageRow(for profile: AccountProfile) -> some View {
+        let target = UsageTrustTarget(
+            provider: profile.provider,
+            profile: profile,
+            profilesRoot: settings.profilesRootURL
+        )
+        let row = OnboardingAccountsUsageRow(
+            health: usage.probeHealth(for: target.key),
+            isRefreshing: usage.entry(for: target.key).isRefreshing
+        )
+        HStack(spacing: 10) {
+            Text(row.text)
+                .font(Theme.ui(.small))
+                .foregroundStyle(row.isReady ? Theme.ok : Theme.textDim)
+            if row.showsFix {
+                UsageTrustFixControls(target: target)
+            }
+        }
+        .padding(.top, 2)
+        .accessibilityIdentifier("onboarding.usageReading.\(profile.provider.rawValue)")
+        .task(id: target.id) {
+            await usage.refreshIfDue(key: target.key, account: target.account, activity: .background)
         }
     }
 
@@ -373,5 +407,18 @@ struct OnboardingAccountsStep: View {
         let profile = settings.addAccount(provider: provider, name: name)
         newAccountProvider = nil
         loggingIn = profile
+    }
+}
+
+/// The "Usage reading: …" line under a Claude login in the Accounts step.
+struct OnboardingAccountsUsageRow: Equatable {
+    var text: String
+    var showsFix: Bool
+    var isReady: Bool
+
+    init(health: UsageProbeHealth, isRefreshing: Bool) {
+        text = String(localized: "Usage reading: \(health.readingLabel(isRefreshing: isRefreshing))")
+        showsFix = health.needsTrustFix
+        isReady = health == .ok
     }
 }

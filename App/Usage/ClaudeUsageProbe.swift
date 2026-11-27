@@ -36,6 +36,10 @@ final class ClaudeUsageProbe {
         /// parsed. It cost eight seconds of a twenty-eight second probe to
         /// collect something nobody looked at.
         var includeStatus = false
+        /// The highest folder checked for project files before the trust
+        /// question is answered — Uncoil's data directory. Nil means the probe
+        /// folder's parent.
+        var trustBoundary: URL?
     }
 
     private let configuration: Configuration
@@ -46,10 +50,7 @@ final class ClaudeUsageProbe {
 
     /// Runs the probe and returns everything the CLI drew. Blocking.
     func run() throws -> String {
-        try FileManager.default.createDirectory(
-            at: configuration.workingDirectory, withIntermediateDirectories: true
-        )
-        try writeReadme()
+        try Self.prepareWorkingDirectory(configuration.workingDirectory)
 
         var master: Int32 = -1
         var slave: Int32 = -1
@@ -99,6 +100,30 @@ final class ClaudeUsageProbe {
 
     // MARK: - Conversation
 
+    private func converse(master: Int32) throws -> String {
+        let terminal = PTYProbeTerminal(master: master, maxBytes: configuration.maxBytes)
+        let boundary = configuration.trustBoundary
+            ?? configuration.workingDirectory.deletingLastPathComponent()
+        let directory = configuration.workingDirectory
+        return try Self.converse(
+            on: terminal,
+            timeout: configuration.timeout,
+            quietPeriod: configuration.quietPeriod,
+            includeStatus: configuration.includeStatus,
+            auditFolder: { ProbeDirectoryAudit.audit(directory, boundary: boundary) }
+        )
+    }
+
+    /// How long the first read waits for either the trust question or the
+    /// CLI's prompt before typing anyway. Only reached when neither is
+    /// recognised; a recognised prompt ends the wait at once.
+    static let firstScreenTimeout: TimeInterval = 6
+    /// How long one answer to the trust question is given to take effect
+    /// before it is sent once more.
+    static let trustAnswerTimeout: TimeInterval = 1.2
+    /// How long a recognised trust dialog is given to finish drawing.
+    static let trustDrawTimeout: TimeInterval = 2
+
     /// Sends the commands and reads until the panel is there and has stopped
     /// changing.
     ///
@@ -107,46 +132,66 @@ final class ClaudeUsageProbe {
     /// "Current session" is often incomplete. Waiting for the drawing to stop
     /// costs a second and is the difference between reading a panel and reading
     /// half of one.
-    private func converse(master: Int32) throws -> String {
-        var collected = Data()
-        let deadline = Date().addingTimeInterval(configuration.timeout)
+    ///
+    /// Static and terminal-agnostic so the whole script — the trust question
+    /// included — can be driven by a fake terminal and a fake clock.
+    static func converse(
+        on terminal: ProbeTerminal,
+        timeout: TimeInterval,
+        quietPeriod: TimeInterval,
+        includeStatus: Bool = false,
+        auditFolder: () -> ProbeDirectoryAudit.Result,
+        now: () -> Date = Date.init
+    ) throws -> String {
+        let deadline = now().addingTimeInterval(timeout)
+        func settle(until limit: Date) {
+            _ = terminal.read(until: { _ in false }, deadline: min(limit, now().addingTimeInterval(quietPeriod)))
+        }
 
         // Let the CLI draw its prompt before typing into it; a slash command
         // sent before the input exists is swallowed. A first run in this
-        // folder asks whether to trust it instead — on a Mac where nobody has
-        // answered that yet, `/usage` used to be typed into the question and
-        // the probe timed out. The default answer is "Yes, proceed", and the
-        // folder holds nothing but the README this probe wrote.
+        // folder asks whether to trust it instead, and `/usage` typed into that
+        // question is how the probe used to time out. The wait ends on either.
+        _ = terminal.read(until: { text in
+            ClaudeTrustPrompt.detect(text) != nil || ClaudeTrustPrompt.promptIsReady(text)
+        }, deadline: min(deadline, now().addingTimeInterval(firstScreenTimeout)))
+
         var answeredTrust = false
-        _ = readUntil(master: master, deadline: min(deadline, Date().addingTimeInterval(6)), into: &collected) { text in
-            Self.asksForTrust(text)
-        }
-        if Self.asksForTrust(String(decoding: collected, as: UTF8.self)) {
+        if ClaudeTrustPrompt.detect(terminal.output) != nil {
+            // Recognised from its first lines; the options, the cursor and any
+            // warning are drawn after. Judge the finished dialog, not the start
+            // of one.
+            _ = terminal.read(until: { ClaudeTrustPrompt.detect($0)?.focused != nil },
+                              deadline: min(deadline, now().addingTimeInterval(trustDrawTimeout)))
+            _ = terminal.read(until: { _ in false }, deadline: min(deadline, now().addingTimeInterval(0.4)))
+            let detection = ClaudeTrustPrompt.detect(terminal.output) ?? .init()
+            try answerTrust(detection, on: terminal, auditFolder: auditFolder, deadline: deadline, now: now)
             answeredTrust = true
-            write(master: master, text: "\r")
-            _ = readUntil(master: master, deadline: min(deadline, Date().addingTimeInterval(4)), into: &collected) { _ in false }
+        } else if ClaudeTrustPrompt.promptIsReady(terminal.output) {
+            // The prompt is drawn; a short pause lets the input box finish
+            // settling without spending the six seconds this used to cost.
+            _ = terminal.read(until: { _ in false }, deadline: min(deadline, now().addingTimeInterval(0.3)))
         }
 
-        write(master: master, text: "/usage\r")
+        terminal.write("/usage\r")
         var sawPanel = false
         // One retry: a slow first start can still swallow the first command.
-        let firstTry = min(deadline, Date().addingTimeInterval(10))
-        _ = readUntil(master: master, deadline: firstTry, into: &collected) { text in
-            sawPanel = ClaudeUsagePanelParser.panelIsPresent(text)
-            return sawPanel
-        }
-        if !sawPanel, Date() < deadline {
-            write(master: master, text: "\u{1b}")
-            write(master: master, text: "/usage\r")
-            _ = readUntil(master: master, deadline: deadline, into: &collected) { text in
-                sawPanel = ClaudeUsagePanelParser.panelIsPresent(text)
-                return sawPanel
-            }
+        let firstTry = min(deadline, now().addingTimeInterval(10))
+        sawPanel = terminal.read(until: { ClaudeUsagePanelParser.panelIsPresent($0) }, deadline: firstTry)
+        if !sawPanel, now() < deadline {
+            terminal.write("\u{1b}")
+            terminal.write("/usage\r")
+            sawPanel = terminal.read(until: { ClaudeUsagePanelParser.panelIsPresent($0) }, deadline: deadline)
         }
         if !sawPanel {
+            // A trust question that arrived after the first read: never
+            // answered blind, reported as what it is.
+            if !answeredTrust, ClaudeTrustPrompt.detect(terminal.output) != nil {
+                throw UsageFetchError(.workspaceTrustRequired, detail: "the trust question appeared late; open the probe folder once and answer it")
+            }
             // What the CLI was showing instead is the whole diagnosis — a login
             // prompt, an update notice, an error. Logged (redacted), not shown.
-            let tail = String(ClaudeUsagePanelParser.strippingANSI(String(decoding: collected, as: UTF8.self))
+            let tail = String(ClaudeUsagePanelParser.strippingANSI(terminal.output)
                 .split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
@@ -157,64 +202,96 @@ final class ClaudeUsageProbe {
         }
 
         if sawPanel {
-            settle(master: master, into: &collected, deadline: deadline)
+            settle(until: deadline)
         }
 
-        if configuration.includeStatus, Date() < deadline {
-            write(master: master, text: "/status\r")
-            let statusDeadline = min(deadline, Date().addingTimeInterval(8))
-            _ = readUntil(master: master, deadline: statusDeadline, into: &collected) { text in
+        if includeStatus, now() < deadline {
+            terminal.write("/status\r")
+            let statusDeadline = min(deadline, now().addingTimeInterval(8))
+            _ = terminal.read(until: { text in
                 text.lowercased().contains("account") || text.lowercased().contains("login")
-            }
-            settle(master: master, into: &collected, deadline: statusDeadline)
+            }, deadline: statusDeadline)
+            settle(until: statusDeadline)
         }
 
-        let text = String(decoding: collected, as: UTF8.self)
+        let text = terminal.output
         guard !text.isEmpty else {
             throw UsageFetchError(.timedOut, detail: "claude produced no output")
         }
         return text
     }
 
-    /// Reads until `isDone` sees what it is waiting for, or the deadline passes.
-    private func readUntil(
-        master: Int32,
+    /// Answers the trust question "yes" — only when that is safe and certain.
+    ///
+    /// Safe: the folder holds nothing but the probe's README, so trusting it
+    /// trusts nothing. Certain: the option the cursor is on can be read, and it
+    /// is the affirmative one by the time Return is pressed. Anything less and
+    /// the question is left for the user, because a keypress sent on a guess
+    /// is a keypress into whatever the CLI happens to be asking.
+    private static func answerTrust(
+        _ detection: ClaudeTrustPrompt.Detection,
+        on terminal: ProbeTerminal,
+        auditFolder: () -> ProbeDirectoryAudit.Result,
         deadline: Date,
-        into collected: inout Data,
-        isDone: (String) -> Bool
-    ) -> Bool {
-        var buffer = [UInt8](repeating: 0, count: 8192)
-        while Date() < deadline {
-            var readSet = fd_set()
-            fdZero(&readSet)
-            fdSet(master, &readSet)
-            var timeout = timeval(tv_sec: 0, tv_usec: 200_000)
-            let ready = select(master + 1, &readSet, nil, nil, &timeout)
-            if ready <= 0 { continue }
-
-            let count = read(master, &buffer, buffer.count)
-            // 0 is the child closing the terminal, -1 an error; either way
-            // there is nothing more coming.
-            guard count > 0 else { return false }
-            if collected.count < configuration.maxBytes {
-                collected.append(contentsOf: buffer[0..<count])
+        now: () -> Date
+    ) throws {
+        if case .notPristine(let reason) = auditFolder() {
+            throw UsageFetchError(.workspaceTrustRequired, detail: "probe folder is not pristine (\(reason)); not answering the trust question")
+        }
+        if detection.carriesWarning {
+            throw UsageFetchError(.workspaceTrustRequired, detail: "the trust question warns about configuration it would load; not answering it")
+        }
+        guard let focused = detection.focused, detection.options.contains(.affirmative) else {
+            throw UsageFetchError(.workspaceTrustRequired, detail: "could not tell which trust option is selected")
+        }
+        if focused != .affirmative {
+            // The CLI redraws only the cursor glyph when it moves — no option
+            // text — so the move is planned from the drawn order and each step
+            // confirmed by its echo. A step that lands wrong can only land on
+            // "No, exit", which closes the CLI without granting anything.
+            guard let steps = detection.stepsToAffirmative, steps != 0, abs(steps) <= 3 else {
+                throw UsageFetchError(.workspaceTrustRequired, detail: "could not tell where the trust option is")
             }
-            if isDone(String(decoding: collected, as: UTF8.self)) { return true }
+            let key = steps > 0 ? "\u{1b}[B" : "\u{1b}[A"
+            for _ in 0..<abs(steps) {
+                let mark = terminal.output.utf8.count
+                terminal.write(key)
+                let echoed = terminal.read(until: { text in
+                    let drawn = Self.output(text, since: mark)
+                    // Not ">": terminal queries such as `ESC[>0q` carry one.
+                    return drawn.contains("❯") || drawn.contains("›")
+                }, deadline: min(deadline, now().addingTimeInterval(trustAnswerTimeout)))
+                guard echoed else {
+                    throw UsageFetchError(.workspaceTrustRequired, detail: "could not move to the trust option")
+                }
+            }
         }
-        return false
+
+        // Once, and once more: a dialog that has only just opened can refuse
+        // input for a moment, and Return sent into that is simply lost.
+        for _ in 0..<2 {
+            let mark = terminal.output.utf8.count
+            terminal.write("\r")
+            let ready = terminal.read(until: { text in
+                ClaudeTrustPrompt.promptIsReady(Self.output(text, since: mark))
+            }, deadline: min(deadline, now().addingTimeInterval(trustAnswerTimeout)))
+            let after = Self.output(terminal.output, since: mark)
+            let visible = !ClaudeUsagePanelParser.strippingANSI(after)
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if ready || (visible && ClaudeTrustPrompt.detect(after) == nil) {
+                // Answered. Give the CLI a moment to draw its prompt.
+                _ = terminal.read(until: { text in
+                    ClaudeTrustPrompt.promptIsReady(Self.output(text, since: mark))
+                }, deadline: min(deadline, now().addingTimeInterval(4)))
+                return
+            }
+        }
+        throw UsageFetchError(.workspaceTrustRequired, detail: "the trust question did not accept the answer")
     }
 
-    /// Keeps reading while the output is still changing.
-    private func settle(master: Int32, into collected: inout Data, deadline: Date) {
-        let quietUntil = min(deadline, Date().addingTimeInterval(configuration.quietPeriod))
-        _ = readUntil(master: master, deadline: quietUntil, into: &collected) { _ in false }
-    }
-
-    private func write(master: Int32, text: String) {
-        let bytes = Array(text.utf8)
-        _ = bytes.withUnsafeBufferPointer { pointer in
-            Darwin.write(master, pointer.baseAddress, pointer.count)
-        }
+    /// The part of `text` that arrived after `mark` bytes.
+    private static func output(_ text: String, since mark: Int) -> String {
+        String(decoding: Array(text.utf8.dropFirst(mark)), as: UTF8.self)
     }
 
     // MARK: - Teardown
@@ -225,8 +302,8 @@ final class ClaudeUsageProbe {
     /// leaked one process per refresh would be worse than no probe: the leak
     /// would be invisible, and each copy holds a terminal open.
     private func terminate(pid: pid_t, master: Int32) {
-        write(master: master, text: "\u{0003}")           // ^C
-        write(master: master, text: "/exit\r")
+        PTYProbeTerminal.write(master: master, text: "\u{0003}")           // ^C
+        PTYProbeTerminal.write(master: master, text: "/exit\r")
         let deadline = Date().addingTimeInterval(1.5)
         var status: Int32 = 0
         while Date() < deadline {
@@ -291,16 +368,16 @@ final class ClaudeUsageProbe {
         return directories.joined(separator: ":")
     }
 
-    /// Claude's "do you trust the files in this folder?" question.
+    /// Claude's trust question, in any wording `ClaudeTrustPrompt` knows.
     static func asksForTrust(_ text: String) -> Bool {
-        let lowered = ClaudeUsagePanelParser.strippingANSI(text).lowercased()
-        return lowered.contains("trust the files")
-            || lowered.contains("do you trust")
-            || (lowered.contains("trust") && lowered.contains("yes, proceed"))
+        ClaudeTrustPrompt.detect(text) != nil
     }
 
-    private func writeReadme() throws {
-        let url = configuration.workingDirectory.appendingPathComponent("README.md")
+    /// Creates the probe folder with its README, if either is missing. Also
+    /// used by the Fix flow, which opens `claude` in the same folder.
+    static func prepareWorkingDirectory(_ directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("README.md")
         guard !FileManager.default.fileExists(atPath: url.path) else { return }
         let text = """
         # Uncoil usage probe
@@ -314,6 +391,75 @@ final class ClaudeUsageProbe {
         safe; it is created again the next time usage is read this way.
         """
         try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+// MARK: - Terminal
+
+/// The two things a screen-reading probe does with a terminal: read until it
+/// sees something, and type.
+///
+/// A protocol so the conversation — when to wait, when to answer, when to
+/// give up — can be tested against a scripted screen instead of a real CLI,
+/// and so the next probe that reads a TUI (Antigravity's `/usage`) is built on
+/// the same pieces rather than repeating the trust-dialog bug. Deliberately not
+/// `@MainActor`: probes block, and they run off the main actor.
+protocol ProbeTerminal: AnyObject {
+    /// Everything read so far.
+    var output: String { get }
+
+    /// Reads until `isDone` accepts the accumulated output, the deadline
+    /// passes, or the terminal closes. Returns whether `isDone` accepted it.
+    func read(until isDone: (String) -> Bool, deadline: Date) -> Bool
+
+    func write(_ text: String)
+}
+
+/// A `ProbeTerminal` over the master side of a pseudo-terminal.
+final class PTYProbeTerminal: ProbeTerminal {
+    private let master: Int32
+    private let maxBytes: Int
+    private var collected = Data()
+
+    init(master: Int32, maxBytes: Int) {
+        self.master = master
+        self.maxBytes = maxBytes
+    }
+
+    var output: String { String(decoding: collected, as: UTF8.self) }
+
+    func read(until isDone: (String) -> Bool, deadline: Date) -> Bool {
+        if isDone(output) { return true }
+        var buffer = [UInt8](repeating: 0, count: 8192)
+        while Date() < deadline {
+            var readSet = fd_set()
+            fdZero(&readSet)
+            fdSet(master, &readSet)
+            var timeout = timeval(tv_sec: 0, tv_usec: 200_000)
+            let ready = select(master + 1, &readSet, nil, nil, &timeout)
+            if ready <= 0 { continue }
+
+            let count = Darwin.read(master, &buffer, buffer.count)
+            // 0 is the child closing the terminal, -1 an error; either way
+            // there is nothing more coming.
+            guard count > 0 else { return false }
+            if collected.count < maxBytes {
+                collected.append(contentsOf: buffer[0..<count])
+            }
+            if isDone(output) { return true }
+        }
+        return false
+    }
+
+    func write(_ text: String) {
+        Self.write(master: master, text: text)
+    }
+
+    static func write(master: Int32, text: String) {
+        let bytes = Array(text.utf8)
+        _ = bytes.withUnsafeBufferPointer { pointer in
+            Darwin.write(master, pointer.baseAddress, pointer.count)
+        }
     }
 }
 

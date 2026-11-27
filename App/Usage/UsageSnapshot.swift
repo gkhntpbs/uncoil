@@ -169,6 +169,17 @@ enum UsageUnavailability: String, Codable, Equatable {
     case providerUnsupported
     /// Every strategy failed for a reason that may not last.
     case allStrategiesFailed
+    /// The CLI is waiting for a one-time "trust this folder" answer in the
+    /// folder Uncoil reads usage from. Fixed once, by the user.
+    case workspaceTrustRequired
+
+    /// Lenient on the way in. A raw value this build does not know — written
+    /// by a newer one — reads as a transient failure rather than failing the
+    /// whole snapshot, so a downgrade costs a reason, not the data.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = UsageUnavailability(rawValue: raw) ?? .allStrategiesFailed
+    }
 }
 
 // MARK: - Snapshot

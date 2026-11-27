@@ -1,25 +1,73 @@
 import SwiftUI
 import SwiftTerm
 
-/// Runs the provider's own browser-login flow (claude /login, codex login)
-/// in a small embedded terminal, scoped to the selected account profile's
-/// isolated config root. Credentials never touch Uncoil — the provider CLI
-/// stores them itself.
+/// Runs a provider CLI in a small embedded terminal, scoped to one account's
+/// isolated config root. Credentials and answers never touch Uncoil — the
+/// provider CLI stores them itself.
+///
+/// Two modes:
+/// - **login** runs the provider's own browser-login flow (`claude /login`,
+///   `codex login`).
+/// - **trust folder** runs `claude` in Uncoil's usage-probe folder, so the user
+///   can answer the CLI's one-time "trust this folder" question there. The CLI
+///   then records the answer in its own config; Uncoil never writes it.
 struct LoginTerminalSheet: View {
-    let profile: AccountProfile
+    enum Mode: Equatable {
+        case login
+        case trustFolder(URL)
+    }
+
+    let provider: AgentProvider
+    let accountName: String
+    let profile: AccountProfile?
+    /// The isolated config directory to run under; nil is the provider's
+    /// default home. Resolved from `profile` in login mode.
+    let configDirectory: URL?
+    let mode: Mode
     let onFinished: () -> Void
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
 
+    init(profile: AccountProfile, onFinished: @escaping () -> Void) {
+        self.provider = profile.provider
+        self.accountName = profile.name
+        self.profile = profile
+        self.configDirectory = nil
+        self.mode = .login
+        self.onFinished = onFinished
+    }
+
+    init(
+        trustFolder folder: URL,
+        provider: AgentProvider,
+        accountName: String,
+        configDirectory: URL?,
+        onFinished: @escaping () -> Void
+    ) {
+        self.provider = provider
+        self.accountName = accountName
+        self.profile = nil
+        self.configDirectory = configDirectory
+        self.mode = .trustFolder(folder)
+        self.onFinished = onFinished
+    }
+
+    private var instruction: String {
+        switch mode {
+        case .login: String(localized: "The flow opens your browser; close this window when it is done.")
+        case .trustFolder: UsageTrustRepair.instruction
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                ProviderMark(provider: profile.provider, size: 14)
+                ProviderMark(provider: provider, size: 14)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(profile.provider.displayName) · \(profile.name)")
+                    Text(verbatim: "\(provider.displayName) · \(accountName)")
                         .font(.headline)
                         .foregroundStyle(Theme.text)
-                    Text("The flow opens your browser; close this window when it is done.")
+                    Text(instruction)
                         .font(.caption)
                         .foregroundStyle(Theme.textDim)
                 }
@@ -30,7 +78,13 @@ struct LoginTerminalSheet: View {
 
             Divider().overlay(Theme.border)
 
-            LoginTerminalHost(profile: profile, settings: settings)
+            LoginTerminalHost(
+                provider: provider,
+                profile: profile,
+                configDirectory: configDirectory,
+                mode: mode,
+                settings: settings
+            )
                 .frame(minHeight: 340)
 
             Divider().overlay(Theme.border)
@@ -55,7 +109,10 @@ struct LoginTerminalSheet: View {
 }
 
 private struct LoginTerminalHost: NSViewRepresentable {
-    let profile: AccountProfile
+    let provider: AgentProvider
+    let profile: AccountProfile?
+    let configDirectory: URL?
+    let mode: LoginTerminalSheet.Mode
     let settings: SettingsStore
 
     func makeNSView(context: Context) -> LocalProcessTerminalView {
@@ -72,27 +129,39 @@ private struct LoginTerminalHost: NSViewRepresentable {
                 env.append("\(key)=\(value)")
             }
         }
-        if let key = profile.isolationEnvironmentKey,
-           let dir = profile.configDirectory(profilesRoot: settings.profilesRootURL) {
-            env.append("\(key)=\(dir.path)")
+        if let profile {
+            if let key = profile.isolationEnvironmentKey,
+               let dir = profile.configDirectory(profilesRoot: settings.profilesRootURL) {
+                env.append("\(key)=\(dir.path)")
+            }
+        } else if let configDirectory, provider == .claude {
+            env.append("CLAUDE_CONFIG_DIR=\(configDirectory.path)")
         }
 
         let shell = processEnv["SHELL"] ?? "/bin/zsh"
-        var command = profile.provider.loginCommand ?? ""
-        if let binary = settings.binaryPath(for: profile.provider),
-           let commandName = profile.provider.launchCommand {
-            command = command.replacingOccurrences(
-                of: commandName,
-                with: "\"\(binary)\"",
-                options: .anchored
-            )
+        let binary = settings.binaryPath(for: provider).map { "\"\($0)\"" }
+        let command: String
+        var directory = FileManager.default.homeDirectoryForCurrentUser.path
+        switch mode {
+        case .login:
+            var login = provider.loginCommand ?? ""
+            if let binary, let commandName = provider.launchCommand {
+                login = login.replacingOccurrences(of: commandName, with: binary, options: .anchored)
+            }
+            command = login
+        case .trustFolder(let folder):
+            try? ClaudeUsageProbe.prepareWorkingDirectory(folder)
+            // The CLI itself, with no prompt and no tools, in the folder whose
+            // question it asks. Answering it is the user's keypress.
+            command = "\(binary ?? provider.launchCommand ?? "claude") --allowed-tools \"\""
+            directory = folder.path
         }
         view.startProcess(
             executable: shell,
             args: ["-l", "-i", "-c", "exec \(command)"],
             environment: env,
             execName: nil,
-            currentDirectory: FileManager.default.homeDirectoryForCurrentUser.path
+            currentDirectory: directory
         )
         return view
     }

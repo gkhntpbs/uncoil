@@ -178,7 +178,7 @@ final class UsagePresentationTests: XCTestCase {
         let reasons: [UsageUnavailability] = [
             .noCredentials, .credentialsRejected, .planReportsNoQuota,
             .accountTierUnsupported, .authenticationTypeUnsupported,
-            .providerUnsupported, .allStrategiesFailed,
+            .providerUnsupported, .allStrategiesFailed, .workspaceTrustRequired,
         ]
         let sentences = reasons.map { UsageDisplay.explanation($0, provider: .claude) }
         XCTAssertEqual(Set(sentences).count, reasons.count)
@@ -242,5 +242,21 @@ final class UsagePresentationTests: XCTestCase {
 
     func testTheTooltipBeforeAnythingHasBeenReadSaysSo() {
         XCTAssertEqual(UsageDisplay.chipHelp(nil, now: now), "Usage has not been read yet.")
+    }
+
+    // MARK: - The trust question
+
+    /// The sentence names the fix and the exact option to choose, and says the
+    /// login is fine — the user's first guess would otherwise be the Keychain.
+    func testTrustExplanationNamesTheFix() {
+        let sentence = UsageDisplay.explanation(.workspaceTrustRequired, provider: .claude)
+        XCTAssertTrue(sentence.contains("Fix"), sentence)
+        XCTAssertTrue(sentence.contains("Yes, I trust this folder"), sentence)
+        XCTAssertTrue(sentence.contains("login is fine"), sentence)
+        XCTAssertFalse(sentence.contains("Keychain"), sentence)
+        XCTAssertEqual(UsageDisplay.shortReason(.workspaceTrustRequired), "Needs one-time folder approval")
+
+        let stale = UsageDisplay.refreshFailure("workspaceTrustRequired: could not tell which trust option is selected")
+        XCTAssertTrue(stale.contains("Fix"), stale)
     }
 }

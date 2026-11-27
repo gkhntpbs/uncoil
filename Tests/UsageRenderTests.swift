@@ -145,4 +145,33 @@ final class UsageRenderTests: XCTestCase {
 
         try write(view, size: NSSize(width: 332, height: 640), named: "usage-unavailable.png", into: directory)
     }
+
+    /// The trust state offers Fix; the other unavailable states do not, and
+    /// neither does a card nobody gave a Fix action to. Renders offscreen
+    /// either way, and writes the PNG when asked.
+    func testUnavailableTrustShowsFixButton() throws {
+        let account = AccountProfile(provider: .claude, name: "Default")
+        var trust = UsageEntry()
+        trust.snapshot = UsageFixture.trustRequired(now: now)
+        XCTAssertTrue(UsageCard.offersTrustFix(entry: trust, provider: .claude, account: account))
+
+        var noLogin = UsageEntry()
+        noLogin.snapshot = .unavailable(provider: .claude, reason: .noCredentials, source: .cache, updatedAt: now)
+        XCTAssertFalse(UsageCard.offersTrustFix(entry: noLogin, provider: .claude, account: account))
+        XCTAssertFalse(UsageCard.offersTrustFix(entry: UsageEntry(), provider: .claude, account: account))
+
+        let card = UsageCard(
+            provider: .claude, account: account, entry: trust, now: now,
+            onRefresh: {}, onFixTrust: {}
+        )
+        .background(Theme.bg)
+        let host = NSHostingView(rootView: card)
+        host.frame = NSRect(x: 0, y: 0, width: 300, height: 260)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(host.fittingSize.height, 0)
+
+        if let directory = ProcessInfo.processInfo.environment["UNCOIL_USAGE_SAMPLE_DIR"] {
+            try write(card, size: NSSize(width: 300, height: 260), named: "usage-card-trust.png", into: directory)
+        }
+    }
 }

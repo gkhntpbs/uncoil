@@ -88,6 +88,49 @@ final class UsageLiveProbeTests: XCTestCase {
         report("Claude — CLI panel", outcome)
     }
 
+    /// Answers the trust question for real, against a throwaway account.
+    ///
+    /// `UNCOIL_TRUST_SANDBOX` names an empty folder; the test makes a config
+    /// directory and a probe folder inside it, so the CLI's record is written
+    /// there and never into the user's own `.claude.json`. The sandbox account
+    /// is not logged in, so no panel is expected — only that the question was
+    /// answered (or, when a folder above holds Claude configuration, refused).
+    func testClaudeTrustAnswerInSandbox() throws {
+        try XCTSkipUnless(isEnabled, "Set UNCOIL_USAGE_LIVE=1 to run the live probes")
+        guard let sandbox = ProcessInfo.processInfo.environment["UNCOIL_TRUST_SANDBOX"],
+              let executable = AgentAdapterSupport.locateBinary("claude") else {
+            throw XCTSkip("Needs UNCOIL_TRUST_SANDBOX and an installed claude")
+        }
+        let root = URL(fileURLWithPath: sandbox, isDirectory: true)
+        let config = root.appendingPathComponent("cfg", isDirectory: true)
+        let data = root.appendingPathComponent("data", isDirectory: true)
+        let probe = data.appendingPathComponent("usage-probe", isDirectory: true)
+        try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+        // Past the first-run theme picker, which a fresh config shows before
+        // anything else. Written into the sandbox only.
+        try Data(#"{"hasCompletedOnboarding":true,"theme":"dark"}"#.utf8)
+            .write(to: config.appendingPathComponent(".claude.json"))
+
+        var outcome = "no error"
+        do {
+            _ = try ClaudeUsageProbe(configuration: .init(
+                executable: executable, workingDirectory: probe,
+                configDirectory: config, trustBoundary: data
+            )).run()
+        } catch let error as UsageFetchError {
+            outcome = error.summary
+        }
+        let record = ClaudeConfigPeek.trustAccepted(
+            configDirectory: config, home: root, probeDirectory: probe
+        )
+        print("trust sandbox: probe=\(outcome) record=\(record.map(String.init(describing:)) ?? "absent")")
+        if outcome.hasPrefix("workspaceTrustRequired") {
+            XCTAssertNotEqual(record, true, "a refused question must not leave an accepted record")
+        } else {
+            XCTAssertEqual(record, true, "the probe should have answered the trust question")
+        }
+    }
+
     /// Writes Codex's raw usage payload, with the keys kept and every value
     /// replaced by its type.
     ///

@@ -176,6 +176,40 @@ final class UsagePipelineTests: XCTestCase {
 
 // MARK: - Error classification
 
+/// Two Claude profiles have two trust records: the answer given for one
+/// config directory says nothing about the other.
+extension UsagePipelineTests {
+    private struct PerDirectoryProvider: UsageProvider {
+        var provider: AgentProvider { .claude }
+        let blocked: URL
+
+        func strategies(for account: UsageAccountContext, userInitiated: Bool) -> [UsageFetchStrategy] {
+            let result: Result<UsageSnapshot, UsageFetchError> = account.configDirectory == blocked
+                ? .failure(UsageFetchError(.workspaceTrustRequired))
+                : .success(snapshot(.claudeCLIProbe))
+            return [StubStrategy(source: .claudeCLIProbe, result: result, recorder: .init())]
+        }
+    }
+
+    @MainActor
+    func testTrustStateIsPerConfigDirectory() async {
+        let work = URL(fileURLWithPath: "/profiles/work")
+        let personal = URL(fileURLWithPath: "/profiles/personal")
+        let store = UsageStore(providers: [PerDirectoryProvider(blocked: work)], clock: clock)
+        let workKey = UsageKey(provider: .claude, accountID: UUID())
+        let personalKey = UsageKey(provider: .claude, accountID: UUID())
+
+        await store.refresh(key: workKey, account: UsageAccountContext(accountID: workKey.accountID, configDirectory: work), userInitiated: false)
+        await store.refresh(key: personalKey, account: UsageAccountContext(accountID: personalKey.accountID, configDirectory: personal), userInitiated: false)
+
+        XCTAssertEqual(store.probeHealth(for: workKey), .trustRequired(workKey))
+        XCTAssertEqual(store.probeHealth(for: personalKey), .ok)
+        XCTAssertEqual(store.trustRequiredKeys, [workKey])
+        // The Fix for the blocked account runs under that account's directory.
+        XCTAssertEqual(store.accountContexts[workKey]?.configDirectory, work)
+    }
+}
+
 final class UsageFetchErrorTests: XCTestCase {
 
     /// A failure of the route continues; a verdict about the account stops.

@@ -21,6 +21,9 @@ enum UsageDisplay {
         if error.hasPrefix("credentialsExpired") || error.hasPrefix("unauthorized") {
             return String(localized: "The saved login expired or was rejected. Sign in again with the agent CLI, then refresh here. You do not need to add a separate Uncoil account. Previous usage is shown until a new reading succeeds.")
         }
+        if error.hasPrefix(UsageFetchError.Kind.workspaceTrustRequired.rawValue) {
+            return String(localized: "Claude Code is waiting for a one-time folder approval before it shows usage. Use Fix to approve Uncoil's usage folder. Previous usage is shown until a new reading succeeds.")
+        }
         return String(localized: "Last refresh failed (\(error)); showing the previous reading.")
     }
 
@@ -187,6 +190,8 @@ enum UsageDisplay {
             String(localized: "Uncoil has no way to read usage for \(provider.displayName).")
         case .allStrategiesFailed:
             String(localized: "Could not reach \(provider.displayName) to read usage.")
+        case .workspaceTrustRequired:
+            String(localized: "Claude Code asks once whether to trust the folder Uncoil reads usage from. Your login is fine. Use Fix to answer \"Yes, I trust this folder\" in a terminal, then refresh.")
         }
     }
 
@@ -200,6 +205,7 @@ enum UsageDisplay {
         case .authenticationTypeUnsupported: String(localized: "Not reported for this sign-in")
         case .providerUnsupported: String(localized: "Not supported")
         case .allStrategiesFailed: String(localized: "Could not be read")
+        case .workspaceTrustRequired: String(localized: "Needs one-time folder approval")
         }
     }
 

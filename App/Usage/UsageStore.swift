@@ -40,6 +40,10 @@ final class UsageStore: ObservableObject {
 
     private var providers: [AgentProvider: UsageProvider] = [:]
     private var inFlight: [UsageKey: Task<UsageEntry, Never>] = [:]
+    /// The account each key was last read for — which config directory —
+    /// so a Fix and the diagnostics speak about the same account the reading
+    /// did. Two Claude profiles have two trust records.
+    private(set) var accountContexts: [UsageKey: UsageAccountContext] = [:]
     private var clock: () -> Date
 
     /// Where the Claude CLI probe runs. Fixed rather than temporary, so the
@@ -74,6 +78,9 @@ final class UsageStore: ObservableObject {
         if LaunchConfig.shared.usageFixture {
             seed(UsageFixture.snapshot(now: clock()), for: UsageFixture.key)
         }
+        if LaunchConfig.shared.usageFixtureTrust {
+            seed(UsageFixture.trustRequired(now: clock()), for: UsageFixture.key)
+        }
     }
 
     // MARK: - Reading
@@ -84,6 +91,23 @@ final class UsageStore: ObservableObject {
 
     func snapshot(for key: UsageKey) -> UsageSnapshot? {
         entries[key]?.snapshot
+    }
+
+    /// Whether the CLI route works for this account, from its last reading.
+    func probeHealth(for key: UsageKey) -> UsageProbeHealth {
+        UsageProbeHealth.evaluate(entry(for: key), key: key)
+    }
+
+    /// Accounts whose CLI is waiting for the one-time folder approval.
+    var trustRequiredKeys: [UsageKey] {
+        entries.keys
+            .filter { probeHealth(for: $0).needsTrustFix }
+            .sorted { ($0.accountID?.uuidString ?? "") < ($1.accountID?.uuidString ?? "") }
+    }
+
+    /// The folder the Claude CLI probe runs in.
+    var claudeProbeDirectory: URL {
+        (providers[.claude] as? ClaudeUsageProvider)?.probeDirectory ?? Self.defaultProbeDirectory()
     }
 
     /// Whether Uncoil has any route to this provider at all.
@@ -147,6 +171,7 @@ final class UsageStore: ObservableObject {
             entries[key] = entry
         }
 
+        accountContexts[key] = account
         var starting = entry(for: key)
         starting.isRefreshing = true
         entries[key] = starting
@@ -191,7 +216,7 @@ final class UsageStore: ObservableObject {
         if let snapshot = outcome.snapshot {
             entry.snapshot = snapshot
         } else if let previous = entry.snapshot {
-            entry.snapshot = previous.markedStale(error: outcome.lastError?.summary)
+            entry.snapshot = previous.markedStale(error: outcome.explainingError?.summary)
         } else {
             // Nothing before and nothing now. Recorded as unavailable with the
             // reason rather than left empty, so a caller can tell "never asked"
@@ -202,7 +227,7 @@ final class UsageStore: ObservableObject {
                 reason: unavailability(for: outcome),
                 source: outcome.attempts.last?.source ?? .cache,
                 updatedAt: now,
-                error: outcome.lastError?.summary
+                error: outcome.explainingError?.summary
             )
         }
 
@@ -212,6 +237,9 @@ final class UsageStore: ObservableObject {
     }
 
     private func unavailability(for outcome: UsageFetchOutcome) -> UsageUnavailability {
+        // Named before anything else: it is the one failure here the user can
+        // fix in a click, and the fallback's error would hide it.
+        if outcome.trustError != nil { return .workspaceTrustRequired }
         guard let error = outcome.lastError else {
             // Every strategy was skipped: nothing is installed or logged in.
             return .noCredentials
@@ -269,7 +297,17 @@ final class UsageStore: ObservableObject {
             lines.append("  \(attempt.source.rawValue): \(state) [\(String(format: "%.1f", attempt.duration))s]")
         }
         let refresh = entry.refresh
-        lines.append("  refresh: last=\(refresh.lastAttempt.map { ISO8601DateFormatter().string(from: $0) } ?? "never") failures=\(refresh.consecutiveFailures) blocked=\(refresh.authenticationBlocked)")
+        lines.append("  refresh: last=\(refresh.lastAttempt.map { ISO8601DateFormatter().string(from: $0) } ?? "never") failures=\(refresh.consecutiveFailures) blocked=\(refresh.authenticationBlocked) probe_health=\(probeHealth(for: key).code)")
+        if key.provider == .claude {
+            // Claude's own record, read and never written; a hint beside the
+            // probe's verdict, not a second opinion that overrides it.
+            let record = ClaudeConfigPeek.trustAccepted(
+                configDirectory: accountContexts[key]?.configDirectory,
+                home: FileManager.default.homeDirectoryForCurrentUser,
+                probeDirectory: claudeProbeDirectory
+            )
+            lines.append("  trust_record=\(record.map { $0 ? "accepted" : "declined" } ?? "absent")")
+        }
         if let snapshot = entry.snapshot {
             lines.append("  source: \(snapshot.source.rawValue), stale: \(snapshot.stale)")
             if let reason = snapshot.unavailable {

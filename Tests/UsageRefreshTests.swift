@@ -169,4 +169,26 @@ final class UsageRefreshPolicyTests: XCTestCase {
         )
         XCTAssertEqual(updated.nextReset, now.addingTimeInterval(60))
     }
+
+    // MARK: - The trust question
+
+    /// The CLI stopped on the folder trust question and the fallback then
+    /// failed on a missing credential. That is not a login problem, and
+    /// blocking would hold the next reading back for half an hour after the
+    /// user has answered.
+    func testTrustRequiredDoesNotSetAuthBlock() {
+        let outcome = UsageFetchOutcome(snapshot: nil, attempts: [
+            UsageAttempt(source: .claudeCLIProbe, skipped: false, succeeded: false,
+                         error: UsageFetchError(.workspaceTrustRequired), duration: 1),
+            UsageAttempt(source: .claudeOAuthAPI, skipped: false, succeeded: false,
+                         error: UsageFetchError(.credentialsMissing), duration: 0),
+        ])
+        let updated = UsageRefreshPolicy.after(state: .init(), outcome: outcome, now: now)
+        XCTAssertFalse(updated.authenticationBlocked)
+        XCTAssertEqual(updated.consecutiveFailures, 1)
+
+        // The same fallback failure on its own still blocks.
+        let keychainOnly = UsageFetchOutcome(snapshot: nil, attempts: [outcome.attempts[1]])
+        XCTAssertTrue(UsageRefreshPolicy.after(state: .init(), outcome: keychainOnly, now: now).authenticationBlocked)
+    }
 }

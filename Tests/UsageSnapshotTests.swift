@@ -142,4 +142,21 @@ final class UsageSnapshotTests: XCTestCase {
         let data = try JSONEncoder().encode(snapshot)
         XCTAssertEqual(try JSONDecoder().decode(UsageSnapshot.self, from: data), snapshot)
     }
+
+    /// A reason written by a newer build must not cost an older one the whole
+    /// snapshot: it reads as a transient failure instead.
+    func testUnknownUnavailabilityDecodesAsTransient() throws {
+        let snapshot = UsageSnapshot.unavailable(
+            provider: .claude, reason: .workspaceTrustRequired,
+            source: .claudeCLIProbe, updatedAt: .init(timeIntervalSince1970: 1_000)
+        )
+        let data = try JSONEncoder().encode(snapshot)
+        XCTAssertEqual(try JSONDecoder().decode(UsageSnapshot.self, from: data).unavailable, .workspaceTrustRequired)
+
+        let future = try XCTUnwrap(String(data: data, encoding: .utf8))
+            .replacingOccurrences(of: "workspaceTrustRequired", with: "somethingFromTheFuture")
+        let decoded = try JSONDecoder().decode(UsageSnapshot.self, from: Data(future.utf8))
+        XCTAssertEqual(decoded.unavailable, .allStrategiesFailed)
+        XCTAssertEqual(decoded.provider, .claude)
+    }
 }

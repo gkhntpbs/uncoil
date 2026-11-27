@@ -22,6 +22,10 @@ struct UsageFetchError: Error, Equatable {
         case transport
         case malformedResponse
         case processFailed
+        /// The CLI is asking whether to trust the probe folder, and the probe
+        /// could not — or would not — answer it. A route failure: the next
+        /// route may still answer, but the user is the one who can fix this.
+        case workspaceTrustRequired
         /// The provider answered, and the answer was "not for this account".
         case accountTierUnsupported
         case authenticationTypeUnsupported
@@ -44,7 +48,7 @@ struct UsageFetchError: Error, Equatable {
         switch kind {
         case .notApplicable, .credentialsMissing, .credentialsExpired,
              .unauthorized, .timedOut, .transport, .malformedResponse,
-             .processFailed:
+             .processFailed, .workspaceTrustRequired:
             true
         case .accountTierUnsupported, .authenticationTypeUnsupported,
              .planReportsNoQuota, .cancelled:
@@ -120,6 +124,19 @@ struct UsageFetchOutcome {
     var lastError: UsageFetchError? {
         attempts.reversed().first { !$0.skipped }?.error
     }
+
+    /// The trust question, when any route stopped on it.
+    ///
+    /// Preferred over `lastError` wherever a failure is explained: the CLI is
+    /// tried first, so when it stops on the trust question the *last* error is
+    /// whatever the fallback said — usually a Keychain it was not allowed to
+    /// read — and that sends the user to fix a login that is fine.
+    var trustError: UsageFetchError? {
+        attempts.first { $0.error?.kind == .workspaceTrustRequired }?.error
+    }
+
+    /// The error that best explains this outcome.
+    var explainingError: UsageFetchError? { trustError ?? lastError }
 }
 
 // MARK: - Pipeline

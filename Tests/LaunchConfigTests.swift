@@ -58,4 +58,21 @@ final class LaunchConfigTests: XCTestCase {
                 .attentionFixture
         )
     }
+
+    /// Its own boolean: `-usage-fixture` stays value-less and is not switched
+    /// on by the longer flag, and neither works outside a UI-testing launch.
+    func testTrustUsageFixtureFlag() {
+        XCTAssertFalse(LaunchConfig(arguments: ["Uncoil", "-usage-fixture-trust"]).usageFixtureTrust)
+        let trust = LaunchConfig(arguments: ["Uncoil", "-ui-testing", "-route", "session", "-usage-fixture-trust"])
+        XCTAssertTrue(trust.usageFixtureTrust)
+        XCTAssertFalse(trust.usageFixture)
+        XCTAssertEqual(trust.route, "session")
+        let plain = LaunchConfig(arguments: ["Uncoil", "-ui-testing", "-usage-fixture"])
+        XCTAssertTrue(plain.usageFixture)
+        XCTAssertFalse(plain.usageFixtureTrust)
+
+        let snapshot = UsageFixture.trustRequired(now: Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(snapshot.unavailable, .workspaceTrustRequired)
+        XCTAssertEqual(snapshot.provider, .claude)
+    }
 }

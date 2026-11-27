@@ -63,6 +63,11 @@ struct LaunchConfig {
     let attentionFixture: Bool
     /// Seeds synthetic usage snapshots and opens the usage card.
     let usageFixture: Bool
+    /// Seeds a Claude account whose CLI is waiting for the one-time folder
+    /// approval, and opens the card on it — the state the Fix button is for.
+    /// A separate boolean rather than a value for `-usage-fixture`, which is
+    /// value-less and is read wherever it appears.
+    let usageFixtureTrust: Bool
     /// Answers the handoff's "ask the outgoing agent" step with a stub script
     /// instead of a real CLI, so the whole ask-and-merge path runs in a test
     /// without a login or a quota. The path everything else takes is
@@ -108,6 +113,7 @@ struct LaunchConfig {
         // per band so both can be looked at without a subscription, and opens
         // the card, since a popover has no other way to be shown on demand.
         usageFixture = isUITesting && arguments.contains("-usage-fixture")
+        usageFixtureTrust = isUITesting && arguments.contains("-usage-fixture-trust")
         handoffAgentStub = isUITesting && arguments.contains("-handoff-agent-stub")
         notificationSelfTest = arguments.contains("-notification-selftest")
         fixture = Self.value(after: "-fixture", in: arguments)
@@ -552,6 +558,17 @@ enum UsageFixture {
             credits: UsageCredits(balance: 12.5, currency: "USD", summary: nil),
             source: .claudeOAuthAPI,
             updatedAt: now.addingTimeInterval(-140)
+        )
+    }
+
+    /// The default Claude account, stopped on the folder trust question.
+    static func trustRequired(now: Date) -> UsageSnapshot {
+        .unavailable(
+            provider: .claude,
+            reason: .workspaceTrustRequired,
+            source: .claudeCLIProbe,
+            updatedAt: now.addingTimeInterval(-40),
+            error: "workspaceTrustRequired: fixture"
         )
     }
 

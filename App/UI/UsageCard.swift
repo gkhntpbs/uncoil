@@ -20,6 +20,17 @@ struct UsageCard: View {
     /// handing it away from.
     var onHandOff: (() -> Void)?
     let onRefresh: () -> Void
+    /// Offered when the CLI is waiting for the one-time folder approval.
+    var onFixTrust: (() -> Void)? = nil
+
+    /// Whether the card shows its Fix button for this entry.
+    static func offersTrustFix(entry: UsageEntry, provider: AgentProvider, account: AccountProfile?) -> Bool {
+        UsageTrustRepair.isOffered(for: entry, key: UsageKey(provider: provider, accountID: account?.id))
+    }
+
+    private var showsTrustFix: Bool {
+        onFixTrust != nil && Self.offersTrustFix(entry: entry, provider: provider, account: account)
+    }
 
     private var snapshot: UsageSnapshot? { entry.snapshot }
 
@@ -41,6 +52,11 @@ struct UsageCard: View {
                 }
             } else {
                 unavailable
+            }
+
+            if showsTrustFix, let onFixTrust {
+                Divider().overlay(Theme.border)
+                trustFixRow(onFixTrust)
             }
 
             if let onHandOff, alert.state.isAlerting {
@@ -234,6 +250,7 @@ struct UsageCard: View {
         case .noCredentials, .credentialsRejected: "key"
         case .accountTierUnsupported, .authenticationTypeUnsupported, .providerUnsupported: "gauge-off"
         case .planReportsNoQuota: "infinity"
+        case .workspaceTrustRequired: "folder"
         case .allStrategiesFailed, .none: "cloud-off"
         }
     }
@@ -272,6 +289,28 @@ struct UsageCard: View {
         .buttonStyle(.pressable)
         .infoHelp(String(localized: "Continue this task with another agent or account. The handoff carries the branch, uncommitted changes, and a summary of decisions; you choose the destination before anything starts."))
         .accessibilityIdentifier("session.usageHandoff")
+    }
+
+    /// The way out of the trust question: read again, and if the CLI is
+    /// still asking, answer it once in a terminal.
+    private func trustFixRow(_ action: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(String(localized: "Approve Uncoil's usage folder"))
+                    .font(Theme.mono(.body, .medium))
+                    .foregroundStyle(Theme.text)
+                Text(String(localized: "One time, per Claude account"))
+                    .font(Theme.mono(.small))
+                    .foregroundStyle(Theme.textFaint)
+            }
+            Spacer(minLength: 6)
+            Button(String(localized: "Fix"), action: action)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityIdentifier("session.usageTrustFix")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
     }
 
     // MARK: - Footer

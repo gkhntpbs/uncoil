@@ -124,6 +124,10 @@ enum UsageRefreshPolicy {
         }
 
         updated.consecutiveFailures += 1
+        // The trust question is not a credential problem, even when the route
+        // after the CLI then failed on one: blocking would put a thirty-minute
+        // wait in front of the moment the user answers it.
+        if outcome.trustError != nil { return updated }
         if let error = outcome.lastError,
            error.kind == .credentialsExpired || error.kind == .unauthorized
             || error.kind == .credentialsMissing {

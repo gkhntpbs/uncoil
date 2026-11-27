@@ -16,4 +16,20 @@ enum SettingsAttention {
         default: SettingsView.Pane.agents.id
         }
     }
+
+    /// The same, with the usage reading's one-time folder approval counted.
+    ///
+    /// Updates keep the first claim on the click — they were there first and
+    /// they each have a page — and an approval on its own opens General, where
+    /// the usage troubleshooting list and its Fix button live. It is a setup
+    /// problem, so it badges Settings rather than the Attention Center.
+    static func pane(for pendingUpdates: [AgentProvider], usageTrustRequired: Bool) -> String? {
+        if let pane = pane(for: pendingUpdates) { return pane }
+        return usageTrustRequired ? SettingsView.Pane.general.id : nil
+    }
+
+    /// What the gear's badge counts.
+    static func badgeCount(pendingUpdates: [AgentProvider], usageTrustRequired: Bool) -> Int {
+        pendingUpdates.count + (usageTrustRequired ? 1 : 0)
+    }
 }

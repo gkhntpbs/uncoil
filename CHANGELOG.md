@@ -20,6 +20,33 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ## Unreleased
 
+### Added
+
+- A Fix button for Claude usage that is waiting on Claude Code's one-time
+  "trust this folder" question. It reads usage again, and if Claude Code is
+  still asking, opens `claude` in Uncoil's usage folder under that account so
+  you can choose "Yes, I trust this folder" once. "Copy command" gives the same
+  step for your own terminal. Uncoil never edits Claude's settings itself.
+- A "Usage troubleshooting" list in Settings › General shows whether usage can
+  be read for each Claude account, with Fix beside any account that needs the
+  approval. While one does, the Settings button shows a badge that opens this
+  list.
+- The onboarding Accounts step shows "Usage reading: Ready" or "Needs one-time
+  approval" under each signed-in Claude login, checked in the background.
+
+### Fixed
+
+- Claude usage no longer stays empty on Macs with a current Claude Code. The
+  usage reader didn't recognise the new wording of Claude Code's folder trust
+  question ("Quick safety check: Is this a project you created or one you
+  trust?"), typed `/usage` into it, and then reported a Keychain problem that
+  didn't exist. It now recognises the question and answers "Yes" only when
+  Uncoil's usage folder holds nothing but its own README and Claude Code shows
+  no warning. Otherwise the card says the folder needs a one-time approval and
+  offers Fix.
+- Usage readings start up to six seconds sooner. The reader no longer waits a
+  fixed time before typing when Claude Code's prompt is already showing.
+
 ## [0.5.1-edge.10] - 2026-11-20
 
 ### Fixed

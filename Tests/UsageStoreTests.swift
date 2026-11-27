@@ -396,3 +396,57 @@ final class UsageAccountIsolationTests: XCTestCase {
         XCTAssertEqual(cli?.isAvailable(), true)
     }
 }
+
+// MARK: - The trust question
+
+extension UsageStoreTests {
+    /// The CLI stops on the folder trust question and the Keychain fallback
+    /// then finds nothing. The explanation must be the trust question — the
+    /// one thing the user can fix in a click — not a Keychain they were never
+    /// going to be asked about on a timer.
+    func testTrustFailureWinsOverKeychainMiss() async {
+        let cli = ScriptedStrategy.Script([.failure(UsageFetchError(.workspaceTrustRequired, detail: "fixture"))])
+        let keychain = ScriptedStrategy.Script([.failure(UsageFetchError(.credentialsMissing, detail: "Keychain not readable"))])
+        let store = UsageStore(
+            providers: [StubProvider(provider: .claude) {
+                [ScriptedStrategy(source: .claudeCLIProbe, script: cli),
+                 ScriptedStrategy(source: .claudeOAuthAPI, script: keychain)]
+            }],
+            clock: { Date(timeIntervalSince1970: 1_700_000_000) }
+        )
+        let claude = UsageKey(provider: .claude, accountID: nil)
+
+        let entry = await store.refresh(key: claude, account: .providerDefault, userInitiated: false)
+
+        XCTAssertEqual(keychain.calls, 1, "the fallback is still tried")
+        XCTAssertEqual(entry.snapshot?.unavailable, .workspaceTrustRequired)
+        XCTAssertTrue(entry.snapshot?.error?.hasPrefix("workspaceTrustRequired") ?? false)
+        XCTAssertFalse(entry.refresh.authenticationBlocked)
+        XCTAssertEqual(store.probeHealth(for: claude), .trustRequired(claude))
+        XCTAssertEqual(store.trustRequiredKeys, [claude])
+        XCTAssertTrue(store.diagnostics(for: claude).contains("probe_health=trustRequired"))
+    }
+
+    /// With numbers already held, the stale marker carries the trust reason.
+    func testAStaleSnapshotExplainsTheTrustQuestion() async {
+        let cli = ScriptedStrategy.Script([
+            .success(snapshot(used: 20, at: 1_700_000_000)),
+            .failure(UsageFetchError(.workspaceTrustRequired)),
+        ])
+        let keychain = ScriptedStrategy.Script([.failure(UsageFetchError(.credentialsMissing))])
+        let store = UsageStore(
+            providers: [StubProvider(provider: .claude) {
+                [ScriptedStrategy(source: .claudeCLIProbe, script: cli),
+                 ScriptedStrategy(source: .claudeOAuthAPI, script: keychain)]
+            }],
+            clock: { Date(timeIntervalSince1970: 1_700_000_000) }
+        )
+        let claude = UsageKey(provider: .claude, accountID: nil)
+        await store.refresh(key: claude, account: .providerDefault, userInitiated: true)
+        let entry = await store.refresh(key: claude, account: .providerDefault, userInitiated: true)
+
+        XCTAssertTrue(entry.isStale)
+        XCTAssertTrue(entry.error?.hasPrefix("workspaceTrustRequired") ?? false, entry.error ?? "nil")
+        XCTAssertTrue(UsageTrustRepair.isOffered(for: entry, key: claude))
+    }
+}

@@ -22,6 +22,13 @@ struct SidebarView: View {
     /// anything, and a badge counting those would show a number that never
     /// went down.
     private var pendingUpdates: [AgentProvider] { settings.pendingCLIUpdates }
+    @EnvironmentObject private var usage: UsageStore
+    /// A Claude account whose usage reading is waiting for the one-time folder
+    /// approval. Counted on the same badge, because Settings is where it is fixed.
+    private var usageTrustRequired: Bool { !usage.trustRequiredKeys.isEmpty }
+    private var settingsBadgeCount: Int {
+        SettingsAttention.badgeCount(pendingUpdates: pendingUpdates, usageTrustRequired: usageTrustRequired)
+    }
 
     @State private var editingFolder: ProjectFolder?
     @State private var showCreateGroup = false
@@ -166,21 +173,25 @@ struct SidebarView: View {
             HStack(spacing: 2) {
                 RailButton(
                     iconName: "settings",
-                    help: pendingUpdates.isEmpty
-                        ? String(localized: "Settings")
-                        : String(localized: "Settings — \(pendingUpdates.count) agent updates waiting")
+                    help: !pendingUpdates.isEmpty
+                        ? String(localized: "Settings — \(pendingUpdates.count) agent updates waiting")
+                        : usageTrustRequired
+                            ? String(localized: "Settings — usage reading needs a one-time approval")
+                            : String(localized: "Settings")
                 ) {
                     // The badge is a pointer, so the click follows it: one
                     // agent with an update opens that agent's page, several
                     // open the list that marks each of them.
-                    if let pane = SettingsAttention.pane(for: pendingUpdates) {
+                    if let pane = SettingsAttention.pane(for: pendingUpdates, usageTrustRequired: usageTrustRequired) {
                         Router.shared.go(to: .settings(pane: pane))
                     }
                     openWindow(.settings)
                 }
                 .countBadge(
-                    pendingUpdates.count,
-                    label: String(localized: "\(pendingUpdates.count) updates waiting")
+                    settingsBadgeCount,
+                    label: pendingUpdates.isEmpty && usageTrustRequired
+                        ? String(localized: "Usage reading needs approval")
+                        : String(localized: "\(pendingUpdates.count) updates waiting")
                 )
                 .accessibilityIdentifier("sidebar.settingsButton")
                 RailButton(iconName: "plus", help: String(localized: "Add a project")) {

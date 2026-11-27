@@ -17,6 +17,12 @@ import Foundation
 /// Every wait is bounded and the child is killed on the way out through every
 /// exit, including the throwing ones. An orphaned `codex app-server` would
 /// otherwise accumulate one per failed refresh.
+///
+/// No folder-trust question can stall it. Claude's probe reads a TUI screen
+/// and once typed `/usage` into the CLI's "trust this folder?" dialog; this one
+/// speaks JSON-RPC to a process with no screen at all, so there is nothing to
+/// answer. A future probe that does read a TUI should be built on
+/// `ProbeTerminal` and a recogniser like `ClaudeTrustPrompt` from the start.
 final class CodexAppServerProbe {
     struct Configuration {
         var executable: String

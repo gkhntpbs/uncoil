@@ -41,6 +41,8 @@ struct QuotaSettingsSection: View {
                 }
             }
         }
+
+        UsageTroubleshootingSection()
     }
 
     private func binding<Value>(_ path: WritableKeyPath<QuotaOptimizationPrefs, Value>) -> Binding<Value> {
