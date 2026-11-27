@@ -9,6 +9,7 @@ enum ExtensionAgentID: String, Codable, CaseIterable, Identifiable, Sendable {
     case claudeCode
     case codex
     case geminiCLI
+    case antigravity
     case cursor
     case amp
     case opencode
@@ -52,7 +53,7 @@ enum ExtensionAgentID: String, Codable, CaseIterable, Identifiable, Sendable {
     /// are, so they are not equals of Claude Code and Codex. Grok CLI has its
     /// own adapter over the same TOML tables Codex uses.
     static var supported: [ExtensionAgentID] {
-        [.claudeCode, .codex, .geminiCLI, .cursor, .amp, .opencode, .grok, .hermes]
+        [.claudeCode, .codex, .antigravity, .geminiCLI, .cursor, .amp, .opencode, .grok, .hermes]
     }
 
     /// Agents Uncoil can also launch a session for.

@@ -399,6 +399,9 @@ struct MainWindow: View {
             settingsPanes: SettingsView.Pane.searchable.map { ($0.id, $0.title) },
             launcherProviders: { [weak settings] in
                 settings?.launcherProviders ?? AgentProvider.sessionKinds
+            },
+            offeredSessionKinds: { [weak settings] in
+                settings?.offeredSessionKinds ?? AgentProvider.sessionKinds
             }
         )
         syncPaletteSelection()

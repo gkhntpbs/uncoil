@@ -32,6 +32,7 @@ extension ExtensionAgentID {
         case .claudeCode: Theme.claude
         case .codex: Theme.codex
         case .geminiCLI: Theme.gemini
+        case .antigravity: Theme.antigravity
         case .cursor: Theme.cursor
         case .amp: Theme.amp
         case .opencode: Theme.opencode
@@ -72,6 +73,8 @@ struct AgentMark: View {
         case .claudeCode: ("ProviderMarkClaude", true, 1, 1)
         case .codex: ("ProviderMarkCodex", true, 1, 1)
         case .geminiCLI: ("ProviderMarkGemini", false, 1, 1)
+        // Google's own full-colour icon, drawn in its colours like Gemini's.
+        case .antigravity: ("ProviderMarkAntigravity", false, 1, 1)
         case .cursor: ("ProviderMarkCursor", true, 1, 1)
         case .opencode: ("ProviderMarkOpenCode", true, 1, 1)
         case .amp: ("ProviderMarkAmp", true, 281.0 / 144.0, 0.78)
@@ -108,6 +111,7 @@ struct ProviderMark: View {
         case .claude: ("ProviderMarkClaude", true)
         case .codex: ("ProviderMarkCodex", true)
         case .gemini: ("ProviderMarkGemini", false)
+        case .antigravity: ("ProviderMarkAntigravity", false)
         case .opencode: ("ProviderMarkOpenCode", true)
         case .grok: ("ProviderMarkGrok", true)
         case .hermes: ("ProviderMarkHermes", true)

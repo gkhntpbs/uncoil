@@ -91,7 +91,10 @@ final class HandoffService: ObservableObject {
                     provider: provider,
                     accountID: accountID,
                     accountName: name,
-                    remainingPercent: UsageDisplay.headlineRemaining(snapshot),
+                    // A figure read off a CLI's screen is advisory: it is not
+                    // a promise of room, so it ranks with the unknowns.
+                    remainingPercent: snapshot?.source.isBestEffort == true
+                        ? nil : UsageDisplay.headlineRemaining(snapshot),
                     isAlerting: evaluation.state.isAlerting
                 ))
             }

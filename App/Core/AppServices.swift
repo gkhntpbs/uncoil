@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import SwiftUI
 
@@ -32,6 +33,21 @@ final class AppServices {
 
     private init() {}
 
+    private var providerLifecycleObservation: AnyCancellable?
+
+    /// Feeds settings what the lifecycle decisions need and settings cannot
+    /// see: which providers the session records run, and which migrations the
+    /// ledger says were applied. Read-only; nothing migrates here.
+    private func startProviderLifecycle(projectStore: ProjectStore, settings: SettingsStore) {
+        settings.appliedProviderMigrations = ProviderMigrationLedger
+            .load(dataDirectory: ProjectStore.defaultDirectory()).appliedMigrationIDs
+        settings.refreshAPIKeyProviders()
+        providerLifecycleObservation = projectStore.$sessions
+            .map { Set($0.map(\.provider)) }
+            .removeDuplicates()
+            .sink { [weak settings] providers in settings?.providersInSessions = providers }
+    }
+
     /// Starts the app's services against the stores. Calling it again — from a
     /// second window, or from the same window appearing twice — does nothing.
     func startIfNeeded(
@@ -61,7 +77,8 @@ final class AppServices {
                         forProviderSessionID: event.sessionID,
                         cwd: event.cwd,
                         projectSessions: projects.sessions(for: project.id),
-                        project: project
+                        project: project,
+                        eventProvider: event.provider
                     )
                 },
                 touchSession: { id in
@@ -114,6 +131,7 @@ final class AppServices {
             }
         }
         RunRegistry.shared.connectSupervisor()
+        startProviderLifecycle(projectStore: projectStore, settings: settings)
         startControlPlane()
         // Drop directories whose sessions are gone. Once at start rather than
         // on a timer: the only thing that creates them is a session that no

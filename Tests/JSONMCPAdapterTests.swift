@@ -58,7 +58,7 @@ final class JSONMCPAdapterTests: XCTestCase {
         }
         XCTAssertEqual(
             ExtensionAgentID.launchable,
-            [.claudeCode, .codex, .geminiCLI, .cursor, .opencode, .grok, .hermes]
+            [.claudeCode, .codex, .geminiCLI, .antigravity, .cursor, .opencode, .grok, .hermes]
         )
     }
 

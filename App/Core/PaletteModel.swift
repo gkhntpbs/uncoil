@@ -117,6 +117,9 @@ struct PaletteContext {
     /// one-off session may be opened with — the same answer as everywhere else,
     /// so an agent that is not installed is not offered here either.
     var launcherProviders: [AgentProvider] = []
+    /// What "New Session" commands are offered for: every kind, minus a
+    /// legacy provider the user has not configured (`ProviderOffering`).
+    var offeredSessionKinds: [AgentProvider] = AgentProvider.sessionKinds
 }
 
 /// One place a captured task can land: a heading inside a task file.
@@ -406,7 +409,7 @@ enum PaletteEngine {
         // query equally.
         for project in ctx.projects {
             let rank = project.id == ctx.currentProjectID ? currentProjectRank : 0
-            for provider in AgentProvider.sessionKinds {
+            for provider in ctx.offeredSessionKinds {
                 items.append(PaletteItem(
                     id: "cmd.new.\(provider.rawValue).\(project.id)",
                     title: String(localized: "New Session: \(provider.displayName) [\(project.name)]"),
@@ -468,7 +471,7 @@ enum PaletteEngine {
                 rank: 10))
         }
 
-        for provider in AgentProvider.agents {
+        for provider in ctx.offeredSessionKinds where provider.isAgent {
             items.append(PaletteItem(
                 id: "ask.new.\(provider.rawValue)",
                 title: String(localized: "New \(provider.displayName) session"),
@@ -601,6 +604,7 @@ final class PaletteModel: ObservableObject {
     /// happens later than the palette is configured.
     var launcherProviders: [AgentProvider] { resolveLauncherProviders() }
     private var resolveLauncherProviders: () -> [AgentProvider] = { AgentProvider.sessionKinds }
+    private var resolveOfferedSessionKinds: () -> [AgentProvider] = { AgentProvider.sessionKinds }
 
     var currentProjectID: UUID?
     var currentSessionID: UUID?
@@ -616,8 +620,10 @@ final class PaletteModel: ObservableObject {
         sessionStore: SessionStore,
         settingsPanes: [(id: String, title: String)],
         launcherProviders: @escaping () -> [AgentProvider] = { AgentProvider.sessionKinds },
+        offeredSessionKinds: @escaping () -> [AgentProvider] = { AgentProvider.sessionKinds },
         dataDirectory: URL = ProjectStore.defaultDirectory()
     ) {
+        self.resolveOfferedSessionKinds = offeredSessionKinds
         self.projectStore = projectStore
         self.sessionStore = sessionStore
         self.settingsPanes = settingsPanes
@@ -763,7 +769,8 @@ final class PaletteModel: ObservableObject {
             projectRoot: currentProjectRoot,
             settingsPanes: settingsPanes,
             captureTargets: captureTargets,
-            launcherProviders: launcherProviders
+            launcherProviders: launcherProviders,
+            offeredSessionKinds: resolveOfferedSessionKinds()
         )
         groups = PaletteEngine.compute(ctx)
         let count = flatItems.count

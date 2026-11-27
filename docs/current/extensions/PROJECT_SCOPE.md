@@ -74,7 +74,7 @@ tell which of the two was lying.
 | **Claude Code** | strict | **not scoped** | `--mcp-config <file>` + `--strict-mcp-config` |
 | **Codex** | strict | strict | `-c mcp_servers.<name>.enabled=false` · `-c 'skills.config=[…]'` |
 | **OpenCode** | strict | n/a — reads no skills | `OPENCODE_CONFIG_CONTENT` with `enabled: false` |
-| Gemini, Grok, Cursor, Hermes | none | none | no per-session mechanism |
+| Antigravity, Gemini (legacy), Grok, Cursor, Hermes | none | none | no per-session mechanism |
 
 The matrix is `AgentProvider.extensionScoping` (`App/Core/Models.swift`), and
 it is what the picker reads to tell the user what will happen. One test

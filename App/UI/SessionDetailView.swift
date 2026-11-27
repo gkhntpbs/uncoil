@@ -129,15 +129,18 @@ struct SessionDetailView: View {
     // MARK: - Header
 
     private var header: some View {
-        SessionHeaderBar(
-            record: record,
-            project: project,
-            leadingIcon: "chevron.left",
-            leadingHelp: String(localized: "Back to the project dashboard"),
-            onLeading: { selection = .project(project.id) },
-            onRestart: { restart() },
-            onOpenProject: { selection = .project(project.id) }
-        )
+        VStack(alignment: .leading, spacing: 4) {
+            SessionHeaderBar(
+                record: record,
+                project: project,
+                leadingIcon: "chevron.left",
+                leadingHelp: String(localized: "Back to the project dashboard"),
+                onLeading: { selection = .project(project.id) },
+                onRestart: { restart() },
+                onOpenProject: { selection = .project(project.id) }
+            )
+            ProviderSessionNotice(record: record)
+        }
     }
 
     private var displayPath: String {

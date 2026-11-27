@@ -33,6 +33,38 @@ the Edge builds at `/edge/`, straight from the signed feed.
   list.
 - The onboarding Accounts step shows "Usage reading: Ready" or "Needs one-time
   approval" under each signed-in Claude login, checked in the background.
+- Antigravity CLI (`agy`), Google's successor to Gemini CLI, as an agent of its
+  own. Its hooks report session start, thinking, tool calls and finished turns,
+  so its status is read rather than guessed; it resumes its own conversation
+  with `--conversation`; its working modes (Plan, Accept Edits, Auto,
+  Dangerously Skip Permissions) and its MCP servers in
+  `~/.gemini/config/mcp_config.json` are managed like the other agents'.
+  Antigravity sends no event while it waits for a permission answer, so its
+  sessions never show "Waiting for permission" — the agent's page and the
+  notification settings say so.
+- Installing Antigravity from Uncoil. Its installer is a script from the
+  internet, so every install asks first: it shows the command and where it
+  comes from, downloads the script so you can see its size and SHA-256, and
+  only runs that file — in a terminal you can watch — when you click Run.
+- A migration from Gemini CLI to Antigravity CLI, offered and never automatic.
+  It previews every change (default agent, presets, launcher, Uncoil Auto,
+  sessions to convert or keep, hooks, MCP servers that can be carried over),
+  backs up Uncoil's settings and sessions first, and can be undone. Extra
+  arguments are listed to re-enter rather than copied, running sessions are
+  left alone, and a project's `.gemini/skills` rename is its own separate
+  button.
+
+### Changed
+
+- Gemini CLI is now a legacy agent: it stopped serving Google AI Pro/Ultra and
+  free accounts on 18 June 2026 and still works with paid API keys and Code
+  Assist Standard/Enterprise. New-session menus, the launcher, onboarding and
+  Uncoil Auto offer it only where it is already set up, existing Gemini
+  sessions keep working, and a dismissible sidebar notice (and the agent's own
+  page) points to the migration. API-key users are told nothing is broken.
+- Settings and session files that mention an agent this version does not know
+  — written by a newer Uncoil — now load everything else and keep that entry
+  untouched on save, instead of failing to load.
 
 ### Fixed
 

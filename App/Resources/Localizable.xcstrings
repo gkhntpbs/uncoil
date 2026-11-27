@@ -1,6 +1,926 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Convert session “%@” — its next launch starts a new %@ conversation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Convert session “%1$@” — its next launch starts a new %2$@ conversation"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” oturumunu dönüştür — bir sonraki başlatma yeni bir %2$@ konuşması açar"
+          }
+        }
+      }
+    },
+    "Keep session “%@” on %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Keep session “%1$@” on %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” oturumunu %2$@ üzerinde tut"
+          }
+        }
+      }
+    },
+    "Session “%@” is running — close it, then run the migration again to convert it" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” oturumu çalışıyor — dönüştürmek için kapatın, sonra taşımayı yeniden çalıştırın"
+          }
+        }
+      }
+    },
+    "Session preset “%@” runs %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Session preset “%1$@” runs %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” oturum ön ayarı %2$@ çalıştırır"
+          }
+        }
+      }
+    },
+    "%@ already exists; nothing was moved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ zaten var; hiçbir şey taşınmadı."
+          }
+        }
+      }
+    },
+    "%@ does not support SSE servers." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ SSE sunucularını desteklemiyor."
+          }
+        }
+      }
+    },
+    "%@ is being replaced by %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is being replaced by %2$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ yerini %2$@ alıyor."
+          }
+        }
+      }
+    },
+    "%@ is installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kurulu"
+          }
+        }
+      }
+    },
+    "%@ is installed — migrate Uncoil's setup?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kurulu — Uncoil ayarları taşınsın mı?"
+          }
+        }
+      }
+    },
+    "%@ is not installed yet. Sessions converted now start once it is." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ henüz kurulu değil. Şimdi dönüştürülen oturumlar kurulduğunda başlar."
+          }
+        }
+      }
+    },
+    "%@ is now legacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ artık eski sürüm"
+          }
+        }
+      }
+    },
+    "%@ keeps working for you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sizin için çalışmaya devam ediyor"
+          }
+        }
+      }
+    },
+    "%@ no longer serves this account. %@ replaces it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ no longer serves this account. %2$@ replaces it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ artık bu hesaba hizmet vermiyor. Yerini %2$@ alıyor."
+          }
+        }
+      }
+    },
+    "%@ no longer serves this kind of account; paid API keys are unaffected. Use %@ instead — Review migration moves Uncoil's setup over." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ no longer serves this kind of account; paid API keys are unaffected. Use %2$@ instead — Review migration moves Uncoil's setup over."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ artık bu tür hesaplara hizmet vermiyor; ücretli API anahtarları etkilenmez. Bunun yerine %2$@ kullanın — Taşımayı incele, Uncoil ayarlarını aktarır."
+          }
+        }
+      }
+    },
+    "%@ sends no event while it waits for a permission answer, so its sessions never show “Waiting for permission” — check the session itself when it goes quiet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bir izin yanıtı beklerken hiçbir olay göndermez; bu yüzden oturumlarında “İzin bekleniyor” asla görünmez — oturum sessizleşince oturumun kendisine bakın."
+          }
+        }
+      }
+    },
+    "%@ uses `%@`, which %@ does not load: it reads remote servers from `%@` only." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ uses `%2$@`, which %3$@ does not load: it reads remote servers from `%4$@` only."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ `%2$@` kullanıyor, ancak %3$@ bunu yüklemez: uzak sunucuları yalnızca `%4$@` alanından okur."
+          }
+        }
+      }
+    },
+    "%@. %@ replaces it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. %2$@ replaces it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@. Yerini %2$@ alıyor."
+          }
+        }
+      }
+    },
+    "%@/.gemini/skills should be renamed to .agents/skills — a separate action" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@/.gemini/skills, .agents/skills olarak yeniden adlandırılmalı — ayrı bir işlem"
+          }
+        }
+      }
+    },
+    "API key only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yalnızca API anahtarı"
+          }
+        }
+      }
+    },
+    "Antigravity CLI shows usage only in its own /usage panel, and Uncoil does not read that panel yet. Type /usage in the session to see it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI kullanımı yalnızca kendi /usage panelinde gösterir ve Uncoil bu paneli henüz okumuyor. Görmek için oturumda /usage yazın."
+          }
+        }
+      }
+    },
+    "Background work still running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka plan işi hâlâ sürüyor"
+          }
+        }
+      }
+    },
+    "Carry %@'s terminal settings over to %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Carry %1$@'s terminal settings over to %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ terminal ayarlarını %2$@ için aktar"
+          }
+        }
+      }
+    },
+    "Convert" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dönüştür"
+          }
+        }
+      }
+    },
+    "Copy the MCP server %@ into %@'s MCP config" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy the MCP server %1$@ into %2$@'s MCP config"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ MCP sunucusunu %2$@ MCP yapılandırmasına kopyala"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
+          }
+        }
+      }
+    },
+    "Dismiss for good" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalıcı olarak kapat"
+          }
+        }
+      }
+    },
+    "Download and Review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndir ve İncele"
+          }
+        }
+      }
+    },
+    "Downloaded to" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndirildiği yer"
+          }
+        }
+      }
+    },
+    "Gemini CLI no longer serves Google AI Pro/Ultra and free accounts. Antigravity CLI replaces it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini CLI artık Google AI Pro/Ultra ve ücretsiz hesaplara hizmet vermiyor. Yerini Antigravity CLI alıyor."
+          }
+        }
+      }
+    },
+    "Gemini CLI still works with paid Gemini API keys and Code Assist Standard or Enterprise." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini CLI, ücretli Gemini API anahtarları ve Code Assist Standard veya Enterprise ile çalışmaya devam ediyor."
+          }
+        }
+      }
+    },
+    "Install %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Kur"
+          }
+        }
+      }
+    },
+    "Install %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Kur…"
+          }
+        }
+      }
+    },
+    "Install Uncoil's hooks for %@, so its sessions report their status" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için Uncoil kancalarını kur; böylece oturumları durumlarını bildirir"
+          }
+        }
+      }
+    },
+    "Keep" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koru"
+          }
+        }
+      }
+    },
+    "Learn more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha fazla bilgi"
+          }
+        }
+      }
+    },
+    "Legacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eski sürüm"
+          }
+        }
+      }
+    },
+    "Let Uncoil Auto reach %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncoil Auto %@ ajanına ulaşabilsin"
+          }
+        }
+      }
+    },
+    "Make %@ the default agent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ varsayılan ajan olsun"
+          }
+        }
+      }
+    },
+    "Migrate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşı"
+          }
+        }
+      }
+    },
+    "Migrate will" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşıma şunları yapacak"
+          }
+        }
+      }
+    },
+    "Migrated. Undo is here if you want it back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşındı. Geri almak isterseniz Geri Al burada."
+          }
+        }
+      }
+    },
+    "Move Uncoil's setup from %@ to %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Move Uncoil's setup from %1$@ to %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncoil ayarlarını %1$@ ajanından %2$@ ajanına taşı"
+          }
+        }
+      }
+    },
+    "Not changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değişmeyenler"
+          }
+        }
+      }
+    },
+    "Not copied — the flags differ; re-enter for %@ if still wanted: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not copied — the flags differ; re-enter for %1$@ if still wanted: %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyalanmadı — bayraklar farklı; hâlâ istiyorsanız %1$@ için yeniden girin: %2$@"
+          }
+        }
+      }
+    },
+    "Not copied: MCP server %@ — %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not copied: MCP server %1$@ — %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyalanmadı: %1$@ MCP sunucusu — %2$@"
+          }
+        }
+      }
+    },
+    "Nothing changes until you click Migrate. Uncoil backs up its settings and sessions first, and Undo puts them back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşı'ya tıklayana kadar hiçbir şey değişmez. Uncoil önce ayarlarını ve oturumlarını yedekler; Geri Al hepsini geri koyar."
+          }
+        }
+      }
+    },
+    "Nothing of Uncoil's refers to %@ — there is nothing to migrate." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncoil'de %@ ile ilgili hiçbir şey yok — taşınacak bir şey yok."
+          }
+        }
+      }
+    },
+    "Open Script" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Betiği Göster"
+          }
+        }
+      }
+    },
+    "Origin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaynak"
+          }
+        }
+      }
+    },
+    "Provider migrations" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sağlayıcı taşımaları"
+          }
+        }
+      }
+    },
+    "Renamed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden adlandırıldı"
+          }
+        }
+      }
+    },
+    "Rename…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Adlandır…"
+          }
+        }
+      }
+    },
+    "Replace %@ with %@ in the launcher" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Replace %1$@ with %2$@ in the launcher"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatıcıda %1$@ yerine %2$@ koy"
+          }
+        }
+      }
+    },
+    "Review Migration…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşımayı İncele…"
+          }
+        }
+      }
+    },
+    "Review and Install…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İncele ve Kur…"
+          }
+        }
+      }
+    },
+    "Review migration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşımayı incele"
+          }
+        }
+      }
+    },
+    "Run in Terminal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminalde Çalıştır"
+          }
+        }
+      }
+    },
+    "Size" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boyut"
+          }
+        }
+      }
+    },
+    "Status and attention" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durum ve dikkat"
+          }
+        }
+      }
+    },
+    "The downloaded script changed after it was shown, so it was not run." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndirilen betik gösterildikten sonra değişti, bu yüzden çalıştırılmadı."
+          }
+        }
+      }
+    },
+    "The folder could not be renamed: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasör yeniden adlandırılamadı: %@"
+          }
+        }
+      }
+    },
+    "The installer runs here, where you can watch it. Close this window when it has finished." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yükleyici burada, izleyebileceğiniz yerde çalışır. Bittiğinde bu pencereyi kapatın."
+          }
+        }
+      }
+    },
+    "The migration did not complete and was rolled back: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşıma tamamlanmadı ve geri alındı: %@"
+          }
+        }
+      }
+    },
+    "The script could not be downloaded: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Betik indirilemedi: %@"
+          }
+        }
+      }
+    },
+    "The vendor's install command" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Üreticinin kurulum komutu"
+          }
+        }
+      }
+    },
+    "This migration has been applied. Undo restores what it changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu taşıma uygulandı. Geri Al, değiştirdiklerini geri yükler."
+          }
+        }
+      }
+    },
+    "This runs a script from the internet on your Mac, as you. Uncoil downloads it first so you can see exactly what will run, and only runs it when you click Run." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, internetten bir betiği Mac'inizde sizin adınıza çalıştırır. Uncoil, tam olarak neyin çalışacağını görebilmeniz için önce onu indirir ve yalnızca Çalıştır'a tıkladığınızda çalıştırır."
+          }
+        }
+      }
+    },
+    "Undo Migration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşımayı Geri Al"
+          }
+        }
+      }
+    },
+    "Undo failed: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri alma başarısız: %@"
+          }
+        }
+      }
+    },
+    "Undone. Uncoil's setup is back as it was." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri alındı. Uncoil ayarları eski hâline döndü."
+          }
+        }
+      }
+    },
+    "Update command not verified — see the Antigravity documentation." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme komutu doğrulanmadı — Antigravity belgelerine bakın."
+          }
+        }
+      }
+    },
+    "Use `%@` for a streamable HTTP server; SSE servers are not supported." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akış destekli HTTP sunucusu için `%@` kullanın; SSE sunucuları desteklenmez."
+          }
+        }
+      }
+    },
+    "What will run" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışacak olan"
+          }
+        }
+      }
+    },
+    "Your setup uses an API key, so nothing is broken. %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulumunuz bir API anahtarı kullanıyor, yani hiçbir şey bozulmadı. %@"
+          }
+        }
+      }
+    },
+    "best effort — read from the CLI's screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en iyi çaba — CLI ekranından okundu"
+          }
+        }
+      }
+    },
+    "install script" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kurulum betiği"
+          }
+        }
+      }
+    },
       "Title bar": {
         "extractionState": "manual",
         "localizations": {

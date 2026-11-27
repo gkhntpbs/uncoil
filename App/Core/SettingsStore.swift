@@ -89,6 +89,8 @@ final class SettingsStore: ObservableObject {
         var sidebarSessionLimit: Int? = nil
         /// How terminal links open; nil ⇒ defaults.
         var terminalLinks: TerminalLinkPrefs? = nil
+        /// Provider lifecycle notices the user dismissed, per migration id.
+        var providerNoticeDismissals: ProviderNoticeDismissals? = nil
         enum CodingKeys: String, CodingKey, CaseIterable {
             case accounts
             case defaultAccountByProvider
@@ -120,6 +122,7 @@ final class SettingsStore: ObservableObject {
             case uncoilAuto
             case sidebarSessionLimit
             case terminalLinks
+            case providerNoticeDismissals
         }
     }
 
@@ -187,6 +190,18 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var uncoilAuto: UncoilAutoSettings = .default
     /// Sessions a sidebar list shows before "Load more"; 0 = all of them.
     @Published private(set) var sidebarSessionLimit = SidebarSessionLimit.default
+    /// Lifecycle notices the user dismissed.
+    @Published var providerNoticeDismissals = ProviderNoticeDismissals()
+    /// Providers that existing session records run. Mirrored from
+    /// `ProjectStore` by `AppServices`, because "is the legacy provider in use"
+    /// is a question about sessions that settings cannot see on its own.
+    @Published var providersInSessions: Set<AgentProvider> = []
+    /// Providers configured with an API key rather than a consumer login.
+    /// Refreshed with the binaries.
+    @Published var apiKeyProviders: Set<AgentProvider> = []
+    /// Provider migrations applied and not undone, by id. Mirrored from the
+    /// migration ledger.
+    @Published var appliedProviderMigrations: Set<String> = []
     /// Installed CLI versions ("claude" -> "1.0.83 (Claude Code)").
     @Published var cliVersions: [String: String] = [:]
     /// Providers with an update currently running.
@@ -340,7 +355,13 @@ final class SettingsStore: ObservableObject {
     /// same detection the Agents settings page shows, so the strip and that
     /// page can never disagree about which CLIs exist.
     var launcherProviders: [AgentProvider] {
-        LauncherPrefs.resolved(launcher, installed: installedProviders)
+        // A strip nobody configured offers what is installed *and* offered —
+        // a legacy CLI the user never set up is not put in front of them.
+        // A configured strip is honoured as written.
+        LauncherPrefs.resolved(
+            launcher,
+            installed: launcher.order.isEmpty ? offeredInstalledProviders : installedProviders
+        )
     }
 
     // MARK: - Uncoil Auto
@@ -380,6 +401,13 @@ final class SettingsStore: ObservableObject {
 
     func setImagePasteMode(_ mode: ImagePasteMode) {
         imagePasteMode = mode
+        save()
+    }
+
+    /// Replaces the launcher's stored order outright — including emptying it,
+    /// which means "not configured". For the provider migration and its undo.
+    func restoreLauncherOrder(_ order: [AgentProvider]) {
+        launcher.order = order
         save()
     }
 
@@ -531,7 +559,7 @@ final class SettingsStore: ObservableObject {
         // which provider the user signed in to. `HermesAdapter` still
         // reports the file's presence as "somebody signed in", which is
         // all it can honestly say.
-        case .gemini, .opencode, .grok, .cursor, .hermes, .terminal, .uncoil:
+        case .gemini, .antigravity, .opencode, .grok, .cursor, .hermes, .terminal, .uncoil:
             return nil
         }
     }
@@ -613,6 +641,7 @@ final class SettingsStore: ObservableObject {
                 resolvedBinaries[provider.rawValue] = path
             }
         }
+        refreshAPIKeyProviders()
         save()
     }
 
@@ -896,6 +925,12 @@ final class SettingsStore: ObservableObject {
         save()
     }
 
+    /// Starts over from the file: a fresh document, then the ordinary load.
+    func reloadSettingsFile() {
+        settingsDocument = SettingsDocument()
+        load()
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         guard let decoded = settingsDocument.decode(data) else { return }
@@ -938,6 +973,7 @@ final class SettingsStore: ObservableObject {
         onboardingCompletedSteps = Set(decoded.onboardingCompletedSteps ?? [])
         sessionCapabilityDefaults = decoded.sessionCapabilityDefaults
         uncoilAuto = decoded.uncoilAuto ?? .default
+        providerNoticeDismissals = decoded.providerNoticeDismissals ?? ProviderNoticeDismissals()
         ProjectStore.defaultSessionCapabilities = sessionCapabilityDefaults
         ApplicationLifecycle.shared.sessionQuitBehavior = sessionQuitBehavior
         settingsDocument.captureBaseline(persistedSettings())
@@ -995,7 +1031,9 @@ final class SettingsStore: ObservableObject {
             uncoilAuto: uncoilAuto == .default ? nil : uncoilAuto,
             sidebarSessionLimit: sidebarSessionLimit == SidebarSessionLimit.default
                 ? nil : sidebarSessionLimit,
-            terminalLinks: terminalLinks == .default ? nil : terminalLinks
+            terminalLinks: terminalLinks == .default ? nil : terminalLinks,
+            providerNoticeDismissals: providerNoticeDismissals.records.isEmpty
+                ? nil : providerNoticeDismissals
         )
     }
 

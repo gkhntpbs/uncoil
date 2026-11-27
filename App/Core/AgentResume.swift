@@ -232,3 +232,37 @@ enum CodexSessionStore {
             .appendingPathComponent(".codex", isDirectory: true)
     }
 }
+
+// MARK: - Antigravity
+
+/// Where Antigravity CLI keeps a conversation: one folder per conversation id
+/// under `~/.gemini/antigravity-cli/brain/`. The folder being there is the
+/// whole liveness probe — no lock is documented.
+enum AntigravitySessionStore {
+    static func defaultRoot(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
+    }
+
+    static func conversationURL(root: URL, conversationID: String) -> URL {
+        root.appendingPathComponent("brain", isDirectory: true)
+            .appendingPathComponent(conversationID, isDirectory: true)
+    }
+
+    static func state(
+        conversationID: String,
+        root: URL = defaultRoot(),
+        directoryExists: (URL) -> Bool = { url in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+                && isDirectory.boolValue
+        }
+    ) -> AgentResumeState {
+        // An id that is not a single path component cannot be one of the
+        // CLI's folders; refusing it also keeps `..` out of the lookup.
+        guard !conversationID.isEmpty, !conversationID.contains("/"), conversationID != "..",
+              conversationID != "." else { return .gone }
+        return directoryExists(conversationURL(root: root, conversationID: conversationID))
+            ? .resumable
+            : .gone
+    }
+}

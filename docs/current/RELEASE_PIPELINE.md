@@ -201,9 +201,12 @@ Not deleted:
 
 - Skill folders the user wrote by hand, and anyone else's symlinks.
 - Agent config files (`~/.claude.json`, `~/.codex/config.toml`,
-  `~/.gemini/settings.json`, `~/.cursor/mcp.json`,
-  `~/.config/amp/settings.json`). If the MCP entries Uncoil added are to be
-  removed, that happens from the Extensions screen, with the plan shown first.
+  `~/.gemini/settings.json` (legacy Gemini CLI), Antigravity CLI's
+  `~/.gemini/config/hooks.json` and `~/.gemini/config/mcp_config.json`,
+  `~/.cursor/mcp.json`, `~/.config/amp/settings.json`). If the MCP entries or
+  hooks Uncoil added are to be removed, that happens from the Extensions or
+  Agents screen (Disconnect), with the plan shown first. The provider-migration
+  ledger, `provider-migrations.json`, is Uncoil's own data and is deleted.
 - Secrets in the Keychain: the user's own data.
 
 ## Privacy and telemetry

@@ -104,7 +104,7 @@ struct MenuBarMonitorMenu: View {
             Menu("New Session") {
                 ForEach(projectStore.projects) { project in
                     Menu(project.name) {
-                        ForEach(AgentProvider.sessionKinds) { provider in
+                        ForEach(settings.offeredSessionKinds) { provider in
                             Button(provider.displayName) {
                                 launch(project: project, provider: provider)
                             }

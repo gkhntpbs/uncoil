@@ -5,10 +5,47 @@ import Foundation
 final class ProjectStore: ObservableObject {
     nonisolated static let currentSessionSchemaVersion = SessionRecord.currentMetadataVersion
 
+    /// `sessions.json`. Read record by record: a record this build cannot
+    /// decode — a provider added by a newer build, typically — is kept as raw
+    /// JSON in `preserved` and written back unchanged, rather than failing the
+    /// whole file and with it every other session.
     struct SessionDocument: Codable, Equatable {
         var schemaVersion: Int
         var sessions: [SessionRecord]
+        /// Records this build could not read, exactly as they were.
+        var preserved: [JSONValue] = []
+
+        init(schemaVersion: Int, sessions: [SessionRecord], preserved: [JSONValue] = []) {
+            self.schemaVersion = schemaVersion
+            self.sessions = sessions
+            self.preserved = preserved
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case schemaVersion
+            case sessions
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+            let lenient = try container.decode(LenientArray<SessionRecord>.self, forKey: .sessions)
+            sessions = lenient.elements
+            preserved = lenient.preserved
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(schemaVersion, forKey: .schemaVersion)
+            try container.encode(
+                LenientArray(elements: sessions, preserved: preserved), forKey: .sessions
+            )
+        }
     }
+
+    /// Session records from `sessions.json` this build could not read. Kept
+    /// so a save never drops what a newer build wrote.
+    private(set) var preservedSessionRecords: [JSONValue] = []
 
     @Published private(set) var projectFolders: [ProjectFolder] = []
     @Published private(set) var projects: [Project] = []
@@ -636,6 +673,28 @@ final class ProjectStore: ObservableObject {
         mutate(&sessions[index])
     }
 
+    /// Moves a session to another provider, for a provider migration and its
+    /// undo. Writes nothing but the two fields: the activity time, title and
+    /// order stay as they were, so an undo can put the record back exactly.
+    func setSessionProvider(_ id: UUID, to provider: AgentProvider, providerSessionID: String?) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[index].provider = provider
+        sessions[index].providerSessionID = providerSessionID
+        saveSessions()
+    }
+
+    /// Projects whose root still has a legacy workspace skills folder — for
+    /// Gemini → Antigravity, `.gemini/skills`, which Antigravity reads as
+    /// `.agents/skills`.
+    func projectsWithWorkspaceFolder(_ relativePath: String) -> [Project] {
+        projects.filter { project in
+            var isDirectory: ObjCBool = false
+            let path = project.rootURL.appendingPathComponent(relativePath).path
+            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+                && isDirectory.boolValue
+        }
+    }
+
     /// Names a session after its first prompt, and only then: a session whose
     /// title says something already keeps it, whether the user typed that
     /// title or an earlier prompt did.
@@ -956,6 +1015,12 @@ final class ProjectStore: ObservableObject {
 
     // MARK: - Persistence
 
+    /// Re-reads every file, after a restore wrote them underneath the store.
+    func reloadFromDisk() {
+        preservedSessionRecords = []
+        load()
+    }
+
     private func load() {
         if let data = try? Data(contentsOf: projectFoldersURL),
            let decoded = VersionedDocument<[ProjectFolder]>.decode(data, schema: .projectFolders) {
@@ -978,13 +1043,15 @@ final class ProjectStore: ObservableObject {
                     document.sessions,
                     from: document.schemaVersion
                 )
+                preservedSessionRecords = document.preserved
                 if document.schemaVersion < Self.currentSessionSchemaVersion {
                     needsSessionSave = true
                 }
                 sessionsAreOursToRewrite =
                     document.schemaVersion <= Self.currentSessionSchemaVersion
-            } else if let legacy = try? JSONDecoder().decode([SessionRecord].self, from: data) {
-                sessions = migrate(legacy, from: 1)
+            } else if let legacy = try? JSONDecoder().decode(LenientArray<SessionRecord>.self, from: data) {
+                sessions = migrate(legacy.elements, from: 1)
+                preservedSessionRecords = legacy.preserved
                 needsSessionSave = true
             }
         }
@@ -1067,7 +1134,8 @@ final class ProjectStore: ObservableObject {
     private func saveSessions() {
         let document = SessionDocument(
             schemaVersion: Self.currentSessionSchemaVersion,
-            sessions: sessions
+            sessions: sessions,
+            preserved: preservedSessionRecords
         )
         if let data = try? JSONEncoder().encode(document) {
             try? data.write(to: sessionsURL, options: .atomic)
@@ -1272,6 +1340,9 @@ final class SessionStore: ObservableObject {
         codexApprovals[recordID] = request
     }
 
+    /// Providers whose hook events always carry `uncoil_provider`.
+    nonisolated static let providersThatNameThemselves: Set<AgentProvider> = [.antigravity]
+
     /// The session a hook event belongs to.
     ///
     /// The agent tells us who it is — every Claude hook payload carries its own
@@ -1289,8 +1360,18 @@ final class SessionStore: ObservableObject {
         forProviderSessionID providerSessionID: String?,
         cwd: String?,
         projectSessions: [SessionRecord],
-        project: Project
+        project: Project,
+        eventProvider: AgentProvider? = nil
     ) -> UUID? {
+        // An event that says which agent sent it lands only on that agent's
+        // sessions, and one that does not — Claude Code's, Hermes' — never
+        // lands on a session whose agent always says. Antigravity's events
+        // name their provider, so a Claude event can no longer be guessed onto
+        // an Antigravity row, nor the other way round.
+        let projectSessions = projectSessions.filter { record in
+            if let eventProvider { return record.provider == eventProvider }
+            return !Self.providersThatNameThemselves.contains(record.provider)
+        }
         // Agent sessions only. A hook event comes from an agent, and every
         // branch below ends in a guess — nearest cwd, then newest live session
         // — so leaving terminal sessions in the pool let those guesses land on

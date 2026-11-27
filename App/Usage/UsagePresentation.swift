@@ -137,6 +137,7 @@ enum UsageDisplay {
         case .claudeCLIProbe: String(localized: "from the Claude CLI")
         case .claudeWebSession: String(localized: "from your claude.ai session")
         case .geminiCodeAssistAPI: String(localized: "from Gemini Code Assist")
+        case .antigravityCLIPanel: String(localized: "best effort — read from the CLI's screen")
         case .cache: String(localized: "from Uncoil's last reading")
         }
     }
@@ -183,11 +184,15 @@ enum UsageDisplay {
         case .planReportsNoQuota:
             String(localized: "This plan reports no usage limits. Nothing is wrong — there is simply no figure to show.")
         case .accountTierUnsupported:
-            String(localized: "\(provider.displayName) no longer reports usage for this kind of account. Your allowance is unaffected; it just cannot be read from here.")
+            provider.descriptor.lifecycle.successor.map { successor in
+                String(localized: "\(provider.descriptor.fullName) no longer serves this kind of account; paid API keys are unaffected. Use \(successor.descriptor.fullName) instead — Review migration moves Uncoil's setup over.")
+            } ?? String(localized: "\(provider.displayName) no longer reports usage for this kind of account. Your allowance is unaffected; it just cannot be read from here.")
         case .authenticationTypeUnsupported:
             String(localized: "Usage can only be read from a signed-in \(provider.displayName) account, not from an API key or a Vertex AI project.")
         case .providerUnsupported:
-            String(localized: "Uncoil has no way to read usage for \(provider.displayName).")
+            provider == .antigravity
+                ? String(localized: "Antigravity CLI shows usage only in its own /usage panel, and Uncoil does not read that panel yet. Type /usage in the session to see it.")
+                : String(localized: "Uncoil has no way to read usage for \(provider.displayName).")
         case .allStrategiesFailed:
             String(localized: "Could not reach \(provider.displayName) to read usage.")
         case .workspaceTrustRequired:

@@ -170,7 +170,9 @@ final class QuotaMonitor: ObservableObject {
     }
 
     private static func isFresh(_ snapshot: UsageSnapshot, now: Date) -> Bool {
-        !snapshot.stale && snapshot.source != .cache && snapshot.unavailable == nil && !snapshot.limitReached
+        // A best-effort reading is shown, never acted on.
+        !snapshot.stale && snapshot.source != .cache && !snapshot.source.isBestEffort
+            && snapshot.unavailable == nil && !snapshot.limitReached
             && now.timeIntervalSince(snapshot.updatedAt) >= 0 && now.timeIntervalSince(snapshot.updatedAt) <= 90 * 60
     }
 

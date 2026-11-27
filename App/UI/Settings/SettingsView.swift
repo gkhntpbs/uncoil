@@ -417,8 +417,10 @@ struct SettingsView: View {
     /// so the trail from the badge to its source never goes cold.
     private func attentionCount(for candidate: Pane) -> Int {
         switch candidate {
-        case .agents: settings.pendingCLIUpdates.count
-        case .agent(let provider): settings.updateAvailable(for: provider) ? 1 : 0
+        case .agents: settings.pendingCLIUpdates.count + settings.pendingProviderMigrations.count
+        case .agent(let provider):
+            (settings.updateAvailable(for: provider) ? 1 : 0)
+                + (settings.pendingProviderMigrations.contains(provider) ? 1 : 0)
         default: 0
         }
     }

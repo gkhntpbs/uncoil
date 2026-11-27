@@ -82,16 +82,17 @@ final class AgentHookupService: ObservableObject {
         // Off the main actor: the hook-file read (one read serves both
         // questions) and the login-shell fallback for CLIs the fixed search
         // path misses (asdf, mise, a PATH built in ~/.zshrc).
-        let (hookState, hermesHookState, shellFound) = await Task.detached(priority: .utility) {
+        let (hookState, hermesHookState, antigravityHookState, shellFound) = await Task.detached(priority: .utility) {
             let hookState = HookInstaller.inspect()
             let hermesHookState = HermesHookInstaller.inspect()
+            let antigravityHookState = AntigravityHookInstaller.inspect()
             var shellFound: [ExtensionAgentID: String] = [:]
             for entry in missingCommands {
                 if let path = SettingsStore.which(entry.command) {
                     shellFound[entry.agent] = path
                 }
             }
-            return (hookState, hermesHookState, shellFound)
+            return (hookState, hermesHookState, antigravityHookState, shellFound)
         }.value
 
         states = ExtensionAgentID.allCases.map { agent in
@@ -114,6 +115,15 @@ final class AgentHookupService: ObservableObject {
                     installation: installation,
                     hookStatus: hermesHookState.status,
                     hasStaleCommands: hermesHookState.hasStaleCommands
+                )
+            case .antigravity:
+                // `AntigravityHookInstaller` over `~/.gemini/config/hooks.json`,
+                // the same three states as the other two.
+                return .forHookCapableAgent(
+                    agent,
+                    installation: installation,
+                    hookStatus: antigravityHookState.status,
+                    hasStaleCommands: antigravityHookState.hasStaleCommands
                 )
             case .codex, .geminiCLI, .cursor, .amp, .opencode, .grok:
                 return .forHooklessAgent(
@@ -187,6 +197,10 @@ final class AgentHookupService: ObservableObject {
                 try HermesHookInstaller.install()
             case (.hermes, .repairHooks):
                 try HermesHookInstaller.repairStalePaths()
+            case (.antigravity, .installHooks), (.antigravity, .completeHooks):
+                try AntigravityHookInstaller.install()
+            case (.antigravity, .repairHooks):
+                try AntigravityHookInstaller.repairStalePaths()
             case (_, .installHooks), (_, .completeHooks):
                 try HookInstaller.install()
             case (_, .repairHooks):
@@ -212,11 +226,13 @@ final class AgentHookupService: ObservableObject {
 
     /// Removes Uncoil's hooks from the agents that have them.
     func disconnect(_ agent: ExtensionAgentID) async {
-        guard agent == .claudeCode || agent == .hermes else { return }
+        guard agent == .claudeCode || agent == .hermes || agent == .antigravity else { return }
         lastError = nil
         do {
             if agent == .hermes {
                 try HermesHookInstaller.uninstall()
+            } else if agent == .antigravity {
+                try AntigravityHookInstaller.uninstall()
             } else {
                 try HookInstaller.uninstall()
             }

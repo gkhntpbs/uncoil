@@ -20,7 +20,18 @@ struct HookEvent {
         case subagentStart = "SubagentStart"
         case subagentStop = "SubagentStop"
         case sessionEnd = "SessionEnd"
+        /// Antigravity CLI: a model invocation is about to start / has ended.
+        case preInvocation = "PreInvocation"
+        case postInvocation = "PostInvocation"
     }
+
+    /// The provider that sent it, when the helper was told. nil is Claude
+    /// Code's (or Hermes') path, which predates the argument.
+    let provider: AgentProvider?
+    /// Antigravity's `Stop` says whether the agent is fully idle, or still
+    /// has background work running.
+    let fullyIdle: Bool?
+    let transcriptPath: String?
 
     let kind: Kind
     let sessionID: String?
@@ -42,6 +53,22 @@ struct HookEvent {
             let name = object["hook_event_name"] as? String,
             let kind = Kind(rawValue: name)
         else { return nil }
+        let provider = (object["uncoil_provider"] as? String).flatMap(AgentProvider.init(rawValue:))
+        if provider == .antigravity {
+            self.init(antigravity: object, kind: kind)
+            return
+        }
+        // The invocation events are Antigravity's alone; a payload that names
+        // one without saying where it came from is not one Uncoil can place.
+        if kind == .preInvocation || kind == .postInvocation { return nil }
+        self.init(standard: object, kind: kind, provider: provider)
+    }
+
+    /// Claude Code's payload (and Hermes', stamped by the helper): snake_case.
+    private init(standard object: [String: Any], kind: Kind, provider: AgentProvider?) {
+        self.provider = provider
+        fullyIdle = nil
+        transcriptPath = object["transcript_path"] as? String
         self.kind = kind
         sessionID = object["session_id"] as? String
         cwd = object["cwd"] as? String
@@ -54,5 +81,31 @@ struct HookEvent {
         model = object["model"] as? String
         permissionMode = object["permission_mode"] as? String
         agentID = object["agent_id"] as? String
+    }
+
+    /// Antigravity CLI's payload: camelCase, with the conversation id where
+    /// Claude Code puts its session id. Mapped field by field onto the same
+    /// event, so the reducer reads one shape — and Claude Code's path above
+    /// is not touched.
+    ///
+    /// `workspacePaths` names the folder the conversation works in; the helper
+    /// also stamps its own working directory as `cwd`, which is the session's,
+    /// and that wins because it is what Uncoil launched.
+    private init(antigravity object: [String: Any], kind: Kind) {
+        self.kind = kind
+        provider = .antigravity
+        sessionID = object["conversationId"] as? String
+        let workspace = (object["workspacePaths"] as? [String])?.first
+        cwd = (object["cwd"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? workspace
+        toolName = object["toolName"] as? String
+            ?? (object["tool"] as? [String: Any])?["name"] as? String
+            ?? object["matcher"] as? String
+        message = object["message"] as? String
+        prompt = kind == .preInvocation ? object["lastUserInput"] as? String : nil
+        model = object["modelName"] as? String
+        permissionMode = nil
+        agentID = nil
+        fullyIdle = object["fullyIdle"] as? Bool
+        transcriptPath = object["transcriptPath"] as? String
     }
 }

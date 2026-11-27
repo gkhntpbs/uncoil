@@ -13,6 +13,24 @@ struct LauncherPrefs: Codable, Equatable {
 
     static let `default` = LauncherPrefs()
 
+    init(order: [AgentProvider] = []) {
+        self.order = order
+    }
+
+    /// Lenient: an entry this build does not know — a provider added by a
+    /// newer one — is skipped rather than failing the strip, and with it the
+    /// rest of the settings field. The settings document keeps the original
+    /// on save while the strip is not changed.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = try container.decodeIfPresent([String].self, forKey: .order) ?? []
+        order = raw.compactMap(AgentProvider.init(rawValue:))
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case order
+    }
+
     /// One rule, and it is a hard one: a strip with nothing in it removes the
     /// only way to start a session from this screen. Whatever the user does,
     /// something has to stay.

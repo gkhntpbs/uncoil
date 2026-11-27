@@ -1,5 +1,5 @@
 // uncoil-hook — agent hook forwarder.
-// Usage (installed by Uncoil): uncoil-hook <socket-path> [event-name]
+// Usage (installed by Uncoil): uncoil-hook <socket-path> [event-name] [provider]
 // Reads the hook JSON from stdin and writes it as one line to Uncoil's
 // Unix socket. Must never block the agent: every failure path exits 0 fast.
 //
@@ -8,6 +8,13 @@
 // byte — the argument is absent there, and nothing below touches its JSON.
 // Hermes says which event fired only by which config key the command sits
 // under, so Uncoil passes the name in and this stamps it on.
+//
+// The optional provider names the agent whose payload this is
+// (`antigravity`). It is stamped as `uncoil_provider` so the app can read the
+// payload's own field names — Antigravity's are camelCase — and keep its
+// events off other agents' rows. Nothing is ever written to stdout: for
+// Antigravity a hook's output can carry a `PreToolUse` decision, and this
+// helper must never make one.
 
 import Foundation
 
@@ -15,6 +22,7 @@ let arguments = CommandLine.arguments
 guard arguments.count >= 2 else { exit(0) }
 let socketPath = arguments[1]
 let eventName = arguments.count >= 3 && !arguments[2].isEmpty ? arguments[2] : nil
+let providerName = arguments.count >= 4 && !arguments[3].isEmpty ? arguments[3] : nil
 
 // Read stdin with a hard cap so a runaway payload can't stall the hook.
 var payload = Data()
@@ -36,7 +44,7 @@ guard !payload.isEmpty else { exit(0) }
 /// Only ever called when an event name was passed. A payload that already names
 /// its own event, or its own cwd, keeps what it had; and Claude Code's path
 /// never reaches this function at all, so its bytes stay untouched.
-func stamped(_ payload: Data, event: String) -> Data {
+func stamped(_ payload: Data, event: String, provider: String?) -> Data {
     guard
         var object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any]
     else { return payload }
@@ -46,6 +54,9 @@ func stamped(_ payload: Data, event: String) -> Data {
     if (object["cwd"] as? String)?.isEmpty != false {
         object["cwd"] = FileManager.default.currentDirectoryPath
     }
+    if let provider {
+        object["uncoil_provider"] = provider
+    }
     // A payload that cannot be re-encoded is forwarded as it came rather than
     // dropped: the reducer will ignore it, which is no worse than this failing.
     guard let encoded = try? JSONSerialization.data(withJSONObject: object) else { return payload }
@@ -53,7 +64,7 @@ func stamped(_ payload: Data, event: String) -> Data {
 }
 
 if let eventName {
-    payload = stamped(payload, event: eventName)
+    payload = stamped(payload, event: eventName, provider: providerName)
 }
 
 let fd = socket(AF_UNIX, SOCK_STREAM, 0)

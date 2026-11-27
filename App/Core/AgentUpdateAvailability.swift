@@ -76,6 +76,11 @@ enum AgentUpdateCheck {
             let package = AgentCLIInstall.npmPackage(for: provider)
             return package.isEmpty ? .none : .npm(package: package)
 
+        case .installScript:
+            // Nothing publishes a version list Uncoil could read for a
+            // script-installed CLI.
+            return .none
+
         case .nativeInstaller, .unknown:
             // Claude is the one exception, and it is a real one rather than a
             // convenience: Anthropic publishes the same release to npm and to

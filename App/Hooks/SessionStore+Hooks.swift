@@ -68,7 +68,15 @@ extension SessionStore {
         let prefs = notificationPrefs()
         let sessionTitle = sessionTitle(sessionID) ?? "session"
 
+        if event.provider == .antigravity {
+            reduceAntigravity(event, project: project, sessionID: sessionID, prefs: prefs, sessionTitle: sessionTitle)
+            return
+        }
+
         switch event.kind {
+        case .preInvocation, .postInvocation:
+            // Antigravity's alone, and handled above.
+            break
         case .sessionStart:
             subagents.reset(sessionID)
             setStatus(.idle, for: sessionID)
@@ -210,6 +218,65 @@ extension SessionStore {
             setStatus(.terminated, for: sessionID)
             endSession(sessionID)
             clearNotificationDedup(sessionID)
+        }
+    }
+
+    /// Antigravity CLI's events, onto Uncoil's statuses:
+    ///
+    /// | Antigravity | Uncoil |
+    /// |---|---|
+    /// | `SessionStart` | `.idle` (the conversation id is bound by `applyMeta`) |
+    /// | `PreInvocation` | `.thinking` |
+    /// | `PreToolUse` / `PostToolUse` | `.running` (tool as detail) / `.thinking` |
+    /// | `Stop`, `fullyIdle == true` | `.waitingForInput`, "Turn done" |
+    /// | `Stop`, `fullyIdle == false` | `.waitingForBackground` |
+    ///
+    /// Never `.waitingForPermission`: no event says the CLI is asking, and a
+    /// `PreToolUse` arrives *before* the CLI decides whether to ask, so reading
+    /// one as a permission prompt would be a guess shown as a fact.
+    @MainActor
+    func reduceAntigravity(
+        _ event: HookEvent,
+        project: Project,
+        sessionID: UUID,
+        prefs: NotificationPrefs,
+        sessionTitle: String
+    ) {
+        switch event.kind {
+        case .sessionStart:
+            setStatus(.idle, for: sessionID)
+            clearNotificationDedup(sessionID)
+        case .preInvocation, .userPromptSubmit:
+            setStatus(.thinking, for: sessionID)
+            clearNotificationDedup(sessionID)
+        case .preToolUse:
+            setStatus(.running, detail: event.toolName.map { "tool: \($0)" }, for: sessionID)
+        case .postToolUse, .postInvocation:
+            setStatus(.thinking, for: sessionID)
+        case .stop:
+            if event.fullyIdle == false {
+                setStatus(
+                    .waitingForBackground,
+                    detail: String(localized: "Background work still running"),
+                    for: sessionID
+                )
+                return
+            }
+            setStatus(.waitingForInput, for: sessionID)
+            notify(
+                .turnCompleted,
+                title: project.name,
+                body: String(localized: "Turn done · \(sessionTitle)"),
+                projectID: project.id,
+                sessionID: sessionID,
+                prefs: prefs
+            )
+        case .sessionEnd:
+            setStatus(.terminated, for: sessionID)
+            clearNotificationDedup(sessionID)
+        case .notification, .subagentStart, .subagentStop:
+            // Not documented for Antigravity; ignored rather than guessed at.
+            break
         }
     }
 
@@ -363,7 +430,8 @@ extension SessionStore {
 
     /// First line of the first prompt, tightened for the sidebar.
     nonisolated static func titleCandidate(from event: HookEvent) -> String? {
-        guard event.kind == .userPromptSubmit, let prompt = event.prompt else { return nil }
+        guard event.kind == .userPromptSubmit || event.kind == .preInvocation,
+              let prompt = event.prompt else { return nil }
         return SessionAutoTitle.candidate(from: prompt)
     }
 

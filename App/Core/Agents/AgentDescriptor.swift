@@ -98,6 +98,28 @@ struct AgentDescriptor: Equatable, Sendable, Identifiable {
     /// The Extensions system's id for the same agent, while the two enums
     /// still coexist. `nil` for the plain terminal, which has no config.
     var extensionAgentID: ExtensionAgentID?
+
+    /// Where the CLI is in its own life: current, legacy or retired, and what
+    /// replaces it. Every provider but a renamed one is `.current`.
+    var lifecycle: ProviderLifecycle = .current
+
+    /// Whether the agent says when it is waiting on a permission answer. An
+    /// agent that reports through hooks but has no such event (Antigravity)
+    /// never shows "Waiting for permission", and screens that describe
+    /// attention rules say so.
+    var reportsPermissionWaits: Bool = true
+
+    /// Agents whose sessions can never be "waiting for permission" although
+    /// they report the rest of their status.
+    static var withoutPermissionSignal: [AgentDescriptor] {
+        AgentRegistry.agents.filter { $0.statusSource != .none && !$0.reportsPermissionWaits }
+    }
+
+    /// The sentence a screen about attention rules shows for this agent.
+    var permissionSignalNote: String? {
+        guard statusSource != .none, !reportsPermissionWaits else { return nil }
+        return String(localized: "\(fullName) sends no event while it waits for a permission answer, so its sessions never show “Waiting for permission” — check the session itself when it goes quiet.")
+    }
 }
 
 // MARK: - Registry
@@ -184,6 +206,8 @@ enum AgentRegistry {
             AgentDescriptor(
                 provider: .gemini,
                 displayName: "Gemini",
+                // "Legacy" lives in `lifecycle`, not in the name: the name is
+                // also what existing sessions and their history show.
                 fullName: "Gemini CLI",
                 launchCommand: "gemini",
                 // The Gemini CLI runs its own sign-in on first start, and
@@ -209,7 +233,48 @@ enum AgentRegistry {
                 // and Uncoil adds no flag it was not asked for.
                 workingModes: [.providerDefault],
                 unattendedMode: .providerDefault,
-                extensionAgentID: .geminiCLI
+                extensionAgentID: .geminiCLI,
+                lifecycle: .geminiCLI
+            )
+        case .antigravity:
+            AgentDescriptor(
+                provider: .antigravity,
+                displayName: "Antigravity",
+                fullName: "Antigravity CLI",
+                launchCommand: "agy",
+                // The CLI signs in through the browser on first start; no
+                // non-interactive login command has been verified, so no login
+                // terminal types a guessed one.
+                loginCommand: nil,
+                cliBinaryName: "agy",
+                defaultConfigDirectory: ".gemini/antigravity-cli",
+                isAgent: true,
+                // Hooks in `~/.gemini/config/hooks.json`, installed by
+                // `AntigravityHookInstaller`. They report turns and tools —
+                // but no event says "waiting for permission", so that state is
+                // never claimed for an Antigravity session.
+                statusSource: .hooks,
+                // Its MCP servers live in a shared config file; there is no
+                // per-session mechanism that leaves the user's file alone.
+                controlPlane: .none,
+                extensionScoping: .none,
+                // No update command is documented yet.
+                hasBuiltInUpdater: false,
+                // `--conversation <id>`, with the id from the SessionStart hook.
+                resumesConversation: true,
+                // Unverified, so off: a stray backslash in a prompt is worse
+                // than a newline that has to be typed another way.
+                defaultShiftEnterNewline: false,
+                workingModes: [
+                    .providerDefault, .plan, .acceptEdits, .auto,
+                    .dangerouslySkipPermissions,
+                ],
+                // Only used for a run nobody watches (a handover), which
+                // Antigravity is not offered for until its headless exit codes
+                // are verified. The default asks before acting.
+                unattendedMode: .providerDefault,
+                extensionAgentID: .antigravity,
+                reportsPermissionWaits: false
             )
         case .opencode:
             AgentDescriptor(

@@ -90,6 +90,11 @@ enum AgentLaunchCatalog {
             // would be handed to `--model` and fail the launch, and there is
             // no `--help` line to read them from the way Claude's efforts are.
             break
+        case .antigravity:
+            // `--model` and `--effort` are documented, but neither lists its
+            // values: a selection made elsewhere is passed through, nothing
+            // is offered, and no model name is hard-coded.
+            break
         case .opencode:
             // Same reasoning, and more so: OpenCode's model ids are
             // `provider/model` and come from whatever providers the user
@@ -236,6 +241,10 @@ enum AgentLaunchCatalog {
             // `--model` is documented, so it is passed when the user picked
             // one; there is no verified effort flag, so none is invented.
             if let model = selection.model { arguments += ["--model", model] }
+        case .antigravity:
+            // Both documented as free values; see `Tests/Fixtures/antigravity/`.
+            if let model = selection.model { arguments += ["--model", model] }
+            if let effort = selection.effort { arguments += ["--effort", effort] }
         case .opencode:
             // `--model` is on the TUI's own help; `--variant` is not, so an
             // effort picked elsewhere is deliberately not passed here.

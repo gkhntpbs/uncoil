@@ -107,8 +107,10 @@ struct OnboardingWelcomeStep: View {
 // MARK: - Agent CLIs
 
 /// What is installed on this Mac, and where to get what is missing. Uncoil never
-/// runs an installer itself: the command is offered to copy, and the vendor's
-/// own install page is one click away.
+/// runs an installer on its own: the command is offered to copy, and the
+/// vendor's own install page is one click away. A vendor install *script*
+/// (Antigravity's) can be run from here too — only from its own button, after
+/// the approval sheet, and in a visible terminal; never from Continue.
 struct OnboardingCLIStep: View {
     @EnvironmentObject private var settings: SettingsStore
     let onContinue: () -> Void
@@ -117,8 +119,16 @@ struct OnboardingCLIStep: View {
     let onSkipAll: () -> Void
 
     @State private var scanning = false
+    @State private var installing: InstallTarget?
 
-    private let providers: [AgentProvider] = AgentProvider.agents
+    private struct InstallTarget: Identifiable {
+        let script: AgentInstallScript
+        var id: String { script.provider.rawValue }
+    }
+
+    /// New users see the current CLIs; a legacy one (Gemini CLI) appears
+    /// only where it is already set up, under its legacy label.
+    private var providers: [AgentProvider] { settings.offeredAgents }
 
     var body: some View {
         OnboardingScaffold(
@@ -166,6 +176,10 @@ struct OnboardingCLIStep: View {
             }
         }
         .task { rescan() }
+        .sheet(item: $installing) { target in
+            AgentInstallScriptSheet(script: target.script) { rescan() }
+                .environmentObject(settings)
+        }
     }
 
     @ViewBuilder
@@ -174,7 +188,9 @@ struct OnboardingCLIStep: View {
         let version = settings.cliVersions[provider.rawValue]
         OnboardingCard(
             leading: { ProviderMark(provider: provider, size: 20) },
-            title: provider.displayName,
+            title: provider.descriptor.lifecycle.isCurrent
+                ? provider.displayName
+                : provider.descriptor.lifecycleName,
             badge: path == nil ? String(localized: "Not found") : String(localized: "Installed"),
             badgeTint: path == nil ? Theme.warn : Theme.ok,
             detail: path.map { installedDetail(path: $0, version: version, provider: provider) }
@@ -184,6 +200,14 @@ struct OnboardingCLIStep: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let command = installCommand(for: provider) {
                         OnboardingCommandRow(command: command)
+                    }
+                    if let script = AgentInstallScript.script(for: provider) {
+                        OnboardingCommandRow(command: script.documentedCommand)
+                        Button(String(localized: "Review and Install…")) {
+                            installing = InstallTarget(script: script)
+                        }
+                        .buttonStyle(GhostButtonStyle())
+                        .accessibilityIdentifier("onboarding.install.\(provider.rawValue)")
                     }
                     if let page = installPage(for: provider) {
                         Link(destination: page) {
@@ -219,6 +243,7 @@ struct OnboardingCLIStep: View {
         case .claude: URL(string: "https://docs.claude.com/en/docs/claude-code/setup")
         case .codex: URL(string: "https://developers.openai.com/codex/cli/")
         case .gemini: URL(string: "https://github.com/google-gemini/gemini-cli")
+        case .antigravity: URL(string: "https://antigravity.google/docs")
         case .opencode: URL(string: "https://opencode.ai/docs/")
         case .grok: URL(string: "https://docs.x.ai/docs/grok-cli")
         case .hermes: URL(string: "https://hermes-agent.nousresearch.com/docs")
@@ -301,7 +326,7 @@ struct OnboardingAccountsStep: View {
                     detail: String(localized: "A profile gets its own config root (CLAUDE_CONFIG_DIR / CODEX_HOME), so a work login and a personal one never mix — and each session picks the profile it runs under.")
                 ) {
                     HStack(spacing: 10) {
-                        ForEach(AgentProvider.agents) { provider in
+                        ForEach(settings.offeredAgents) { provider in
                             Button(String(localized: "Add a \(provider.displayName) profile")) {
                                 newAccountName = ""
                                 newAccountProvider = provider

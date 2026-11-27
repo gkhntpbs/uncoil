@@ -173,7 +173,7 @@ struct TaskOrchestratorSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             FlowRow(spacing: 10) {
                 Picker("", selection: $provider) {
-                    ForEach(AgentProvider.agents, id: \.self) { candidate in
+                    ForEach(settings.offeredAgents(keeping: provider), id: \.self) { candidate in
                         Text(candidate.displayName).tag(candidate)
                     }
                 }

@@ -50,7 +50,8 @@ struct UninstallService {
 
         // Uncoil's own state.
         for name in ["projects.json", "sessions.json", "session-groups.json", "settings.json",
-                     "presets.json", "permissions.json", "audit.jsonl", "task-patches.jsonl"] {
+                     "presets.json", "permissions.json", "audit.jsonl", "task-patches.jsonl",
+                     ProviderMigrationLedger.fileName] {
             let url = dataDirectory.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             items.append(.init(
@@ -109,7 +110,11 @@ struct UninstallService {
         // Agent configs are never touched: Uncoil's entries can be removed from
         // the Extensions screen before uninstalling, and doing it here would edit
         // a file the user shares with another tool.
+        // Antigravity's `hooks.json` and `mcp_config.json` sit beside the
+        // legacy Gemini CLI's `settings.json` under `~/.gemini` and are told
+        // apart by path; Uncoil's hook group is removed with Disconnect.
         for name in [".claude.json", ".codex/config.toml", ".gemini/settings.json",
+                     ".gemini/config/hooks.json", ".gemini/config/mcp_config.json",
                      ".cursor/mcp.json", ".config/amp/settings.json"] {
             let url = homeDirectory.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: url.path) else { continue }

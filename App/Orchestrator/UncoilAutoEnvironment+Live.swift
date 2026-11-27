@@ -16,7 +16,9 @@ extension UncoilAutoEnvironment {
         func roster() -> [UncoilAutoRoster.Entry] {
             UncoilAutoRoster.entries(
                 sessions: projects.sessions.filter { $0.projectID == projectID },
-                installed: settings.installedProviders)
+                // Installed and offered: a legacy CLI the user never set up
+                // is not a reachable agent.
+                installed: settings.offeredInstalledProviders)
         }
         func ensureRunning(_ id: UUID) {
             guard let record = record(id), let project = project() else { return }

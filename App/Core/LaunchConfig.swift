@@ -13,6 +13,9 @@ import SwiftUI
 ///   -issues-expand <number> open that issue's details when the Issues screen opens
 ///   -route <route>         "project" (default) | "session" | "extensions" | "onboarding"
 ///   -chat-fixture          Uncoil Auto sessions play a scripted conversation
+///   -legacy-provider-fixture  the demo project also has a closed Gemini CLI
+///                          session, so the legacy notice and the migration
+///                          preview can be reached (needs `gemini` on PATH)
 ///   -onboarding-step <id>  step the first-run window opens on
 ///   -extensions-section <name>  section to show when routing to extensions
 ///   -extensions-query <text>    prefills the Extensions search bar
@@ -68,6 +71,9 @@ struct LaunchConfig {
     /// A separate boolean rather than a value for `-usage-fixture`, which is
     /// value-less and is read wherever it appears.
     let usageFixtureTrust: Bool
+    /// Seeds a closed Gemini CLI session into the demo project — the state the
+    /// legacy-provider banner and the migration preview are for.
+    let legacyProviderFixture: Bool
     /// Answers the handoff's "ask the outgoing agent" step with a stub script
     /// instead of a real CLI, so the whole ask-and-merge path runs in a test
     /// without a login or a quota. The path everything else takes is
@@ -114,6 +120,7 @@ struct LaunchConfig {
         // the card, since a popover has no other way to be shown on demand.
         usageFixture = isUITesting && arguments.contains("-usage-fixture")
         usageFixtureTrust = isUITesting && arguments.contains("-usage-fixture-trust")
+        legacyProviderFixture = isUITesting && arguments.contains("-legacy-provider-fixture")
         handoffAgentStub = isUITesting && arguments.contains("-handoff-agent-stub")
         notificationSelfTest = arguments.contains("-notification-selftest")
         fixture = Self.value(after: "-fixture", in: arguments)
@@ -232,6 +239,12 @@ struct LaunchConfig {
             $0.providerSessionID = "019efe2f-5276-77c2-bd90-5191ecd4b7a0"
         }
         projectStore.markSessionEnded(history.id, exitCode: 0)
+        if legacyProviderFixture {
+            let legacy = projectStore.createSession(
+                projectID: project.id, provider: .gemini, accountID: nil, title: "gemini: old task"
+            )
+            projectStore.markSessionEnded(legacy.id, exitCode: 0)
+        }
         // A test suite plus a result, so the Tests screen shows what a run
         // looks like without one having to be waited out.
         try? TestConfigFile.save([

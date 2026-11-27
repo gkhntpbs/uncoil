@@ -13,6 +13,8 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
     case extensionSources
     case permissionDecisions
     case extensionLocks
+    /// The ledger of applied provider migrations, which undo reads.
+    case providerMigrations
     /// Whole conversations. Off unless the user asks: they are the largest and
     /// most personal thing Uncoil holds.
     case transcripts
@@ -32,6 +34,7 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
         case .extensionSources: String(localized: "Skill/MCP source records")
         case .permissionDecisions: String(localized: "Permission decisions")
         case .extensionLocks: String(localized: "Extension lock files")
+        case .providerMigrations: String(localized: "Provider migrations")
         case .transcripts: String(localized: "Transcripts")
         }
     }
@@ -51,6 +54,7 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
         case .sessionGroups: .sessionGroups
         case .presets: .presets
         case .permissionDecisions: .permissionPolicy
+        case .providerMigrations: .providerMigrations
         case .extensionRegistry, .extensionSources: .extensionRegistry
         case .settings, .agentAssignments, .extensionLocks, .transcripts: nil
         }
@@ -212,6 +216,7 @@ struct BackupService {
         case .sessionGroups: return data("session-groups.json").map { ($0.0, $0.1) }
         case .presets: return data("presets.json").map { ($0.0, $0.1) }
         case .permissionDecisions: return data("permissions.json").map { ($0.0, $0.1) }
+        case .providerMigrations: return data(ProviderMigrationLedger.fileName).map { ($0.0, $0.1) }
         case .agentAssignments, .extensionRegistry, .extensionSources:
             let url = extensionLayout.locks.appendingPathComponent("registry.json")
             return [(url, "extensions/locks/registry.json")]

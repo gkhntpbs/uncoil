@@ -91,6 +91,18 @@ struct AgentIntegrationSupport: Equatable, Sendable {
                 isAutomatic: true,
                 ceilingReason: "Gemini CLI has neither a hook system nor a per-session way to load Uncoil's tools, so Uncoil only reads its terminal."
             )
+        case .antigravity:
+            // Antigravity CLI has a hook system (`~/.gemini/config/hooks.json`)
+            // that reports session start, turns and tool calls, so Uncoil
+            // reads its status rather than guessing it. The one gap — no event
+            // says the CLI is waiting for permission — is a fact about status,
+            // not about the ceiling, so it is stated by the descriptor
+            // (`permissionSignalNote`) wherever attention rules are shown.
+            Self(
+                ceiling: .hooks,
+                isAutomatic: true,
+                ceilingReason: nil
+            )
         case .opencode:
             // Uncoil launches OpenCode and merges its MCP server into the
             // session through OPENCODE_CONFIG_CONTENT, so this needs no setup.

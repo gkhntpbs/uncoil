@@ -36,7 +36,9 @@ final class ProviderMarkRenderTests: XCTestCase {
             throw XCTSkip("Set UNCOIL_MARK_SAMPLE_DIR to write provider mark samples")
         }
         let host = NSHostingView(rootView: Sampler())
-        host.frame = NSRect(x: 0, y: 0, width: 320, height: 250)
+        // Tall enough for every provider: a fixed height cut the list off once
+        // there were more of them than it was sized for.
+        host.frame = NSRect(x: 0, y: 0, width: 320, height: CGFloat(AgentProvider.sessionKinds.count) * 64 + 40)
         host.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)

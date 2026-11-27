@@ -26,8 +26,14 @@ struct SidebarView: View {
     /// A Claude account whose usage reading is waiting for the one-time folder
     /// approval. Counted on the same badge, because Settings is where it is fixed.
     private var usageTrustRequired: Bool { !usage.trustRequiredKeys.isEmpty }
+    /// A legacy agent the user relies on, with its migration not yet done.
+    private var pendingMigrations: [AgentProvider] { settings.pendingProviderMigrations }
     private var settingsBadgeCount: Int {
-        SettingsAttention.badgeCount(pendingUpdates: pendingUpdates, usageTrustRequired: usageTrustRequired)
+        SettingsAttention.badgeCount(
+            pendingUpdates: pendingUpdates,
+            usageTrustRequired: usageTrustRequired,
+            pendingMigrations: pendingMigrations
+        )
     }
 
     @State private var editingFolder: ProjectFolder?
@@ -168,6 +174,7 @@ struct SidebarView: View {
                 batchActions
             }
 
+            ProviderNoticeBanner()
             OnboardingResumeRow()
 
             HStack(spacing: 2) {
@@ -182,7 +189,11 @@ struct SidebarView: View {
                     // The badge is a pointer, so the click follows it: one
                     // agent with an update opens that agent's page, several
                     // open the list that marks each of them.
-                    if let pane = SettingsAttention.pane(for: pendingUpdates, usageTrustRequired: usageTrustRequired) {
+                    if let pane = SettingsAttention.pane(
+                        for: pendingUpdates,
+                        usageTrustRequired: usageTrustRequired,
+                        pendingMigrations: pendingMigrations
+                    ) {
                         Router.shared.go(to: .settings(pane: pane))
                     }
                     openWindow(.settings)
@@ -1166,7 +1177,7 @@ struct AgentLauncherStrip: View {
 
     /// Everything else: what Quick Launch leaves out, and the plain shell.
     private var rest: [AgentProvider] {
-        AgentProvider.sessionKinds.filter { !settings.launcherProviders.contains($0) }
+        settings.offeredSessionKinds.filter { !settings.launcherProviders.contains($0) }
     }
 
     var body: some View {

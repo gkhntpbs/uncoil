@@ -20,6 +20,16 @@ struct JSONMCPConfigLayout: Equatable {
     let binaryName: String
     /// What happens to a running agent when its config changes.
     let reload: String
+    /// The key a remote server's address is written under. Most agents say
+    /// `url`; Antigravity CLI says `serverUrl`.
+    var remoteURLKey: String = "url"
+    /// Remote-server keys this agent does not load. An entry that carries one
+    /// is reported, never written. Antigravity documents `serverUrl` only —
+    /// no `httpUrl`, no SSE `url`.
+    var unsupportedRemoteKeys: [String] = []
+    /// The project-level counterpart of the config file, relative to the
+    /// project root, when the agent reads one.
+    var workspaceConfigRelativePath: String? = nil
 
     static let geminiCLI = JSONMCPConfigLayout(
         agent: .geminiCLI,
@@ -29,6 +39,25 @@ struct JSONMCPConfigLayout: Equatable {
         serversKeyPath: ["mcpServers"],
         binaryName: "gemini",
         reload: "Gemini CLI reads its config at startup; open sessions must be restarted."
+    )
+
+    /// Antigravity CLI. MCP servers live in their own file, apart from the
+    /// CLI's settings, shaped `{mcpServers: {name: {command, args, env, cwd |
+    /// serverUrl}}}`. The legacy Gemini CLI's `~/.gemini/settings.json` sits
+    /// beside it and is a different agent's file.
+    static let antigravity = JSONMCPConfigLayout(
+        agent: .antigravity,
+        configRelativePath: ".gemini/config/mcp_config.json",
+        directoryRelativePath: ".gemini",
+        // Global skills location not verified; workspace skills are
+        // `.agents/skills`, which is a project's own folder.
+        skillsRelativePath: nil,
+        serversKeyPath: ["mcpServers"],
+        binaryName: "agy",
+        reload: "Antigravity CLI reads its MCP config at startup; open sessions must be restarted.",
+        remoteURLKey: "serverUrl",
+        unsupportedRemoteKeys: ["httpUrl", "url"],
+        workspaceConfigRelativePath: ".agents/mcp_config.json"
     )
 
     static let cursor = JSONMCPConfigLayout(
@@ -54,7 +83,7 @@ struct JSONMCPConfigLayout: Equatable {
         reload: "Amp settings are read at startup; open sessions must be restarted."
     )
 
-    static let all: [JSONMCPConfigLayout] = [.geminiCLI, .cursor, .amp]
+    static let all: [JSONMCPConfigLayout] = [.antigravity, .geminiCLI, .cursor, .amp]
 }
 
 /// An adapter for any agent whose configuration is a JSON object with an MCP
@@ -147,6 +176,20 @@ struct JSONMCPAdapter: AgentAdapter {
                 message: String(localized: "\(configuration.path) is not valid JSON."),
                 remedy: String(localized: "Repair the file by hand; Uncoil does not write to broken JSON.")
             ))
+        }
+        if !layout.unsupportedRemoteKeys.isEmpty, !configuration.raw.isEmpty,
+           let root = try? JSONSerialization.jsonObject(with: Data(configuration.raw.utf8)) as? [String: Any] {
+            let servers = Self.value(at: layout.serversKeyPath, in: root) as? [String: Any] ?? [:]
+            for name in servers.keys.sorted() {
+                guard let entry = servers[name] as? [String: Any],
+                      let key = Self.unsupportedRemoteKey(in: entry, layout: layout) else { continue }
+                issues.append(ConfigurationIssue(
+                    id: "\(agent.rawValue).mcp.\(name).remoteKey",
+                    severity: .error,
+                    message: String(localized: "\(name) uses `\(key)`, which \(agent.displayName) does not load: it reads remote servers from `\(layout.remoteURLKey)` only."),
+                    remedy: String(localized: "Use `\(layout.remoteURLKey)` for a streamable HTTP server; SSE servers are not supported.")
+                ))
+            }
         }
         for server in configuration.mcpServers {
             switch server.transport {
@@ -295,7 +338,8 @@ struct JSONMCPAdapter: AgentAdapter {
             guard let entry = servers[name] as? [String: Any] else { return nil }
             let environment = entry["env"] as? [String: String] ?? [:]
             let split = AgentAdapterSupport.partitionEnvironment(environment)
-            let url = entry["url"] as? String
+            let url = entry[layout.remoteURLKey] as? String
+                ?? layout.unsupportedRemoteKeys.lazy.compactMap { entry[$0] as? String }.first
             return MCPServerDefinition(
                 id: "\(layout.agent.rawValue):\(name)",
                 name: name,
@@ -347,7 +391,7 @@ struct JSONMCPAdapter: AgentAdapter {
                         throw AgentAdapterError
                             .unsupportedChange("\(definition.name): a URL is required")
                     }
-                    entry["url"] = url
+                    entry[layout.remoteURLKey] = url
                 }
                 // Secret values never reach an agent config, whatever the caller
                 // passed: the launcher injects them from the Keychain.
@@ -380,6 +424,15 @@ struct JSONMCPAdapter: AgentAdapter {
             withJSONObject: root, options: [.prettyPrinted, .sortedKeys]
         )
         return String(decoding: data, as: UTF8.self) + "\n"
+    }
+
+    /// The first remote-address key in `entry` that `layout` does not load.
+    nonisolated static func unsupportedRemoteKey(
+        in entry: [String: Any],
+        layout: JSONMCPConfigLayout
+    ) -> String? {
+        guard entry[layout.remoteURLKey] == nil else { return nil }
+        return layout.unsupportedRemoteKeys.first { entry[$0] != nil }
     }
 
     /// Reads a nested key chain. A single-element path is the common case; the

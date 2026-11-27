@@ -57,6 +57,9 @@ struct ThemePalette: Codable, Equatable, Hashable {
     var codex: UInt32 = 0x3B82F6
     /// Optional so a palette written before Gemini existed still decodes.
     var gemini: UInt32? = nil
+    /// Optional for the same reason: a palette written before Antigravity
+    /// existed still decodes.
+    var antigravity: UInt32? = nil
     /// Optional for the same reason. These four brands are monochrome or
     /// near-monochrome, so their marks are the colours most at risk on a light
     /// background: white-on-white is not a low-contrast mark, it is no mark.
@@ -69,6 +72,7 @@ struct ThemePalette: Codable, Equatable, Hashable {
     /// value, which is also each brand's own. Named once so `Theme` and the
     /// contrast requirements cannot disagree about them.
     static let defaultGemini: UInt32 = 0x3186FF
+    static let defaultAntigravity: UInt32 = 0x6E9BFF
     static let defaultOpenCode: UInt32 = 0xE0DED4
     static let defaultGrok: UInt32 = 0xFFFFFF
     static let defaultCursor: UInt32 = 0xC9C9CF
@@ -112,6 +116,7 @@ struct ThemePalette: Codable, Equatable, Hashable {
         // 0x3186FF measures 2.92:1 on the hovered panel, under the same 3:1
         // floor the other two were darkened for.
         gemini: 0x1A73E8,
+        antigravity: 0x2F5FC8,
         // Monochrome brands, inverted for a light background rather than
         // dimmed: on white, Grok's own white measures 1.00:1 — the mark is
         // simply absent — and the other three sit between 1.03 and 2.54 on the
@@ -408,6 +413,7 @@ extension ThemePalette {
             // contrast test could not see the marks that needed it most.
             for (markName, mark) in [
                 ("gemini", gemini ?? Self.defaultGemini),
+                ("antigravity", antigravity ?? Self.defaultAntigravity),
                 ("opencode", opencode ?? Self.defaultOpenCode),
                 ("grok", grok ?? Self.defaultGrok),
                 ("cursor", cursor ?? Self.defaultCursor),

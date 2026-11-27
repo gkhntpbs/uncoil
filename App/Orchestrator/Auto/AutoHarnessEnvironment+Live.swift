@@ -110,7 +110,7 @@ extension AutoHarnessEnvironment {
                 return await LayaSidecar.shared.decisionEngine(
                     timeout: Double(settings.uncoilAuto.harness.decisions.timeoutMilliseconds) / 1000 + 1)
             },
-            installed: { settings.installedProviders.contains($0) },
+            installed: { settings.offeredInstalledProviders.contains($0) },
             stopSession: { TerminalRegistry.shared.closeTerminal(for: $0) },
             removeWorktree: { path in
                 guard let root = project()?.rootPath else { return }

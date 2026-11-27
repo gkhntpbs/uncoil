@@ -6,7 +6,7 @@
 
 <p align="center">
   Your entire development universe, finally connected.<br />
-  A native macOS control center for Claude&nbsp;Code, Codex and Gemini&nbsp;CLI.
+  A native macOS control center for Claude&nbsp;Code, Codex and Antigravity&nbsp;CLI.
 </p>
 
 <p align="center">
@@ -47,9 +47,16 @@ failing tests, merge conflicts.
 
 ### Three agents, one window
 
-Claude Code, Codex and Gemini CLI, each launched the way its own build
+Claude Code, Codex and Antigravity CLI, each launched the way its own build
 documents. Sub-agents nest under the session that started them, sleeping
 sessions keep their place, and the colour on a row is the agent that owns it.
+
+Gemini CLI stopped serving Google AI Pro/Ultra and free accounts on 18 June
+2026, and Antigravity CLI replaces it. Gemini CLI stays available as a legacy
+agent for paid API keys and Code Assist Standard/Enterprise, and existing
+Gemini sessions keep working. Uncoil can move its own setup — default agent,
+presets, launcher, sessions, hooks and MCP servers — over to Antigravity in one
+migration that is previewed first, backed up, and can be undone.
 
 ### Projects and worktrees
 
@@ -62,8 +69,9 @@ second database.
 ### Accounts
 
 Each profile gets an isolated config directory (`CLAUDE_CONFIG_DIR`,
-`CODEX_HOME` and the Gemini equivalent), so a work login and a personal one can
-be signed in at the same time without fighting.
+`CODEX_HOME`), so a work login and a personal one can be signed in at the same
+time without fighting. Antigravity CLI and Gemini CLI document no such
+variable, so Uncoil does not claim to isolate several accounts for them.
 
 ### An MCP control plane
 
@@ -112,7 +120,7 @@ Issues and pull requests are welcome.
 
 **AI tools are welcome here.** Much of Uncoil was built with coding agents —
 the app is, after all, a control center for them. Use Claude Code, Codex,
-Gemini CLI or whatever makes you productive; what matters is that you review
+Antigravity CLI or whatever makes you productive; what matters is that you review
 what you submit and that it holds up.
 
 Run the test suite before opening a pull request.

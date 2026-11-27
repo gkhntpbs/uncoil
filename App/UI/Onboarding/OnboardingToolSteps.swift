@@ -16,7 +16,7 @@ struct OnboardingWorkingModesStep: View {
     let onBack: () -> Void
     let onSkipAll: () -> Void
 
-    private let providers: [AgentProvider] = AgentProvider.agents
+    private var providers: [AgentProvider] { settings.offeredAgents }
 
     var body: some View {
         OnboardingScaffold(

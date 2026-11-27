@@ -22,6 +22,13 @@ struct AgentSettingsPage: View {
     @State private var newAccountName = ""
     @State private var isAddingAccount = false
     @State private var locationMessage: String?
+    @State private var installing: InstallTarget?
+    @State private var migrating = false
+
+    private struct InstallTarget: Identifiable {
+        let script: AgentInstallScript
+        var id: String { script.provider.rawValue }
+    }
 
     private var descriptor: AgentDescriptor { provider.descriptor }
     private var isInstalled: Bool { settings.binaryPath(for: provider) != nil }
@@ -33,6 +40,8 @@ struct AgentSettingsPage: View {
             subtitle: subtitle,
             back: (String(localized: "Installed Agents"), back)
         ) {
+            lifecycleSection
+
             // Not installed is the first thing to say, not a footnote: every
             // setting under it is inert until there is a binary to run.
             if !isInstalled {
@@ -41,7 +50,28 @@ struct AgentSettingsPage: View {
                         level: .error,
                         text: String(localized: "\(descriptor.fullName) was not found on this Mac. Nothing on this page takes effect until it is installed, or until you point Uncoil at where it lives.")
                     )
+                    if let script = AgentInstallScript.script(for: provider) {
+                        HStack {
+                            Text(verbatim: script.documentedCommand)
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.textDim)
+                                .textSelection(.enabled)
+                            Spacer()
+                            Button(String(localized: "Install \(descriptor.displayName)…")) {
+                                installing = InstallTarget(script: script)
+                            }
+                            .settingsID("agent.install.\(provider.rawValue)")
+                        }
+                    }
                     locationControls
+                }
+            }
+
+            if let note = descriptor.permissionSignalNote {
+                Section {
+                    SettingsStatusLine(level: .neutral, text: note)
+                } header: {
+                    Text("Status and attention")
                 }
             }
 
@@ -55,6 +85,49 @@ struct AgentSettingsPage: View {
                 logins
                 defaults
                 cli
+            }
+        }
+        .sheet(item: $installing) { target in
+            AgentInstallScriptSheet(script: target.script) {
+                Task { await settings.resolveBinaries() }
+            }
+            .environmentObject(settings)
+        }
+    }
+
+    /// A legacy provider says so, says who it still works for, and offers the
+    /// migration — all from `ProviderLifecycle`, nothing provider-specific.
+    @ViewBuilder
+    private var lifecycleSection: some View {
+        let lifecycle = descriptor.lifecycle
+        if !lifecycle.isCurrent {
+            Section {
+                SettingsStatusLine(
+                    level: .warning,
+                    text: lifecycle.successor.map {
+                        String(localized: "\(descriptor.lifecycleName). \($0.descriptor.fullName) replaces it.")
+                    } ?? descriptor.lifecycleName
+                )
+                if let works = lifecycle.stillWorksFor {
+                    SettingsNote(works)
+                }
+                HStack {
+                    if let url = lifecycle.learnMoreURL {
+                        Link(String(localized: "Learn more"), destination: url)
+                    }
+                    Spacer()
+                    if lifecycle.successor != nil {
+                        Button(String(localized: "Review Migration…")) { migrating = true }
+                            .settingsID("agent.migrate.\(provider.rawValue)")
+                    }
+                }
+            } header: {
+                Text("Legacy")
+            }
+            .sheet(isPresented: $migrating) {
+                if let successor = lifecycle.successor {
+                    ProviderMigrationSheet(from: provider, to: successor)
+                }
             }
         }
     }

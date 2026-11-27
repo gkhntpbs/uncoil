@@ -438,6 +438,8 @@ final class TerminalRegistry {
                     codexHome: configDirectory ?? CodexSessionStore.defaultHome(),
                     threadID: id
                 )
+            case .antigravity:
+                AntigravitySessionStore.state(conversationID: id)
             // OpenCode, Grok, Cursor and Hermes each keep their conversations
             // somewhere Uncoil has not verified against a real install, and a
             // guess here would refuse resumes that work today.
@@ -1129,6 +1131,12 @@ final class TerminalRegistry {
         }
         if record.provider == .cursor, let sid = resumeID {
             command += " --resume \(shellQuote(sid))"
+        }
+        if record.provider == .antigravity, let sid = resumeID {
+            // A named conversation, never `-c/--continue`: that resumes "the
+            // latest" in the folder, which is the wrong one as soon as two
+            // sessions share it.
+            command += " --conversation \(shellQuote(sid))"
         }
         if record.provider == .hermes, let sid = resumeID {
             // `--no-restore-cwd` is not optional here. Hermes records a

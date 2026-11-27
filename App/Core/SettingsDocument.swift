@@ -6,7 +6,11 @@ struct SettingsDocument {
     private var protectedFields: [String: Any] = [:]
     private var fallback: [String: Any] = [:]
     private var baseline: [String: Any] = [:]
-    private var unknownAccounts: [[String: Any]] = []
+    /// Elements of a list field this build cannot read — an account or a
+    /// preset naming a provider from a newer build — keyed by field. They are
+    /// left out of what is decoded and appended again on save, so the rest of
+    /// the list loads and nothing is lost.
+    private var unknownElements: [String: [[String: Any]]] = [:]
     private var unreadable = false
     private(set) var requiresBackup = false
 
@@ -24,12 +28,12 @@ struct SettingsDocument {
             guard let value = object[key] else { continue }
             var candidate = defaults
             candidate[key] = value
-            if key == "accounts", let accounts = value as? [[String: Any]] {
-                candidate[key] = accounts.filter { account in
-                    guard let data = try? JSONSerialization.data(withJSONObject: account),
-                          (try? JSONDecoder().decode(AccountProfile.self, from: data)) != nil
+            if let readable = Self.elementDecoders[key], let items = value as? [[String: Any]] {
+                candidate[key] = items.filter { item in
+                    guard let data = try? JSONSerialization.data(withJSONObject: item),
+                          readable(data)
                     else {
-                        unknownAccounts.append(account)
+                        unknownElements[key, default: []].append(item)
                         requiresBackup = true
                         return false
                     }
@@ -78,14 +82,24 @@ struct SettingsDocument {
             }
         }
         for (key, value) in protectedFields {
-            if key == "accounts" || equal(encoded[key], baseline[key]) { result[key] = value }
+            if Self.elementDecoders[key] != nil || equal(encoded[key], baseline[key]) {
+                result[key] = value
+            }
         }
-        if !unknownAccounts.isEmpty, !equal(encoded["accounts"], baseline["accounts"]),
-           let accounts = result["accounts"] as? [[String: Any]] {
-            result["accounts"] = accounts + unknownAccounts
+        for (key, unknown) in unknownElements where !unknown.isEmpty {
+            guard !equal(encoded[key], baseline[key]) else { continue }
+            let items = result[key] as? [[String: Any]] ?? []
+            result[key] = items + unknown
         }
         return try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
     }
+
+    /// List fields read element by element, and how to tell whether this
+    /// build can read one element.
+    private static let elementDecoders: [String: (Data) -> Bool] = [
+        "accounts": { (try? JSONDecoder().decode(AccountProfile.self, from: $0)) != nil },
+        "presets": { (try? JSONDecoder().decode(SessionPreset.self, from: $0)) != nil },
+    ]
 
     private func equal(_ lhs: Any?, _ rhs: Any?) -> Bool {
         (lhs as? NSObject) == (rhs as? NSObject)

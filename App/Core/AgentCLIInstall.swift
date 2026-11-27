@@ -30,6 +30,10 @@ enum AgentInstallSource: Equatable {
     case volta
     /// Claude's own installer, which updates itself.
     case nativeInstaller
+    /// The vendor's remote install script (`curl … | bash`) — Antigravity's
+    /// `agy`, which lands in `~/.local/bin`. Its update command is not
+    /// documented, so nothing is offered for it.
+    case installScript
     case unknown
 
     var label: String {
@@ -38,6 +42,7 @@ enum AgentInstallSource: Equatable {
         case .npm: String(localized: "npm")
         case .volta: String(localized: "Volta")
         case .nativeInstaller: String(localized: "built-in updater")
+        case .installScript: String(localized: "install script")
         case .unknown: String(localized: "unknown")
         }
     }
@@ -53,6 +58,8 @@ enum AgentCLIInstall {
         case .claude: "claude-code"
         case .codex: "codex"
         case .gemini: "gemini-cli"
+        // No Homebrew formula verified for Antigravity.
+        case .antigravity: ""
         case .opencode: "opencode"
         // Grok ships its own installer and updater; there is no formula.
         case .grok: ""
@@ -69,6 +76,8 @@ enum AgentCLIInstall {
         case .claude: "@anthropic-ai/claude-code"
         case .codex: "@openai/codex"
         case .gemini: "@google/gemini-cli"
+        // No npm package verified for Antigravity.
+        case .antigravity: ""
         case .opencode: "opencode-ai"
         // Grok and Cursor are not published on npm; both install and update
         // themselves. Hermes is a Python package with its own updater.
@@ -136,6 +145,12 @@ enum AgentCLIInstall {
         if provider == .claude,
            resolved.contains("/.local/share/claude/") || path.contains("/.local/bin/") {
             return .nativeInstaller
+        }
+
+        // Antigravity's script installs `agy` into `~/.local/bin`.
+        if provider == .antigravity,
+           path.contains("/.local/bin/") || resolved.contains("/.local/") {
+            return .installScript
         }
 
         // Cursor, Grok and OpenCode all ship their own installer and updater
@@ -258,9 +273,14 @@ extension AgentCLIInstall {
             case .cursor: return .run("cursor-agent update")
             case .grok: return .run("grok update")
             case .opencode: return .run("opencode upgrade")
-            case .codex, .gemini, .terminal, .uncoil:
+            case .codex, .gemini, .antigravity, .terminal, .uncoil:
                 return .cannot(String(localized: "This tool has no updater Uncoil knows how to run."))
             }
+
+        case .installScript:
+            // Re-running the install script might update it, or might not;
+            // until an update command is documented, none is guessed.
+            return .cannot(String(localized: "Update command not verified — see the Antigravity documentation."))
 
         case .unknown:
             // Claude's own updater works wherever it was installed from.

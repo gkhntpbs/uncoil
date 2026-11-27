@@ -1,0 +1,21 @@
+# Antigravity CLI (agy) flags, transcribed from the Antigravity CLI documentation
+# (antigravity.google/docs, "Transitioning Gemini CLI to Antigravity CLI", May 2026).
+#
+# This is NOT a recording of `agy --help`: no Antigravity CLI was installed on the
+# machine that wrote it. Replace it with a real recording named
+# `agy-help.<version>.txt` once one exists; AntigravityDescriptorTests reads every
+# fixture in this folder, and a flag the descriptor uses that is missing from all of
+# them fails the test.
+
+Usage: agy [options]
+
+  -c, --continue                     Resume the latest conversation in this folder
+  --conversation <id>                Resume a conversation by id
+  -p <prompt>                        Run one prompt headless and exit
+  --output-format <json|stream-json> Output format for -p
+  --model <name>                     Model to use
+  --effort <level>                   Reasoning effort
+  --mode <accept-edits|auto|plan>    Approval mode
+  --dangerously-skip-permissions     Run without permission checks
+
+Interactive commands: /usage (/quota), /credits, /resume, /logout

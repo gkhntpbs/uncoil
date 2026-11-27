@@ -37,7 +37,7 @@ struct UncoilAutoSettingsPage: View {
 
     private var harness: AutoHarnessSettings { settings.uncoilAuto.harness }
     private var installed: [AgentProvider] {
-        AgentProvider.agents.filter { settings.installedProviders.contains($0) }
+        AgentProvider.agents.filter { settings.offeredInstalledProviders.contains($0) }
     }
 
     var body: some View {

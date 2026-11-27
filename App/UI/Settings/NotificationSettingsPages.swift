@@ -180,7 +180,17 @@ struct NotificationsSettingsPage: View {
         } header: {
             Text("Events")
         } footer: {
-            SettingsNote(String(localized: "Open an event to give it its own priority, sound and repeat. While “Default” is chosen it follows the values above."))
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsNote(String(localized: "Open an event to give it its own priority, sound and repeat. While “Default” is chosen it follows the values above."))
+                // An agent that reports its turns but not its permission
+                // prompts can never raise the permission event: said here,
+                // where the rule is set, rather than left to be discovered.
+                ForEach(AgentDescriptor.withoutPermissionSignal) { descriptor in
+                    if let note = descriptor.permissionSignalNote {
+                        SettingsNote(note)
+                    }
+                }
+            }
         }
     }
 

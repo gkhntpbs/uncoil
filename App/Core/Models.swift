@@ -20,6 +20,9 @@ enum ExtensionScopingSupport: Equatable {
 enum AgentProvider: String, Codable, CaseIterable, Identifiable {
     case claude
     case codex
+    /// Google's Antigravity CLI (`agy`), the successor to the Gemini CLI.
+    case antigravity
+    /// The Gemini CLI. Legacy since 18 June 2026 — see `ProviderLifecycle`.
     case gemini
     case opencode
     case grok
@@ -53,6 +56,7 @@ enum AgentProvider: String, Codable, CaseIterable, Identifiable {
         case .claude: Theme.claude
         case .codex: Theme.codex
         case .gemini: Theme.gemini
+        case .antigravity: Theme.antigravity
         case .opencode: Theme.opencode
         case .grok: Theme.grok
         case .hermes: Theme.hermes
@@ -177,6 +181,14 @@ enum AgentWorkingMode: String, Codable, CaseIterable, Identifiable {
             "Codex runs without approval prompts or sandbox limits."
         case (.hermes, .dangerouslySkipPermissions):
             "Hermes runs without asking to approve dangerous commands."
+        case (.antigravity, .plan):
+            "Antigravity starts in plan mode, before changing anything."
+        case (.antigravity, .acceptEdits):
+            "File edits are accepted automatically."
+        case (.antigravity, .auto):
+            "Antigravity decides on its own which actions need approval."
+        case (.antigravity, .dangerouslySkipPermissions):
+            "Antigravity runs with every permission check bypassed."
         default:
             "The CLI starts with its own default behaviour."
         }
@@ -251,6 +263,17 @@ enum AgentWorkingMode: String, Codable, CaseIterable, Identifiable {
             ["--force"]
         case (.hermes, .dangerouslySkipPermissions):
             ["--yolo"]
+        // Antigravity's documented `--mode` values and its bypass switch.
+        // Every flag here must appear in the `agy --help` fixture under
+        // `Tests/Fixtures/antigravity/`; a test fails if one does not.
+        case (.antigravity, .plan):
+            ["--mode", "plan"]
+        case (.antigravity, .acceptEdits):
+            ["--mode", "accept-edits"]
+        case (.antigravity, .auto):
+            ["--mode", "auto"]
+        case (.antigravity, .dangerouslySkipPermissions):
+            ["--dangerously-skip-permissions"]
         default:
             []
         }
@@ -329,6 +352,10 @@ struct AccountProfile: Identifiable, Codable, Equatable {
         // does not claim to isolate one: profiles for it would share the
         // CLI's own home and quietly overwrite each other.
         case .gemini: nil
+        // Same for Antigravity: its documentation names no variable that
+        // relocates `~/.gemini`, so multiple Antigravity accounts are not
+        // offered rather than half-isolated.
+        case .antigravity: nil
         // `OPENCODE_CONFIG_DIR` looks like the variable for this and is not:
         // set to a fresh directory, `opencode debug paths` still reports
         // ~/.config/opencode. Claiming isolation off a variable the CLI

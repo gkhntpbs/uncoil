@@ -15,6 +15,9 @@ struct LoginTerminalSheet: View {
     enum Mode: Equatable {
         case login
         case trustFolder(URL)
+        /// A downloaded install script the user approved, run where they can
+        /// watch it. Built only from an `AgentInstallApproval`.
+        case installScript(command: String)
     }
 
     let provider: AgentProvider
@@ -52,10 +55,29 @@ struct LoginTerminalSheet: View {
         self.onFinished = onFinished
     }
 
+    /// Runs an approved install script. Returns nil — no sheet, nothing run —
+    /// unless the approval matches the download and the file is unchanged.
+    init?(
+        installing downloaded: DownloadedInstallScript,
+        approval: AgentInstallApproval,
+        onFinished: @escaping () -> Void
+    ) {
+        guard let command = AgentInstallScriptRunner.command(for: downloaded, approval: approval) else {
+            return nil
+        }
+        self.provider = downloaded.script.provider
+        self.accountName = String(localized: "Install")
+        self.profile = nil
+        self.configDirectory = nil
+        self.mode = .installScript(command: command)
+        self.onFinished = onFinished
+    }
+
     private var instruction: String {
         switch mode {
         case .login: String(localized: "The flow opens your browser; close this window when it is done.")
         case .trustFolder: UsageTrustRepair.instruction
+        case .installScript: String(localized: "The installer runs here, where you can watch it. Close this window when it has finished.")
         }
     }
 
@@ -155,6 +177,8 @@ private struct LoginTerminalHost: NSViewRepresentable {
             // question it asks. Answering it is the user's keypress.
             command = "\(binary ?? provider.launchCommand ?? "claude") --allowed-tools \"\""
             directory = folder.path
+        case .installScript(let approved):
+            command = approved
         }
         view.startProcess(
             executable: shell,

@@ -65,6 +65,7 @@ final class UsageStore: ObservableObject {
             CodexUsageProvider(),
             ClaudeUsageProvider(probeDirectory: Self.defaultProbeDirectory()),
             GeminiUsageProvider(),
+            AntigravityUsageProvider(),
         ]
         for provider in resolved {
             self.providers[provider.provider] = provider

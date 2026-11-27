@@ -239,6 +239,13 @@ private struct AgentControlRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(state.agent.displayName)
+                        if let lifecycle = state.agent.provider?.descriptor.lifecycle,
+                           !lifecycle.isCurrent, let qualifier = lifecycle.qualifier {
+                            Text(verbatim: "\(String(localized: "Legacy")) · \(qualifier)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Theme.warn)
+                                .accessibilityIdentifier("settings.agents.legacy.\(state.agent.rawValue)")
+                        }
                         if let version {
                             Text(version)
                                 .font(.caption2)

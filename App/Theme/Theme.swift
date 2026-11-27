@@ -53,6 +53,9 @@ enum Theme {
     /// — and taking the brand's own colour away to buy contrast in a caption
     /// seemed the worse trade. Both are palette fields if it turns out wrong.
     static var gemini: Color { Color(hex: p.gemini ?? ThemePalette.defaultGemini) }
+    /// Antigravity's mark is drawn in its own colours; this tint is for the
+    /// places a provider is named in colour rather than drawn.
+    static var antigravity: Color { Color(hex: p.antigravity ?? ThemePalette.defaultAntigravity) }
     /// The monochrome marks. Palette-backed like every other brand colour, and
     /// for a sharper reason than taste: a brand whose own value is white has
     /// nothing left to dim on a white panel, so the light preset inverts these

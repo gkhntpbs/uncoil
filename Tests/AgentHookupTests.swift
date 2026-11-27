@@ -211,7 +211,9 @@ final class AgentIntegrationLevelTests: XCTestCase {
     /// writes back. That is the same capability, so the ceiling says so. What
     /// separates the two is `isAutomatic`, which the next test pins.
     func testOnlyAgentsWithARealHookSystemReachLiveEvents() {
-        let hookCapable: Set<ExtensionAgentID> = [.claudeCode, .hermes]
+        // Antigravity CLI joined them: `~/.gemini/config/hooks.json` fires
+        // SessionStart, Pre/PostInvocation, Pre/PostToolUse and Stop.
+        let hookCapable: Set<ExtensionAgentID> = [.claudeCode, .hermes, .antigravity]
         for agent in ExtensionAgentID.allCases {
             let ceiling = AgentIntegrationSupport.forAgent(agent).ceiling
             if hookCapable.contains(agent) {

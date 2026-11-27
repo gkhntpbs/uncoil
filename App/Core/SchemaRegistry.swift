@@ -21,6 +21,8 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
     case taskResults
     case orchestrator
     case sshHosts
+    /// `provider-migrations.json`: the ledger of applied provider migrations.
+    case providerMigrations
 
     var id: String { rawValue }
 
@@ -41,6 +43,7 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
         case .taskResults: 1
         case .orchestrator: 1
         case .sshHosts: 1
+        case .providerMigrations: 1
         }
     }
 
@@ -54,6 +57,7 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
         case .presets: "presets.json"
         case .permissionPolicy: "permissions.json"
         case .sshHosts: "ssh-hosts.json"
+        case .providerMigrations: "provider-migrations.json"
         case .extensionRegistry, .auditLog, .securityFinding, .runtimeProtocol,
              .taskMetadata, .taskResults, .orchestrator:
             // Under the extension store or a project directory, not a single
@@ -78,6 +82,7 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
         case .taskResults: String(localized: "Task results")
         case .orchestrator: String(localized: "Orchestrator plan")
         case .sshHosts: String(localized: "SSH hosts")
+        case .providerMigrations: String(localized: "Provider migrations")
         }
     }
 

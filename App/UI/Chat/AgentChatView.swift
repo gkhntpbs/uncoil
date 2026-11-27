@@ -41,7 +41,7 @@ struct AgentChatView: View {
     private var autoRoster: [UncoilAutoRoster.Entry] {
         UncoilAutoRoster.entries(
             sessions: projectStore.sessions.filter { $0.projectID == record.projectID },
-            installed: settings.installedProviders)
+            installed: settings.offeredInstalledProviders)
     }
 
     private var openRoster: [UncoilAutoRoster.Entry] {
@@ -93,7 +93,7 @@ struct AgentChatView: View {
                         for: token,
                         roster: UncoilAutoRoster.entries(
                             sessions: projectStore.sessions.filter { $0.projectID == projectID },
-                            installed: settings.installedProviders)
+                            installed: settings.offeredInstalledProviders)
                         .filter { autoState.allows($0.provider, settings: settings.uncoilAuto) })
                 }
             }

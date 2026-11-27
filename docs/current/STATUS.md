@@ -103,6 +103,14 @@
 - Debug Bundle safety; terminal replay and prompt content are excluded, JSON prompt/history/message fields are structurally erased, and tokens, secrets, CLI secret arguments and home/temp/project/external-disk paths are masked
 - A hard-won lesson: AppKit window restoration opened the app with zero windows when a second instance existed → native state restoration is off; the main scene, the frame and the selection are restored deterministically by the app
 
+### Antigravity CLI and the Gemini CLI retirement
+- **Antigravity CLI (`agy`)** is a provider of its own (`AgentProvider.antigravity`): hooks in `~/.gemini/config/hooks.json` report turns and tools, MCP servers live in `~/.gemini/config/mcp_config.json` (`serverUrl` for remote servers; `httpUrl`/SSE refused), resume uses `--conversation <id>` checked against `~/.gemini/antigravity-cli/brain/<id>/`, and working modes map to `--mode plan|accept-edits|auto` and `--dangerously-skip-permissions`
+- **No permission-waiting signal**: no Antigravity hook says the CLI is asking, so its sessions never show "Waiting for permission"; the agent page and the notification events say so
+- **Install** is the vendor's remote script, run only after an approval sheet that shows the command, its origin, the downloaded file's size and SHA-256, and then runs that file in a visible terminal — every time. No update command is offered until one is documented
+- **Usage** returns "not supported" until a real `/usage` panel recording exists to write a parser from; best-effort sources never drive automatic decisions
+- **Gemini CLI is legacy** (`ProviderLifecycle`): hidden from new-session choices unless configured, existing sessions keep working, and a dismissible notice offers a previewed, backed-up, undoable migration recorded in `provider-migrations.json`
+- Fixtures: `Tests/Fixtures/antigravity/` holds the documented `agy` flags (from the May 2026 documentation — no real `--help` recording yet); every flag the descriptor uses must appear there
+
 ## Remaining
 
 The current, prioritised work list lives in `TODO.md` at the repo root.

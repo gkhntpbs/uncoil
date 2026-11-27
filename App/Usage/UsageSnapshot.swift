@@ -131,6 +131,8 @@ enum UsageSource: String, Codable, Equatable {
     case claudeCLIProbe
     case claudeWebSession
     case geminiCodeAssistAPI
+    /// Antigravity CLI's `/usage` panel, read off the screen.
+    case antigravityCLIPanel
     case cache
 
     var providerLabel: String {
@@ -138,8 +140,27 @@ enum UsageSource: String, Codable, Equatable {
         case .codexOAuthAPI, .codexAppServerRPC, .codexStatusTUI: "Codex"
         case .claudeOAuthAPI, .claudeCLIProbe, .claudeWebSession: "Claude"
         case .geminiCodeAssistAPI: "Gemini"
+        case .antigravityCLIPanel: "Antigravity"
         case .cache: "cache"
         }
+    }
+
+    /// Read from a screen whose layout no API stands behind. Figures from it
+    /// are shown — with a provenance line — but are advisory: nothing
+    /// automatic, a handoff least of all, is decided on them.
+    var isBestEffort: Bool {
+        switch self {
+        case .antigravityCLIPanel: true
+        case .codexOAuthAPI, .codexAppServerRPC, .codexStatusTUI, .claudeOAuthAPI,
+             .claudeCLIProbe, .claudeWebSession, .geminiCodeAssistAPI, .cache: false
+        }
+    }
+
+    /// Lenient: a source a newer build added reads as the cache rather than
+    /// failing the snapshot.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = UsageSource(rawValue: raw) ?? .cache
     }
 }
 

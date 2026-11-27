@@ -22,7 +22,7 @@ struct GeneralSettingsPage: View {
                     get: { settings.defaultProvider },
                     set: { settings.defaultProvider = $0; settings.save() }
                 )) {
-                    ForEach(AgentProvider.agents) { provider in
+                    ForEach(settings.offeredAgents(keeping: settings.defaultProvider)) { provider in
                         Text(provider.displayName).tag(provider)
                     }
                 } label: {

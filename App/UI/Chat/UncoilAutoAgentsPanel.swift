@@ -120,7 +120,7 @@ struct UncoilAutoAgentsPanel: View {
     private var entries: [UncoilAutoRoster.Entry] {
         UncoilAutoRoster.entries(
             sessions: projectStore.sessions.filter { $0.projectID == projectID },
-            installed: settings.installedProviders
+            installed: settings.offeredInstalledProviders
         ).filter { $0.sessionID != nil }
     }
 
@@ -194,7 +194,7 @@ struct UncoilAutoAgentsPanel: View {
     private var accessMenu: some View {
         Menu {
             Section(String(localized: "Open to this conversation")) {
-                ForEach(AgentProvider.agents.filter { settings.installedProviders.contains($0) }) { provider in
+                ForEach(AgentProvider.agents.filter { settings.offeredInstalledProviders.contains($0) }) { provider in
                     if settings.uncoilAuto.allows(provider) {
                         Toggle(provider.displayName, isOn: Binding(
                             get: { !conversation.excludedAgents.contains(provider.rawValue) },
@@ -223,7 +223,7 @@ struct UncoilAutoAgentsPanel: View {
     private var startMenu: some View {
         Menu {
             ForEach(AgentProvider.agents.filter {
-                settings.installedProviders.contains($0) && conversation.allows($0, settings: settings.uncoilAuto)
+                settings.offeredInstalledProviders.contains($0) && conversation.allows($0, settings: settings.uncoilAuto)
             }) { provider in
                 Button(provider.displayName) { onStart(provider) }
             }

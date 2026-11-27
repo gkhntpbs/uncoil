@@ -32,4 +32,28 @@ enum SettingsAttention {
     static func badgeCount(pendingUpdates: [AgentProvider], usageTrustRequired: Bool) -> Int {
         pendingUpdates.count + (usageTrustRequired ? 1 : 0)
     }
+
+    /// The same, with pending provider migrations counted: a legacy agent
+    /// the user relies on badges its own page (or the list, when updates or
+    /// several migrations compete), where the migration button is.
+    static func pane(
+        for pendingUpdates: [AgentProvider],
+        usageTrustRequired: Bool,
+        pendingMigrations: [AgentProvider]
+    ) -> String? {
+        if let pane = pane(for: pendingUpdates) {
+            return pendingMigrations.isEmpty ? pane : SettingsView.Pane.agents.id
+        }
+        if let pane = pane(for: pendingMigrations) { return pane }
+        return usageTrustRequired ? SettingsView.Pane.general.id : nil
+    }
+
+    static func badgeCount(
+        pendingUpdates: [AgentProvider],
+        usageTrustRequired: Bool,
+        pendingMigrations: [AgentProvider]
+    ) -> Int {
+        badgeCount(pendingUpdates: pendingUpdates, usageTrustRequired: usageTrustRequired)
+            + pendingMigrations.count
+    }
 }
