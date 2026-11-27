@@ -33,4 +33,20 @@ final class SettingsAttentionTests: XCTestCase {
         XCTAssertEqual(SettingsAttention.badgeCount(pendingUpdates: [.codex], usageTrustRequired: true), 2)
         XCTAssertEqual(SettingsAttention.badgeCount(pendingUpdates: [], usageTrustRequired: false), 0)
     }
+
+    /// The Attention pane is addressable, sits under Appearance next to the
+    /// theme, and answers the words people type for it — in both languages.
+    func testTheAttentionPaneIsAddressableAndSearchable() {
+        XCTAssertEqual(SettingsView.Pane.resolve("attention"), .attention)
+        XCTAssertEqual(SettingsView.Pane.resolve("attentionEmphasis"), .attention, "the old theme-page control's id")
+        XCTAssertEqual(SettingsView.Pane.attention.category, .appearance)
+        let sidebar = SettingsView.Pane.sidebar
+        XCTAssertEqual(sidebar.firstIndex(of: .attention), sidebar.firstIndex(of: .theme).map { $0 + 1 })
+        for word in ["blink", "yanıp", "badge", "rozet", "reduce motion", "permission"] {
+            XCTAssertTrue(
+                SettingsView.Pane.searchable.filter { $0.searchText.contains(word) }.contains(.attention),
+                "searching “\(word)” misses the Attention pane"
+            )
+        }
+    }
 }

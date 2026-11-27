@@ -232,6 +232,8 @@ struct SplitSessionPane: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session.splitPane")
+        // A split pane shows its session as plainly as the main pane does.
+        .attentionViewing(record.id, surface: "split")
     }
 
     private func restart() {

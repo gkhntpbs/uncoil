@@ -183,6 +183,7 @@ private struct AttentionRow: View {
 struct AttentionRailButton: View {
     let onOpen: (AttentionItem) -> Void
     @ObservedObject private var store = AttentionStore.shared
+    @ObservedObject private var motion = AttentionMotion.shared
     @State private var showPanel = false
     @State private var hovering = false
 
@@ -226,7 +227,9 @@ struct AttentionRailButton: View {
     }
 
     private var badgeColor: Color? {
-        store.items
+        // Attention › Where it shows can keep the bell neutral.
+        guard AttentionResolver.railUsesColor(motion.settings) else { return nil }
+        return store.items
             .filter { !$0.isRead }
             .max { $0.kind.priority < $1.kind.priority }?
             .kind.color

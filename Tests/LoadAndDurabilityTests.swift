@@ -306,4 +306,40 @@ final class LoadAndDurabilityTests: XCTestCase {
         try Data(#"{"mcpServers":{"elle":{"command":"elle"}}}"#.utf8).write(to: configURL)
         XCTAssertEqual(try adapter.apply(transaction).status, .staleConfig)
     }
+
+    // MARK: - Attention under load
+
+    /// Two hundred sessions, most of them wanting something: every one is
+    /// marked, but only the budget's worth move, and the budget is one answer
+    /// for the whole list rather than each row's guess.
+    func testTwoHundredSessionsAnimateWithinTheBudget() {
+        var settings = AttentionSettings.default
+        settings.animation.maxSimultaneous = 12
+        let sessions = SessionStore()
+        sessions.attentionSettings = { settings }
+        sessions.appIsActive = { false }
+        sessions.scheduleAcknowledgementChecks = false
+        let states: [AgentSessionStatus] = [.waitingForPermission, .waitingForInput, .waitingForBackground, .running, .idle]
+        var ids: [UUID] = []
+        for index in 0..<200 {
+            let id = UUID()
+            ids.append(id)
+            sessions.setStatus(states[index % states.count], for: id)
+            if index % 5 == 4 { sessions.recordEventOccurrence(.turnCompleted, for: id) }
+        }
+        let marked = ids.filter { sessions.attentionAppearance(for: $0).isMarked }
+        XCTAssertEqual(marked.count, 160, "every waiting or unread session is marked")
+        XCTAssertEqual(sessions.animatingAttention.count, 12, "only the budget's worth move")
+        XCTAssertTrue(sessions.animatingAttention.isSubset(of: Set(marked)))
+        // Permission requests outrank everything else for the moving slots.
+        let permissions = Set(ids.enumerated().filter { $0.offset % 5 == 0 }.map(\.element))
+        XCTAssertTrue(sessions.animatingAttention.isSubset(of: permissions))
+
+        settings.animation.maxSimultaneous = 0
+        sessions.recomputeAttentionBudget()
+        XCTAssertEqual(sessions.animatingAttention.count, 160)
+        settings.animation.enabled = false
+        sessions.recomputeAttentionBudget()
+        XCTAssertTrue(sessions.animatingAttention.isEmpty, "a static indicator moves nothing")
+    }
 }

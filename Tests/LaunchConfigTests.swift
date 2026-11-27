@@ -49,6 +49,36 @@ final class LaunchConfigTests: XCTestCase {
         XCTAssertFalse(optIn.codexAppServerEnabled)
     }
 
+    /// One launch shows every rule: a permission request, a session waiting
+    /// for a reply, an unread finished turn and a background wait.
+    @MainActor
+    func testAttentionFixtureSeedsEveryRule() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("UncoilAttentionFixture-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            AttentionStore.shared.resolveAll()
+        }
+        let folder = root.appendingPathComponent("demo", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let projects = ProjectStore(directory: root)
+        let project = try XCTUnwrap(projects.addProject(at: folder))
+        projects.createSession(projectID: project.id, provider: .claude, accountID: nil, title: "claude: demo task")
+        let sessions = SessionStore()
+        sessions.attentionSettings = { .default }
+        sessions.appIsActive = { false }
+
+        let config = LaunchConfig(arguments: ["Uncoil", "-ui-testing", "-attention-fixture"])
+        config.seedAttentionFixture(projectStore: projects, sessionStore: sessions)
+        config.seedAttentionFixture(projectStore: projects, sessionStore: sessions)
+
+        let triggers = Set(projects.sessions(for: project.id).compactMap {
+            sessions.attentionAppearance(for: $0.id).trigger
+        })
+        XCTAssertEqual(triggers, [.permission, .input, .turnDone, .backgroundWait])
+        XCTAssertEqual(projects.sessions(for: project.id).count, 4, "seeding twice adds nothing")
+    }
+
     func testAttentionFixtureRequiresUITesting() {
         XCTAssertFalse(
             LaunchConfig(arguments: ["Uncoil", "-attention-fixture"]).attentionFixture

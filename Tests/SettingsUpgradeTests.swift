@@ -98,4 +98,43 @@ final class SettingsUpgradeTests: XCTestCase {
         store.save()
         XCTAssertEqual(try Data(contentsOf: file), original)
     }
+
+    /// A settings.json written before `attention` existed: the old pair is
+    /// read into the new model, and saving keeps writing the old pair beside
+    /// it, so the build that wrote the file can still read it back.
+    func testPreAttentionSettingsFileUpgradesAndStaysReadableForOlderBuilds() throws {
+        let root = try directory()
+        let file = root.appendingPathComponent("settings.json")
+        let legacy: [String: Any] = [
+            "attentionEmphasis": "full",
+            "attentionStyle": ["markInput": false, "speed": 1.5, "intensity": 0.8, "inputLooksReady": false],
+            "onboardingVersion": OnboardingFlow.currentVersion,
+        ]
+        try JSONSerialization.data(withJSONObject: legacy).write(to: file)
+
+        let store = SettingsStore(directory: root)
+        XCTAssertEqual(store.attentionEmphasis, .full)
+        XCTAssertFalse(store.attention.rule(.input).mark)
+        XCTAssertEqual(store.attention.animation.period, 1.2, accuracy: 0.0001)
+        XCTAssertEqual(store.attentionStyle.speed, 1.5)
+        XCTAssertEqual(store.attentionStyle.intensity, 0.8)
+
+        store.updateAttention { $0.acknowledge.viewDwell = 1.5 }
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertNotNil(saved["attention"])
+        XCTAssertEqual(saved["attentionEmphasis"] as? String, "full", "the old key is still written")
+        let style = try XCTUnwrap(saved["attentionStyle"] as? [String: Any])
+        XCTAssertEqual(style["markInput"] as? Bool, false)
+        XCTAssertEqual(style["speed"] as? Double, 1.5)
+
+        // What an older build does with the file: decode its own keys and
+        // ignore `attention` — the pair it finds is still the user's.
+        let older = try JSONDecoder().decode(SettingsStore.Persisted.self, from: Data(contentsOf: file))
+        XCTAssertEqual(older.attentionEmphasis, .full)
+        XCTAssertEqual(older.attentionStyle?.markInput, false)
+
+        let reloaded = SettingsStore(directory: root)
+        XCTAssertEqual(reloaded.attention.acknowledge.viewDwell, 1.5)
+        XCTAssertEqual(reloaded.attentionEmphasis, .full)
+    }
 }

@@ -49,6 +49,10 @@ final class SettingsStore: ObservableObject {
         var attentionEmphasis: AttentionEmphasis? = nil
         /// What is marked and how strongly; nil ⇒ defaults.
         var attentionStyle: AttentionStyle? = nil
+        /// Every attention behaviour (`AttentionSettings`); nil ⇒ derived from
+        /// the two legacy keys above, which keep being written as its nearest
+        /// projection so an older build reading this file keeps the choices.
+        var attention: AttentionSettings? = nil
         var usageWarningsEnabled: Bool? = nil
         var usageWarningThreshold: Double? = nil
         var quotaOptimization: QuotaOptimizationPrefs? = nil
@@ -104,6 +108,7 @@ final class SettingsStore: ObservableObject {
             case commandPaletteHotkey
             case attentionEmphasis
             case attentionStyle
+            case attention
             case usageWarningsEnabled
             case usageWarningThreshold
             case quotaOptimization
@@ -149,9 +154,12 @@ final class SettingsStore: ObservableObject {
     @Published var providerBehaviors: [String: ProviderBehavior] = [:]
     /// The hotkey that toggles the command palette. Defaults to ⌘K.
     @Published private(set) var commandPaletteHotkey: HotkeyBinding = .commandPaletteDefault
+    /// Every attention behaviour. The legacy emphasis and style below are
+    /// projections of it.
+    @Published private(set) var attention: AttentionSettings = .default
     /// How loudly the sidebar pulses for a session that wants attention.
-    @Published private(set) var attentionEmphasis: AttentionEmphasis = .subtle
-    @Published private(set) var attentionStyle: AttentionStyle = .default
+    var attentionEmphasis: AttentionEmphasis { attention.legacyEmphasis }
+    var attentionStyle: AttentionStyle { attention.legacyStyle }
     /// Whether an account running low is worth saying anything about. The
     /// figures stay either way — this is about being told, not about knowing.
     @Published private(set) var usageWarningsEnabled = true
@@ -235,8 +243,7 @@ final class SettingsStore: ObservableObject {
         // Mirrored here rather than in `load()`, which returns early when there
         // is no settings.json — on a first launch that left the global holding
         // whatever the last store had put there.
-        AttentionMotion.shared.emphasis = attentionEmphasis
-        AttentionMotion.shared.style = attentionStyle
+        AttentionMotion.shared.settings = attention
         BinarySearchPath.setUserLocations(agentBinaryLocations)
         ensureDefaultAccounts()
     }
@@ -337,16 +344,30 @@ final class SettingsStore: ObservableObject {
         save()
     }
 
-    func setAttentionStyle(_ style: AttentionStyle) {
-        attentionStyle = style
-        AttentionMotion.shared.style = style
+    func setAttention(_ value: AttentionSettings) {
+        let normalized = value.normalized()
+        guard normalized != attention else { return }
+        attention = normalized
+        AttentionMotion.shared.settings = normalized
         save()
     }
 
+    func updateAttention(_ change: (inout AttentionSettings) -> Void) {
+        var value = attention
+        change(&value)
+        setAttention(value)
+    }
+
+    func resetAttention() {
+        setAttention(.default)
+    }
+
+    func setAttentionStyle(_ style: AttentionStyle) {
+        updateAttention { $0.applyLegacy(emphasis: attentionEmphasis, style: style) }
+    }
+
     func setAttentionEmphasis(_ emphasis: AttentionEmphasis) {
-        attentionEmphasis = emphasis
-        AttentionMotion.shared.emphasis = emphasis
-        save()
+        updateAttention { $0.applyLegacy(emphasis: emphasis, style: attentionStyle) }
     }
 
     /// The strip's contents, resolved against what is installed.
@@ -948,8 +969,12 @@ final class SettingsStore: ObservableObject {
         configuredPresets = decoded.presets
         providerBehaviors = decoded.providerBehaviors ?? [:]
         commandPaletteHotkey = decoded.commandPaletteHotkey ?? .commandPaletteDefault
-        attentionEmphasis = decoded.attentionEmphasis ?? .subtle
-        attentionStyle = decoded.attentionStyle ?? .default
+        attention = Self.loadAttention(
+            decoded.attention,
+            emphasis: decoded.attentionEmphasis,
+            style: decoded.attentionStyle
+        )
+        AttentionMotion.shared.settings = attention
         usageWarningsEnabled = decoded.usageWarningsEnabled ?? true
         usageWarningThreshold = decoded.usageWarningThreshold ?? UsageAlert.defaultThreshold
         quotaOptimization = decoded.quotaOptimization ?? QuotaOptimizationPrefs()
@@ -977,6 +1002,28 @@ final class SettingsStore: ObservableObject {
         ProjectStore.defaultSessionCapabilities = sessionCapabilityDefaults
         ApplicationLifecycle.shared.sessionQuitBehavior = sessionQuitBehavior
         settingsDocument.captureBaseline(persistedSettings())
+    }
+
+    /// The attention settings a file describes.
+    ///
+    /// `attention` wins when present — unless the legacy pair no longer matches
+    /// its projection, which means an older build changed them after this one
+    /// wrote the file; then those changes are laid over it, so a round trip
+    /// through an older build loses neither side.
+    static func loadAttention(
+        _ attention: AttentionSettings?,
+        emphasis: AttentionEmphasis?,
+        style: AttentionStyle?
+    ) -> AttentionSettings {
+        guard var settings = attention else {
+            return AttentionSettings.derived(emphasis: emphasis, style: style)
+        }
+        let legacyEmphasis = emphasis ?? .subtle
+        let legacyStyle = style ?? .default
+        if settings.legacyEmphasis != legacyEmphasis || settings.legacyStyle != legacyStyle {
+            settings.applyLegacy(emphasis: legacyEmphasis, style: legacyStyle)
+        }
+        return settings.normalized()
     }
 
     /// Mirrors the interface language into `AppleLanguages`.
@@ -1008,6 +1055,7 @@ final class SettingsStore: ObservableObject {
                 ? nil : commandPaletteHotkey,
             attentionEmphasis: attentionEmphasis == .subtle ? nil : attentionEmphasis,
             attentionStyle: attentionStyle == .default ? nil : attentionStyle,
+            attention: attention == .default ? nil : attention,
             usageWarningsEnabled: usageWarningsEnabled ? nil : false,
             usageWarningThreshold: usageWarningThreshold == UsageAlert.defaultThreshold
                 ? nil : usageWarningThreshold,

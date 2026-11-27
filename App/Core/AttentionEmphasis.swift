@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -70,28 +71,83 @@ enum AttentionEmphasis: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The current emphasis, readable from views that have no `SettingsStore`.
+/// The current attention settings, readable from views that have no
+/// `SettingsStore`.
 ///
 /// `StatusOrb` is drawn in the palette, the header bar, the dashboard and the
 /// pop-out window; threading a settings object into all of them to answer one
 /// question is worse than mirroring the answer, which is what the app already
 /// does for the quit behaviour and the theme. `SettingsStore` owns the value
 /// and writes it here.
+///
+/// `emphasis` and `style` are the legacy pair, kept as projections of
+/// `settings` so code and tests written against them keep working.
 @MainActor
 final class AttentionMotion: ObservableObject {
     static let shared = AttentionMotion()
 
-    @Published var emphasis: AttentionEmphasis = .subtle
-    @Published var style: AttentionStyle = .default
+    @Published var settings: AttentionSettings = .default
 
-    private init() {}
+    /// System Reduce Motion, mirrored for the code that has no SwiftUI
+    /// environment to read it from.
+    @Published private(set) var systemReduceMotion = false
+    /// System Increase Contrast.
+    @Published private(set) var systemIncreaseContrast = false
 
-    var period: Double { style.period(for: emphasis) }
+    private var observer: NSObjectProtocol?
 
-    /// Whether motion should run at all: the user's choice, and the UI-test
-    /// switch that freezes every animation for deterministic screenshots.
+    private init() {
+        refreshAccessibility()
+        observer = NotificationCenter.default.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in AttentionMotion.shared.refreshAccessibility() }
+        }
+    }
+
+    func refreshAccessibility() {
+        let workspace = NSWorkspace.shared
+        if systemReduceMotion != workspace.accessibilityDisplayShouldReduceMotion {
+            systemReduceMotion = workspace.accessibilityDisplayShouldReduceMotion
+        }
+        if systemIncreaseContrast != workspace.accessibilityDisplayShouldIncreaseContrast {
+            systemIncreaseContrast = workspace.accessibilityDisplayShouldIncreaseContrast
+        }
+    }
+
+    var emphasis: AttentionEmphasis {
+        get { settings.legacyEmphasis }
+        set { settings.applyLegacy(emphasis: newValue, style: settings.legacyStyle) }
+    }
+
+    var style: AttentionStyle {
+        get { settings.legacyStyle }
+        set { settings.applyLegacy(emphasis: settings.legacyEmphasis, style: newValue) }
+    }
+
+    var period: Double { settings.animation.period }
+
+    /// The environment the resolver needs, from what this process can see.
+    func environment(
+        reduceMotion: Bool? = nil,
+        increaseContrast: Bool? = nil,
+        windowVisible: Bool = true
+    ) -> AttentionEnvironment {
+        AttentionEnvironment(
+            reduceMotion: reduceMotion ?? systemReduceMotion,
+            increaseContrast: increaseContrast ?? systemIncreaseContrast,
+            disableAnimations: LaunchConfig.shared.disableAnimations,
+            windowVisible: windowVisible
+        )
+    }
+
+    /// Whether motion should run at all: the user's choice, Reduce Motion, and
+    /// the UI-test switch that freezes every animation for deterministic
+    /// screenshots.
     var animates: Bool {
-        emphasis.animates && !LaunchConfig.shared.disableAnimations
+        AttentionResolver.motionAllowed(settings: settings, environment: environment())
     }
 }
 

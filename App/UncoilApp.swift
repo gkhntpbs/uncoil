@@ -155,7 +155,7 @@ struct UncoilApp: App {
                 .environmentObject(settings)
                 .environmentObject(usage)
         } label: {
-            MenuBarMonitorLabel(summary: menuBarSummary, prefs: settings.menuBar)
+            MenuBarMonitorLabel(summary: menuBarSummary, prefs: menuBarLabelPrefs)
         }
     }
 
@@ -179,9 +179,17 @@ struct UncoilApp: App {
         var summary = MenuBarMonitorEngine.summary(
             statuses: sessionStore.statuses,
             attention: attention.items
-        )
+        ).filtered(by: settings.notifications)
         summary.backgroundRuns = runs.activeRuns.count
         return summary
+    }
+
+    /// The menu bar's own prefs, made single-colour when Attention › Where it
+    /// shows keeps the menu-bar icon neutral.
+    private var menuBarLabelPrefs: MenuBarPrefs {
+        var prefs = settings.menuBar
+        if !AttentionResolver.menuBarUsesColor(settings.attention) { prefs.monochrome = true }
+        return prefs
     }
 
     // The Dock icon is `App/AppIcon.icon` and nothing else.

@@ -54,6 +54,29 @@ the Edge builds at `/edge/`, straight from the signed feed.
   left alone, and a project's `.gemini/skills` rename is its own separate
   button.
 
+- Settings › Attention, a page of its own for how a session that wants you is
+  marked. Every trigger — permission request, waiting for a reply, turn done,
+  background command, sub-agents working, problems, other unread events — has
+  its own switch for marking the row, its status dot, whether it moves, its
+  colour (status, palette or custom), its indicator and its priority. The
+  indicator can be a border, a wash, both, a leading bar, a dot, an inner glow
+  or nothing, with its width, corners, strengths and sizes adjustable; motion
+  has its cycle length, a breathe, linear or blink curve, a cap on how many
+  rows move at once, and an optional stop after a number of cycles or seconds.
+  A live preview row shows the result, "Mark permission requests only" is one
+  click, and "Reset Attention to Defaults" undoes it all. The page says which
+  agents can never reach a trigger (Antigravity sends no permission event;
+  agents without live status only reach turn-done, problem and unread).
+- Notification channels: banner, sound, Dock badge, Dock bounce (off by
+  default) and menu-bar count, each switchable globally and per event. The
+  Dock badge counts sessions you have not looked at yet and clears as soon as
+  you do. With the banner off, an event's sound can still play on its own.
+- Choose what clears a mark: looking at the session (optionally for a few
+  seconds), only replying, or only the state changing.
+- Each surface — sidebar rows, status dots, the Attention Center bell, the
+  menu-bar icon — can drop colour, and the rows and dots motion, on their own.
+- VoiceOver reads a marked row's state and whether it is unread.
+
 ### Changed
 
 - Gemini CLI is now a legacy agent: it stopped serving Google AI Pro/Ultra and
@@ -65,6 +88,17 @@ the Edge builds at `/edge/`, straight from the signed feed.
 - Settings and session files that mention an agent this version does not know
   — written by a newer Uncoil — now load everything else and keep that entry
   untouched on save, instead of failing to load.
+- Attention controls moved from Theme and Colours to Settings › Attention.
+  Existing pulse, speed, strength and marking choices carry over unchanged, and
+  the old settings keys are still written, so an older Uncoil reading the same
+  settings file keeps them.
+- Every marked row now moves on one shared clock, so marked rows pulse
+  together instead of out of step, and only the most urgent rows (twelve by
+  default) move at a time; the rest stay marked but still. Nothing animates
+  while Uncoil's windows are hidden or covered, and the status dots pulse in
+  time with the rows.
+- Uncoil Auto's agents no longer mark their rows while a conversation is
+  driving them, unless "Mark sessions Uncoil Auto is driving" is on.
 
 ### Fixed
 
@@ -78,6 +112,22 @@ the Edge builds at `/edge/`, straight from the signed feed.
   offers Fix.
 - Usage readings start up to six seconds sooner. The reader no longer waits a
   fixed time before typing when Claude Code's prompt is already showing.
+- A session that finished its turn and is waiting for your next message stops
+  blinking once you have looked at it, and starts again with its next turn. It
+  used to stay marked until you replied.
+- Turning notifications off, quiet hours, or "only when in the background" no
+  longer removes the sidebar mark as well; marking follows the attention rules
+  alone.
+- Sessions in a split pane or a pop-out window in front count as seen, and an
+  event for the session already on screen no longer marks it. Coming back to
+  Uncoil counts as looking at what is on screen.
+- Reading a session's row in the Attention Center now clears its sidebar mark,
+  and looking at the session reads its Attention Center rows.
+- "Not about the session on screen" now applies to fresh events,
+  not only to reminders, and covers split panes and pop-out windows.
+- Reminders no longer mark a session again after you have seen it.
+- Reduce Motion is respected: marks and status dots hold still while it is on.
+  Increase Contrast keeps the mark's border clearly visible.
 
 ## [0.5.1-edge.10] - 2026-11-20
 

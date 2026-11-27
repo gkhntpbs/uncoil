@@ -105,6 +105,22 @@ struct MenuBarSummary: Equatable {
     }
 }
 
+extension MenuBarSummary {
+    /// The same summary with every event whose menu-bar-count channel is off
+    /// taken out. A filter in front of the one counter, not a second counter.
+    func filtered(by prefs: NotificationPrefs) -> MenuBarSummary {
+        var summary = self
+        func counted(_ event: NotificationEvent) -> Bool {
+            NotificationPolicy.counts(event, on: .menuBarCount, prefs: prefs)
+        }
+        if !counted(.permission) { summary.waitingPermission = 0 }
+        if !counted(.input) { summary.waitingInput = 0 }
+        if !counted(.turnCompleted) { summary.completed = 0 }
+        if !counted(.problem) { summary.problems = 0 }
+        return summary
+    }
+}
+
 /// Pure derivation of the menu-bar summary, so counting rules are testable
 /// without a running app.
 enum MenuBarMonitorEngine {

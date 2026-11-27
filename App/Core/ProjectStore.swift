@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import Foundation
 
 /// Persists projects and session records as JSON under Application Support/Uncoil.
@@ -1194,24 +1196,58 @@ final class SessionStore: ObservableObject {
     /// Repeats reminders for states nobody has answered yet.
     var reminderTimer: Timer?
 
-    /// Sessions that sent a notification the user has not looked at yet.
+    /// Sessions carrying an event the user has not looked at yet.
     ///
     /// Status alone cannot carry this: a finished turn goes back to `.idle`,
-    /// which is also what every quiet session looks like. This is what the
-    /// sidebar row pulses for, and it clears the moment the session is opened.
-    @Published private(set) var unseenAttention: Set<UUID> = []
+    /// which is also what every quiet session looks like. Derived from
+    /// `attentionLedger`, which is the one notion of "seen" — the sidebar, the
+    /// Dock badge and the Attention Center all read it.
+    @Published var unseenAttention: Set<UUID> = []
+
+    /// Occurrences and acknowledgements per session (`AttentionLedger`).
+    @Published var attentionLedger = AttentionLedger()
+    /// Marked rows the list-level `AttentionBudget` lets move.
+    @Published var animatingAttention: Set<UUID> = []
+    /// What each surface (main detail, split pane, pop-out) is showing.
+    var attentionViewers: [String: AttentionViewer] = [:]
+    /// Whether Uncoil is frontmost. Injected so tests need no running app.
+    var appIsActive: @MainActor () -> Bool = { NSApp?.isActive ?? false }
+    /// The attention settings in force; `AttentionMotion` mirrors the store's.
+    var attentionSettings: @MainActor () -> AttentionSettings = { AttentionMotion.shared.settings }
+    /// Whether an Uncoil Auto conversation is driving a session.
+    var isDirectedByUncoilAuto: @MainActor (UUID) -> Bool = { _ in false }
+    /// The Attention Center whose rows share this store's read state.
+    weak var attentionCenter: AttentionStore?
+    /// Off in tests that drive the dwell with an explicit clock.
+    var scheduleAcknowledgementChecks = true
+    /// Where an event goes once the policy says yes. Empty ⇒ the banner alone.
+    var notificationSinks: [NotificationSink] = []
+    private var attentionSettingsObserver: AnyCancellable?
 
     /// Sub-agents each session's agent is still running. Not published: the
     /// status it drives is.
     var subagents = SubagentLedger()
 
-    func markAttention(_ recordID: UUID) {
-        unseenAttention.insert(recordID)
+    init() {
+        attentionSettingsObserver = AttentionMotion.shared.$settings
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.recomputeAttentionBudget() }
+            }
     }
 
+    /// A notification-worthy moment, by hand. Kept for the callers and tests
+    /// that predate the ledger; it is an `unread` occurrence now.
+    func markAttention(_ recordID: UUID) {
+        attentionLedger.occur(recordID, trigger: .unread, unread: true, at: Date())
+        syncUnseenAttention()
+    }
+
+    /// Marks the session seen, whatever the acknowledgement mode says about
+    /// viewing — this is the explicit "I have looked" path.
     func clearAttention(_ recordID: UUID) {
-        guard unseenAttention.contains(recordID) else { return }
-        unseenAttention.remove(recordID)
+        acknowledge(recordID, origin: .explicit)
     }
 
     func wantsAttention(_ recordID: UUID) -> Bool {
@@ -1327,7 +1363,12 @@ final class SessionStore: ObservableObject {
         // Hook and PTY events repeat the same status many times per second;
         // publishing only real changes keeps the whole window from re-rendering
         // on every event.
-        if statuses[recordID] != status { statuses[recordID] = status }
+        let previous = self.status(of: recordID)
+        if statuses[recordID] != status {
+            statuses[recordID] = status
+            recordStatusOccurrence(status, previous: previous, for: recordID)
+            recomputeAttentionBudget()
+        }
         if details[recordID] != detail { details[recordID] = detail }
         return true
     }

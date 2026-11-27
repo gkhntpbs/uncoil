@@ -86,6 +86,97 @@ struct NotificationEventPrefs: Codable, Equatable, Sendable {
     var sound: String?
     /// Whether this event re-notifies while it stays unanswered.
     var remind: Bool?
+    /// Per-channel overrides keyed by `NotificationChannel` raw value; a
+    /// channel missing here follows the global switch.
+    var channels: [String: Bool]?
+
+    func channel(_ channel: NotificationChannel) -> Bool? {
+        channels?[channel.rawValue]
+    }
+
+    mutating func setChannel(_ channel: NotificationChannel, _ value: Bool?) {
+        var table = channels ?? [:]
+        table[channel.rawValue] = value
+        channels = table.isEmpty ? nil : table
+    }
+}
+
+/// Where an event can reach the user. The sidebar mark is not a channel: it is
+/// decided by the attention rules, before and regardless of any of these.
+enum NotificationChannel: String, Codable, CaseIterable, Identifiable, Sendable {
+    case banner
+    case sound
+    case dockBadge
+    case dockBounce
+    case menuBarCount
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .banner: String(localized: "Banner")
+        case .sound: String(localized: "Sound")
+        case .dockBadge: String(localized: "Dock badge")
+        case .dockBounce: String(localized: "Dock bounce")
+        case .menuBarCount: String(localized: "Menu-bar count")
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .banner: String(localized: "A notification in the corner of the screen and in Notification Center.")
+        case .sound: String(localized: "The event's sound. Plays on its own when the banner is off.")
+        case .dockBadge: String(localized: "A number on the Dock icon: sessions you have not looked at yet.")
+        case .dockBounce: String(localized: "The Dock icon bounces once while Uncoil is in the background.")
+        case .menuBarCount: String(localized: "Counted in the menu-bar monitor's pending and problem numbers.")
+        }
+    }
+}
+
+/// The global channel switches. Each event can override any of them.
+struct NotificationChannels: Codable, Equatable, Sendable {
+    var banner = true
+    var sound = true
+    var dockBadge = true
+    var dockBounce = false
+    var menuBarCount = true
+
+    init() {}
+
+    subscript(_ channel: NotificationChannel) -> Bool {
+        get {
+            switch channel {
+            case .banner: banner
+            case .sound: sound
+            case .dockBadge: dockBadge
+            case .dockBounce: dockBounce
+            case .menuBarCount: menuBarCount
+            }
+        }
+        set {
+            switch channel {
+            case .banner: banner = newValue
+            case .sound: sound = newValue
+            case .dockBadge: dockBadge = newValue
+            case .dockBounce: dockBounce = newValue
+            case .menuBarCount: menuBarCount = newValue
+            }
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case banner, sound, dockBadge, dockBounce, menuBarCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = NotificationChannels()
+        banner = (try? c.decodeIfPresent(Bool.self, forKey: .banner)) ?? d.banner
+        sound = (try? c.decodeIfPresent(Bool.self, forKey: .sound)) ?? d.sound
+        dockBadge = (try? c.decodeIfPresent(Bool.self, forKey: .dockBadge)) ?? d.dockBadge
+        dockBounce = (try? c.decodeIfPresent(Bool.self, forKey: .dockBounce)) ?? d.dockBounce
+        menuBarCount = (try? c.decodeIfPresent(Bool.self, forKey: .menuBarCount)) ?? d.menuBarCount
+    }
 }
 
 /// Repeat-reminder configuration: how often an unanswered state re-announces
@@ -196,6 +287,8 @@ struct NotificationPrefs: Codable, Equatable, Sendable {
     var suppressForVisibleSession = false
     /// Group a project's banners into one Notification Center stack.
     var groupByProject = true
+    /// Banner, sound, Dock badge, Dock bounce and menu-bar count, globally.
+    var channels = NotificationChannels()
 
     // MARK: Per-project
 
@@ -246,6 +339,16 @@ struct NotificationPrefs: Codable, Equatable, Sendable {
         if let value = prefs(for: event).sound { return value }
         if let project { return sound(project: project) }
         return sound
+    }
+
+    /// One channel for one event: the event's own override, else the global
+    /// switch. Ignores the master switch, which `NotificationPolicy` applies.
+    func isChannelOn(_ channel: NotificationChannel, for event: NotificationEvent) -> Bool {
+        prefs(for: event).channel(channel) ?? channels[channel]
+    }
+
+    mutating func setChannel(_ channel: NotificationChannel, for event: NotificationEvent, _ value: Bool?) {
+        update(event) { $0.setChannel(channel, value) }
     }
 
     /// Whether this event re-notifies while it stays unanswered.
@@ -303,6 +406,7 @@ struct NotificationPrefs: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabled, priority, sound, events, reminders, quietHours
         case onlyWhenBackgrounded, suppressForVisibleSession, groupByProject, perProject
+        case channels
         case notifyPermission, notifyInput, notifyTurnCompleted
     }
 
@@ -325,6 +429,8 @@ struct NotificationPrefs: Codable, Equatable, Sendable {
             Bool.self, forKey: .suppressForVisibleSession
         ) ?? false
         groupByProject = try container.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? true
+        channels = (try? container.decodeIfPresent(NotificationChannels.self, forKey: .channels))
+            ?? NotificationChannels()
         perProject = try container.decodeIfPresent(
             [UUID: ProjectOverride].self, forKey: .perProject
         ) ?? [:]
@@ -363,6 +469,7 @@ struct NotificationPrefs: Codable, Equatable, Sendable {
             try container.encode(suppressForVisibleSession, forKey: .suppressForVisibleSession)
         }
         if !groupByProject { try container.encode(groupByProject, forKey: .groupByProject) }
+        if channels != NotificationChannels() { try container.encode(channels, forKey: .channels) }
         if !perProject.isEmpty { try container.encode(perProject, forKey: .perProject) }
     }
 }

@@ -466,6 +466,16 @@ final class AttentionStore: ObservableObject {
                 return item
             }
 
+        // A row that appears for a session already seen elsewhere — the event
+        // arrived while it was on screen — starts out read.
+        if let isSessionOnScreen {
+            for index in items.indices where !items[index].isRead && !previouslyLive.contains(items[index].id) {
+                guard let sessionID = items[index].sessionID, isSessionOnScreen(sessionID) else { continue }
+                readMarks[items[index].id] = mark(items[index], now: now)
+                items[index].isRead = true
+            }
+        }
+
         defer { hasRefreshedOnce = true }
         guard hasRefreshedOnce, let onNewItems else { return }
         let fresh = items.filter { !previouslyLive.contains($0.id) && !$0.isRead }
@@ -498,17 +508,39 @@ final class AttentionStore: ObservableObject {
         items = AttentionEngine.sorted(items.filter { $0.id != itemID } + [item])
     }
 
+    /// Told when a row that belongs to a session is read here, so the session
+    /// counts as seen everywhere — one notion of "seen", not two.
+    var onSessionRead: ((UUID) -> Void)?
+    /// Asks whether a session is on screen and counts as seen by looking.
+    var isSessionOnScreen: ((UUID) -> Bool)?
+
     func markRead(_ id: String) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         readMarks[id] = mark(items[index])
         items[index].isRead = true
         persistMarks()
+        if let sessionID = items[index].sessionID { onSessionRead?(sessionID) }
     }
 
     func markAllRead() {
         for item in items { readMarks[item.id] = mark(item) }
         for index in items.indices { items[index].isRead = true }
         persistMarks()
+        for sessionID in Set(items.compactMap(\.sessionID)) { onSessionRead?(sessionID) }
+    }
+
+    /// Reads every row of one session — the session was acknowledged
+    /// elsewhere. `notify` false keeps the acknowledgement from coming back.
+    func markRead(sessionID: UUID, notify: Bool = true) {
+        var changed = false
+        for index in items.indices where items[index].sessionID == sessionID && !items[index].isRead {
+            readMarks[items[index].id] = mark(items[index])
+            items[index].isRead = true
+            changed = true
+        }
+        guard changed else { return }
+        persistMarks()
+        if notify { onSessionRead?(sessionID) }
     }
 
     /// Marks a row handled: it leaves the list until the condition recurs.

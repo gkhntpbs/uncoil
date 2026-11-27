@@ -1,6 +1,1150 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Other unread events" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer okunmamış olaylar"
+          }
+        }
+      }
+    },
+    "The agent stopped to ask before using a tool. Never cleared by looking — only by answering." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent bir aracı kullanmadan önce durup soruyor. Bakmakla temizlenmez — yalnızca yanıtlayınca."
+          }
+        }
+      }
+    },
+    "The agent finished and waits for your next message." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent bitirdi ve bir sonraki mesajınızı bekliyor."
+          }
+        }
+      }
+    },
+    "A turn finished while you were elsewhere." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siz başka yerdeyken bir tur bitti."
+          }
+        }
+      }
+    },
+    "The turn is over but a command it started is still running." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tur bitti ama başlattığı bir komut hâlâ çalışıyor."
+          }
+        }
+      }
+    },
+    "The agent's own turn is over; sub-agents it started are still working." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent'ın kendi turu bitti; başlattığı alt agent'lar hâlâ çalışıyor."
+          }
+        }
+      }
+    },
+    "Task results, merges, logins and quota events nobody has looked at." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimsenin bakmadığı görev sonuçları, birleştirmeler, girişler ve kota olayları."
+          }
+        }
+      }
+    },
+    "Status dot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durum noktası"
+          }
+        }
+      }
+    },
+    "Calm dot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sakin nokta"
+          }
+        }
+      }
+    },
+    "Hidden" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli"
+          }
+        }
+      }
+    },
+    "Highlight" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vurgu"
+          }
+        }
+      }
+    },
+    "Success" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başarı"
+          }
+        }
+      }
+    },
+    "Info" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgi"
+          }
+        }
+      }
+    },
+    "Danger" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tehlike"
+          }
+        }
+      }
+    },
+    "Accent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aksan"
+          }
+        }
+      }
+    },
+    "Wash" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dolgu"
+          }
+        }
+      }
+    },
+    "Border and wash" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çerçeve ve dolgu"
+          }
+        }
+      }
+    },
+    "Leading bar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baştaki çubuk"
+          }
+        }
+      }
+    },
+    "Dot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nokta"
+          }
+        }
+      }
+    },
+    "Inner glow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İç parıltı"
+          }
+        }
+      }
+    },
+    "Breathe" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nefes"
+          }
+        }
+      }
+    },
+    "Linear" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrusal"
+          }
+        }
+      }
+    },
+    "Blink" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıp sönme"
+          }
+        }
+      }
+    },
+    "When viewed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görüntülenince"
+          }
+        }
+      }
+    },
+    "When you reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt verince"
+          }
+        }
+      }
+    },
+    "Only when the state changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca durum değişince"
+          }
+        }
+      }
+    },
+    "%@, unread" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, okunmadı"
+          }
+        }
+      }
+    },
+    "Banner" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afiş"
+          }
+        }
+      }
+    },
+    "Dock badge" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock rozeti"
+          }
+        }
+      }
+    },
+    "Dock bounce" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock zıplaması"
+          }
+        }
+      }
+    },
+    "Menu-bar count" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü çubuğu sayacı"
+          }
+        }
+      }
+    },
+    "A notification in the corner of the screen and in Notification Center." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekranın köşesinde ve Bildirim Merkezi'nde bir bildirim."
+          }
+        }
+      }
+    },
+    "The event's sound. Plays on its own when the banner is off." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olayın sesi. Afiş kapalıyken tek başına çalar."
+          }
+        }
+      }
+    },
+    "A number on the Dock icon: sessions you have not looked at yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock simgesinde bir sayı: henüz bakmadığınız oturumlar."
+          }
+        }
+      }
+    },
+    "The Dock icon bounces once while Uncoil is in the background." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncoil arka plandayken Dock simgesi bir kez zıplar."
+          }
+        }
+      }
+    },
+    "Counted in the menu-bar monitor's pending and problem numbers." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü çubuğu izleyicisinin bekleyen ve sorun sayılarına katılır."
+          }
+        }
+      }
+    },
+    "Banner, sound and Dock bounce are off for this event" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu olay için afiş, ses ve Dock zıplaması kapalı"
+          }
+        }
+      }
+    },
+    "Preview a trigger" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir tetikleyiciyi önizle"
+          }
+        }
+      }
+    },
+    "Drawn the way the sidebar draws it. A trigger whose row mark is off shows only its status dot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kenar çubuğunun çizdiği gibi çizilir. Satır işareti kapalı bir tetikleyici yalnızca durum noktasını gösterir."
+          }
+        }
+      }
+    },
+    "Mark permission requests only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca izin isteklerini işaretle"
+          }
+        }
+      }
+    },
+    "Mark sessions Uncoil Auto is driving" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncoil Auto'nun yönettiği oturumları işaretle"
+          }
+        }
+      }
+    },
+    "Off: an Uncoil Auto conversation reports for the agents it directs, and their rows stay quiet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapalı: Uncoil Auto konuşması yönettiği agent'lar adına bildirir ve onların satırları sessiz kalır."
+          }
+        }
+      }
+    },
+    "Open a trigger for its dot, motion, colour, indicator, priority and notification channels." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noktası, hareketi, rengi, göstergesi, önceliği ve bildirim kanalları için bir tetikleyiciyi açın."
+          }
+        }
+      }
+    },
+    "%@ report no live status, so only turn-done, problem and unread rules can mark their sessions." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ canlı durum bildirmez; bu yüzden oturumlarını yalnızca tur bitti, sorun ve okunmamış kuralları işaretleyebilir."
+          }
+        }
+      }
+    },
+    "Indicator" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gösterge"
+          }
+        }
+      }
+    },
+    "How a marked row is drawn. A trigger can choose its own." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşaretli bir satırın nasıl çizileceği. Bir tetikleyici kendininkini seçebilir."
+          }
+        }
+      }
+    },
+    "Border width" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çerçeve kalınlığı"
+          }
+        }
+      }
+    },
+    "Follow the row's corners" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Satırın köşelerini izle"
+          }
+        }
+      }
+    },
+    "Corner radius" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köşe yarıçapı"
+          }
+        }
+      }
+    },
+    "Wash strength" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dolgu gücü"
+          }
+        }
+      }
+    },
+    "Strength at rest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dinlenmedeki güç"
+          }
+        }
+      }
+    },
+    "Strength at peak" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tepedeki güç"
+          }
+        }
+      }
+    },
+    "Bar width" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çubuk genişliği"
+          }
+        }
+      }
+    },
+    "Dot size" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nokta boyutu"
+          }
+        }
+      }
+    },
+    "Glow radius" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parıltı yarıçapı"
+          }
+        }
+      }
+    },
+    "A still mark sits at its peak strength. Increase Contrast never lets the border fade below 70%." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hareketsiz bir işaret tepe gücünde durur. Karşıtlığı Artır açıkken çerçeve asla %70'in altına inmez."
+          }
+        }
+      }
+    },
+    "Blink and pulse" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıp sönme ve nabız"
+          }
+        }
+      }
+    },
+    "Off: a marked row holds still at its peak strength, and no status dot moves." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapalı: işaretli satır tepe gücünde hareketsiz kalır ve hiçbir durum noktası hareket etmez."
+          }
+        }
+      }
+    },
+    "Cycle length" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Döngü süresi"
+          }
+        }
+      }
+    },
+    "Curve" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eğri"
+          }
+        }
+      }
+    },
+    "Move every row in step" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm satırları aynı anda hareket ettir"
+          }
+        }
+      }
+    },
+    "No limit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sınır yok"
+          }
+        }
+      }
+    },
+    "Rows moving at once" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aynı anda hareket eden satırlar"
+          }
+        }
+      }
+    },
+    "The most urgent move; the rest hold still, still marked." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En acil olanlar hareket eder; geri kalanlar işaretli ama hareketsiz kalır."
+          }
+        }
+      }
+    },
+    "Follow Reduce Motion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hareketi Azalt'ı izle"
+          }
+        }
+      }
+    },
+    "While Reduce Motion is on in System Settings › Accessibility › Display, every mark and dot holds still." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları › Erişilebilirlik › Ekran'da Hareketi Azalt açıkken her işaret ve nokta hareketsiz kalır."
+          }
+        }
+      }
+    },
+    "Motion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hareket"
+          }
+        }
+      }
+    },
+    "After a number of cycles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belirli sayıda döngüden sonra"
+          }
+        }
+      }
+    },
+    "After a number of seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belirli sayıda saniyeden sonra"
+          }
+        }
+      }
+    },
+    "Stop moving" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hareketi durdur"
+          }
+        }
+      }
+    },
+    "Then the mark holds still until it is cleared." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ardından işaret temizlenene kadar hareketsiz kalır."
+          }
+        }
+      }
+    },
+    "%lld cycles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld döngü"
+          }
+        }
+      }
+    },
+    "%lld seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld saniye"
+          }
+        }
+      }
+    },
+    "Clear a mark" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşareti temizle"
+          }
+        }
+      }
+    },
+    "Looking means the session is selected, in a split pane, or in a pop-out window that is in front." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bakmak; oturumun seçili, bölünmüş bir panelde ya da öndeki ayrı bir pencerede olması demektir."
+          }
+        }
+      }
+    },
+    "Looked at for at least" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En az şu kadar bakıldı"
+          }
+        }
+      }
+    },
+    "Clearing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temizleme"
+          }
+        }
+      }
+    },
+    "A permission request is never cleared by looking — only by answering it. Reading a row in the Attention Center counts as looking, and the other way round." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir izin isteği bakmakla asla temizlenmez — yalnızca yanıtlayınca. Dikkat Merkezi'nde bir satırı okumak bakmak sayılır; tersi de geçerlidir."
+          }
+        }
+      }
+    },
+    "Sidebar rows: colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kenar çubuğu satırları: renk"
+          }
+        }
+      }
+    },
+    "Sidebar rows: motion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kenar çubuğu satırları: hareket"
+          }
+        }
+      }
+    },
+    "Status dots: colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durum noktaları: renk"
+          }
+        }
+      }
+    },
+    "Status dots: motion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durum noktaları: hareket"
+          }
+        }
+      }
+    },
+    "Attention Center bell: colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikkat Merkezi zili: renk"
+          }
+        }
+      }
+    },
+    "Menu-bar icon: colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü çubuğu simgesi: renk"
+          }
+        }
+      }
+    },
+    "Where It Shows" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nerede Görünür"
+          }
+        }
+      }
+    },
+    "Sidebar colour off leaves rows unmarked; the status dot still shows the state. A dot without colour is drawn grey." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kenar çubuğu rengi kapalıyken satırlar işaretlenmez; durum noktası yine de durumu gösterir. Renksiz bir nokta gri çizilir."
+          }
+        }
+      }
+    },
+    "Channels" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanallar"
+          }
+        }
+      }
+    },
+    "The defaults for every event; a trigger above, or an event below, can turn one on or off for itself. The sidebar mark is not a channel: it follows the rules above even with notifications off." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her olay için varsayılanlar; yukarıdaki bir tetikleyici ya da aşağıdaki bir olay birini kendisi için açıp kapatabilir. Kenar çubuğu işareti bir kanal değildir: bildirimler kapalıyken bile yukarıdaki kuralları izler."
+          }
+        }
+      }
+    },
+    "Notifications are off in Settings › Notifications, so no banner, sound, badge or bounce goes out. The sidebar mark and the menu-bar count still work." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarlar › Bildirimler'de bildirimler kapalı; bu yüzden afiş, ses, rozet ya da zıplama gönderilmez. Kenar çubuğu işareti ve menü çubuğu sayacı çalışmaya devam eder."
+          }
+        }
+      }
+    },
+    "Other Events" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer Olaylar"
+          }
+        }
+      }
+    },
+    "Events with no trigger of their own mark a row through “Other unread events”." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendi tetikleyicisi olmayan olaylar bir satırı “Diğer okunmamış olaylar” üzerinden işaretler."
+          }
+        }
+      }
+    },
+    "Reset Attention to Defaults" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikkat Ayarlarını Varsayılana Döndür"
+          }
+        }
+      }
+    },
+    "%@ pt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pt"
+          }
+        }
+      }
+    },
+    "%@ s" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sn"
+          }
+        }
+      }
+    },
+    "Move" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hareket et"
+          }
+        }
+      }
+    },
+    "Priority %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öncelik %lld"
+          }
+        }
+      }
+    },
+    "Only agents that report their status can reach this." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buna yalnızca durumunu bildiren agent'lar ulaşabilir."
+          }
+        }
+      }
+    },
+    "Mark %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için işaretle"
+          }
+        }
+      }
+    },
+    "Status colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durum rengi"
+          }
+        }
+      }
+    },
+    "Custom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel"
+          }
+        }
+      }
+    },
+    "Custom colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel renk"
+          }
+        }
+      }
+    },
+    "Channels for “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” için kanallar"
+          }
+        }
+      }
+    },
+    "Attention and blinking" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikkat ve yanıp sönme"
+          }
+        }
+      }
+    },
+    "How a session that waits for you is marked in the sidebar — indicator, colours, motion, and what clears it — has its own page now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sizi bekleyen bir oturumun kenar çubuğunda nasıl işaretlendiği — gösterge, renkler, hareket ve onu neyin temizlediği — artık kendi sayfasında."
+          }
+        }
+      }
+    },
     "Convert session “%@” — its next launch starts a new %@ conversation" : {
       "extractionState" : "manual",
       "localizations" : {

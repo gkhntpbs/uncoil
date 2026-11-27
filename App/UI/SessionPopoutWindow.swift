@@ -60,6 +60,9 @@ struct SessionPopoutWindow: View {
                             account: settings.account(id: record.accountID)
                         )
                         .padding([.horizontal, .bottom], 8)
+                        // A pop-out counts as viewing while it is the key
+                        // window, the way the main window's selection does.
+                        .attentionViewing(record.id, surface: "popout", requiresKeyWindow: true)
                     }
                 }
             } else {

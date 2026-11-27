@@ -8,6 +8,9 @@ struct NotificationDispatch: Equatable, Sendable {
     var isReminder: Bool
     /// 1 for the first banner, 2 for the first reminder, and so on.
     var attempt: Int
+    /// The channels this event goes out on. The Dock badge and the menu-bar
+    /// count are derived from state rather than sent, so they are not here.
+    var channels: Set<NotificationChannel> = [.banner, .sound]
 }
 
 /// Why a notification was not sent. Surfaced in the settings pane's live
@@ -24,6 +27,8 @@ enum NotificationSuppression: String, Equatable, Sendable {
     case reminderOff
     case reminderNotDue
     case reminderLimit
+    /// The event is on, but every channel it could go out on is off.
+    case noChannel
 
     var label: String {
         switch self {
@@ -38,6 +43,7 @@ enum NotificationSuppression: String, Equatable, Sendable {
         case .reminderOff: String(localized: "Reminders off")
         case .reminderNotDue: String(localized: "Not time to remind yet")
         case .reminderLimit: String(localized: "Reminder limit reached")
+        case .noChannel: String(localized: "Banner, sound and Dock bounce are off for this event")
         }
     }
 }
@@ -73,20 +79,25 @@ enum NotificationPolicy {
         var now: Date
         /// True when Uncoil is the frontmost application.
         var appIsActive = false
-        /// The session the user is currently looking at, if any.
-        var visibleSessionID: UUID?
+        /// Every session on screen — the main window's, a split pane's, a key
+        /// pop-out's. The same answer the sidebar's "seen" uses.
+        var visibleSessionIDs: Set<UUID> = []
         /// True when the reminder sweep is asking, rather than a fresh event.
         var isReminderPass = false
+
+        /// The session the user is currently looking at, if any.
+        var visibleSessionID: UUID? { visibleSessionIDs.first }
 
         init(
             now: Date,
             appIsActive: Bool = false,
             visibleSessionID: UUID? = nil,
+            visibleSessionIDs: Set<UUID> = [],
             isReminderPass: Bool = false
         ) {
             self.now = now
             self.appIsActive = appIsActive
-            self.visibleSessionID = visibleSessionID
+            self.visibleSessionIDs = visibleSessionIDs.union(visibleSessionID.map { [$0] } ?? [])
             self.isReminderPass = isReminderPass
         }
     }
@@ -136,17 +147,45 @@ enum NotificationPolicy {
         if prefs.onlyWhenBackgrounded, context.appIsActive { return .skip(.appActive) }
         if prefs.suppressForVisibleSession,
            let sessionID,
-           context.visibleSessionID == sessionID,
+           context.visibleSessionIDs.contains(sessionID),
            context.appIsActive {
             return .skip(.visibleSession)
         }
 
+        let channels = sendChannels(for: event, prefs: prefs)
+        guard !channels.isEmpty else { return .skip(.noChannel) }
         return .send(NotificationDispatch(
             priority: priority,
-            sound: prefs.sound(for: event, project: projectID),
+            sound: channels.contains(.sound) ? prefs.sound(for: event, project: projectID) : "none",
             isReminder: isReminder,
-            attempt: attempt.count + 1
+            attempt: attempt.count + 1,
+            channels: channels
         ))
+    }
+
+    /// The channels an event is sent on: banner, sound, Dock bounce.
+    static func sendChannels(for event: NotificationEvent, prefs: NotificationPrefs) -> Set<NotificationChannel> {
+        Set([NotificationChannel.banner, .sound, .dockBounce].filter { prefs.isChannelOn($0, for: event) })
+    }
+
+    /// Whether an event may count towards a state-derived channel (Dock badge,
+    /// menu-bar count). The badge obeys the master and event switches like a
+    /// banner does; the menu-bar count is the monitor's own and obeys only its
+    /// channel switch.
+    static func counts(
+        _ event: NotificationEvent,
+        on channel: NotificationChannel,
+        prefs: NotificationPrefs,
+        projectID: UUID? = nil
+    ) -> Bool {
+        switch channel {
+        case .menuBarCount:
+            return prefs.isChannelOn(.menuBarCount, for: event)
+        case .dockBadge, .banner, .sound, .dockBounce:
+            guard prefs.enabled, prefs.isEnabled(event, project: projectID) else { return false }
+            if let projectID, !prefs.isEnabled(project: projectID) { return false }
+            return prefs.isChannelOn(channel, for: event)
+        }
     }
 }
 

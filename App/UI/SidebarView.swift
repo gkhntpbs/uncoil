@@ -892,9 +892,12 @@ struct SessionRowView: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @EnvironmentObject private var projectStore: ProjectStore
     @State private var hovering = false
-    /// Drives the attention pulse; flipped by the status, animated by SwiftUI.
-    @State private var pulsing = false
     @ObservedObject private var attentionMotion = AttentionMotion.shared
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.attentionReducesMotion) private var forcedReduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var reduceMotion: Bool { systemReduceMotion || forcedReduceMotion }
 
     private var record: SessionRecord? {
         projectStore.sessions.first { $0.id == sessionID }
@@ -904,39 +907,36 @@ struct SessionRowView: View {
         sessionStore.status(of: sessionID)
     }
 
-    /// Waiting on the user right now, or carrying a notification nobody has
-    /// looked at yet.
-    private var wantsAttention: Bool {
-        attentionMotion.style.marks(
-            status: status,
-            unseen: sessionStore.unseenAttention.contains(sessionID)
+    /// How this row is marked, from the one resolver every surface uses.
+    private var appearance: AttentionAppearance {
+        sessionStore.attentionAppearance(
+            for: sessionID,
+            settings: attentionMotion.settings,
+            environment: attentionMotion.environment(
+                reduceMotion: reduceMotion,
+                increaseContrast: contrast == .increased
+            )
         )
     }
 
-    /// The colour of what it is waiting for — the same one the status orb uses,
-    /// so the row and the orb never disagree. A finished turn reads as idle, so
-    /// its unlooked-at notification borrows the "ready" accent instead.
-    private var attentionColor: Color {
-        status.needsAttention ? status.color : Theme.highlight
+    /// The colour of what it is waiting for — by default the same one the
+    /// status orb uses, so the row and the orb never disagree.
+    private func attentionColor(_ appearance: AttentionAppearance) -> Color {
+        guard let trigger = appearance.trigger else { return .clear }
+        return appearance.color.resolved(trigger: trigger, status: status)
     }
 
-    private var emphasis: AttentionEmphasis {
-        attentionMotion.emphasis
-    }
-
-    /// Starts or stops the breath. Deferred for the same reason the orb defers:
-    /// a repeating animation started during the first render keeps the window
-    /// from being presented at all.
-    private func updatePulse(wants: Bool) {
-        guard wants, attentionMotion.animates else {
-            pulsing = false
-            return
-        }
-        DeferredMotion.start { pulsing = true }
+    /// VoiceOver hears what the colour says.
+    private var accessibilityValue: String {
+        AttentionResolver.accessibilityValue(
+            status: status,
+            unread: sessionStore.attentionLedger.unread(sessionID) != nil
+        )
     }
 
     var body: some View {
         if let record {
+            let rowAppearance = appearance
             HStack(spacing: 6) {
                 if showsSelectionControl {
                     Button {
@@ -1008,6 +1008,9 @@ struct SessionRowView: View {
                 // screen reader can see. The trait says it out loud — and a row
                 // keeping a stale highlight was a real bug.
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                // Colour is never the only signal: the state, and whether it
+                // is unread, are spoken too.
+                .accessibilityValue(accessibilityValue)
             }
             .padding(.leading, SidebarIndent.leading(depth: depth))
             .padding(.trailing, 10)
@@ -1019,51 +1022,22 @@ struct SessionRowView: View {
                 isSelected ? Theme.highlightMuted : (hovering ? Theme.panelHover : .clear),
                 in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
             )
-            // A session that stopped to ask something has to be findable without
-            // reading the list: it is marked in that status's own colour until
-            // it is dealt with, and — unless the user turned the motion off —
-            // breathes. How far it breathes is `AttentionEmphasis`; a dozen
-            // agents working at once used to make the whole sidebar flicker.
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.chip)
-                    .fill(attentionColor.opacity(
-                        wantsAttention && pulsing ? attentionMotion.style.fillOpacity(for: emphasis) : 0.0
-                    ))
-            )
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.chip)
-                    .strokeBorder(
-                        wantsAttention
-                            ? attentionColor.opacity(
-                                pulsing
-                                    ? attentionMotion.style.borderRange(for: emphasis).high
-                                    : attentionMotion.style.borderRange(for: emphasis).low
-                            )
-                            : (isSelected ? Theme.highlightBorder : .clear),
-                        lineWidth: 1
-                    )
+                    .strokeBorder(isSelected ? Theme.highlightBorder : .clear, lineWidth: 1)
             )
-            .animation(
-                pulsing
-                    ? uncoilAnimation(
-                        .easeInOut(duration: attentionMotion.period).repeatForever(autoreverses: true)
-                    )
-                    : Theme.Motion.standard,
-                value: pulsing
+            // A session that stopped to ask something has to be findable
+            // without reading the list: it is marked per its trigger's rule —
+            // indicator, colour, motion — and every marked row moves on one
+            // shared clock, within the list's animation budget.
+            .attentionIndicator(
+                rowAppearance,
+                color: attentionColor(rowAppearance),
+                settings: attentionMotion.settings,
+                moving: rowAppearance.animate && sessionStore.animatingAttention.contains(sessionID),
+                occurredAt: sessionStore.attentionLedger.entry(sessionID).occurredAt,
+                leadingInset: SidebarIndent.leading(depth: depth)
             )
-            .onChange(of: wantsAttention, initial: true) { _, wants in
-                updatePulse(wants: wants)
-            }
-            // Turning the emphasis down mid-pulse has to stop the old
-            // animation, not leave the row breathing at the previous rate.
-            .onChange(of: emphasis) { _, _ in
-                pulsing = false
-                updatePulse(wants: wantsAttention)
-            }
-            .onChange(of: attentionMotion.style) { _, _ in
-                pulsing = false
-                updatePulse(wants: wantsAttention)
-            }
             .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.chip))
             .padding(.horizontal, SidebarIndent.outer)
             .overlay(alignment: .leading) { IndentRails(depth: depth) }

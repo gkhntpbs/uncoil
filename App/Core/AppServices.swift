@@ -34,6 +34,48 @@ final class AppServices {
     private init() {}
 
     private var providerLifecycleObservation: AnyCancellable?
+    private var dockBadge: DockBadge?
+    private var activationObserver: NSObjectProtocol?
+
+    /// One notion of "seen", shared by the sidebar, the Attention Center, the
+    /// Dock badge and the notification policy's visible-session filter.
+    private func startAttention(projectStore: ProjectStore, sessionStore: SessionStore, settings: SettingsStore) {
+        let sessions = sessionStore
+        let center = AttentionStore.shared
+        sessions.attentionCenter = center
+        sessions.isDirectedByUncoilAuto = { id in
+            !UncoilAutoConversationState.conversations(directing: id).isEmpty
+        }
+        center.onSessionRead = { [weak sessions] id in
+            sessions?.acknowledge(id, origin: .center)
+        }
+        center.isSessionOnScreen = { [weak sessions, weak settings] id in
+            guard let sessions, settings?.attention.acknowledge.mode == .onView else { return false }
+            return sessions.visibleSessionIDs.contains(id)
+        }
+        let badge = DockBadge(
+            sessions: sessions,
+            prefs: { [weak settings] in settings?.notifications ?? NotificationPrefs() },
+            projectOf: { [weak projectStore] id in
+                projectStore?.sessions.first { $0.id == id }?.projectID
+            },
+            prefsChanged: settings.$notifications.map { _ in () }.eraseToAnyPublisher()
+        )
+        dockBadge = badge
+        sessions.notificationSinks = [
+            BannerSink(prefs: { [weak settings] in settings?.notifications ?? NotificationPrefs() }),
+            DockBounceSink(),
+            badge,
+        ]
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak sessions] _ in
+            MainActor.assumeIsolated { sessions?.applicationDidBecomeActive() }
+        }
+        badge.refresh()
+    }
 
     /// Feeds settings what the lifecycle decisions need and settings cannot
     /// see: which providers the session records run, and which migrations the
@@ -132,6 +174,7 @@ final class AppServices {
         }
         RunRegistry.shared.connectSupervisor()
         startProviderLifecycle(projectStore: projectStore, settings: settings)
+        startAttention(projectStore: projectStore, sessionStore: sessionStore, settings: settings)
         startControlPlane()
         // Drop directories whose sessions are gone. Once at start rather than
         // on a timer: the only thing that creates them is a session that no
@@ -198,6 +241,9 @@ final class AppServices {
                 return projects.projects.first { $0.id == projectID }?.name
             },
             sessionTitle: { id in projects.sessions.first { $0.id == id }?.displayTitle },
+            // The sidebar's "seen" and the banner filter answer from one
+            // source: the sessions on screen (`visibleSessionIDs`), which the
+            // sweep reads itself; the selection stays as the main window's.
             visibleSessionID: {
                 if case .session(let id) = Router.shared.currentSelection { return id }
                 return nil

@@ -426,3 +426,76 @@ extension TaskAttentionPersistenceTests {
         XCTAssertTrue(store.items.isEmpty, "a cleared row must not return because a scan was between passes")
     }
 }
+
+/// The Attention Center and the sidebar share one notion of "seen": reading a
+/// session's rows acknowledges the session, and acknowledging the session reads
+/// its rows.
+@MainActor
+final class AttentionReadUnificationTests: XCTestCase {
+    private let suiteName = "uncoil.attention.unify.\(UUID().uuidString)"
+    private var defaults: UserDefaults!
+    private let projectID = UUID()
+
+    override func setUp() {
+        defaults = UserDefaults(suiteName: suiteName)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    private func sessionStore() -> SessionStore {
+        let store = SessionStore()
+        store.attentionSettings = { .default }
+        store.appIsActive = { true }
+        store.scheduleAcknowledgementChecks = false
+        return store
+    }
+
+    private func snapshot(_ record: SessionRecord, _ status: AgentSessionStatus) -> AttentionSnapshot {
+        var snapshot = AttentionSnapshot()
+        snapshot.sessions = [record]
+        snapshot.statuses = [record.id: status]
+        snapshot.projectNames = [projectID: "uncoil"]
+        snapshot.runtimePhase = .ready
+        return snapshot
+    }
+
+    func testAcknowledgeMarksCenterRowsRead() {
+        let record = SessionRecord(projectID: projectID, provider: .claude, accountID: nil, title: "iş")
+        let center = AttentionStore(defaults: defaults)
+        let sessions = sessionStore()
+        sessions.attentionCenter = center
+        sessions.setStatus(.waitingForInput, for: record.id)
+        center.refresh(snapshot(record, .waitingForInput))
+        XCTAssertEqual(center.unreadCount, 1)
+
+        sessions.beginViewing(record.id, surface: "main")
+        XCTAssertTrue(sessions.isAcknowledged(record.id))
+        XCTAssertEqual(center.unreadCount, 0, "seen in the sidebar is read in the center")
+    }
+
+    func testReadingInTheCenterAcknowledgesTheSession() {
+        let record = SessionRecord(projectID: projectID, provider: .claude, accountID: nil, title: "iş")
+        let center = AttentionStore(defaults: defaults)
+        let sessions = sessionStore()
+        sessions.attentionCenter = center
+        center.onSessionRead = { sessions.acknowledge($0, origin: .center) }
+        sessions.setStatus(.waitingForInput, for: record.id)
+        center.refresh(snapshot(record, .waitingForInput))
+        XCTAssertTrue(sessions.attentionAppearance(for: record.id).isMarked)
+
+        center.markRead(AttentionEngine.inputID(record.id))
+        XCTAssertTrue(sessions.isAcknowledged(record.id))
+        XCTAssertFalse(sessions.attentionAppearance(for: record.id).isMarked)
+    }
+
+    func testARowArrivingForASessionOnScreenStartsRead() {
+        let record = SessionRecord(projectID: projectID, provider: .claude, accountID: nil, title: "iş")
+        let center = AttentionStore(defaults: defaults)
+        center.isSessionOnScreen = { $0 == record.id }
+        center.refresh(AttentionSnapshot())
+        center.refresh(snapshot(record, .waitingForInput))
+        XCTAssertEqual(center.unreadCount, 0)
+    }
+}

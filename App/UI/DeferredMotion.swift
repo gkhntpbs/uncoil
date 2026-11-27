@@ -39,3 +39,47 @@ enum DeferredMotion {
         }
     }
 }
+
+/// Reports a session as on screen to the attention ledger while this view is
+/// shown — and, for a pop-out, only while its window is key.
+///
+/// Each surface (the main window's detail, a split pane, a pop-out window)
+/// registers under its own key, so closing one does not make a session that is
+/// still shown elsewhere look unseen.
+private struct AttentionViewingModifier: ViewModifier {
+    let sessionID: UUID
+    let kind: String
+    let requiresKeyWindow: Bool
+    @EnvironmentObject private var sessionStore: SessionStore
+    @Environment(\.controlActiveState) private var activeState
+    @State private var surface = UUID()
+
+    private var key: String { "\(kind).\(surface.uuidString)" }
+
+    private var isShowing: Bool {
+        !requiresKeyWindow || activeState == .key
+    }
+
+    private func sync() {
+        if isShowing {
+            sessionStore.beginViewing(sessionID, surface: key)
+        } else {
+            sessionStore.endViewing(surface: key)
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { sync() }
+            .onChange(of: sessionID) { _, _ in sync() }
+            .onChange(of: activeState) { _, _ in sync() }
+            .onDisappear { sessionStore.endViewing(surface: key) }
+    }
+}
+
+extension View {
+    /// See `AttentionViewingModifier`.
+    func attentionViewing(_ sessionID: UUID, surface kind: String, requiresKeyWindow: Bool = false) -> some View {
+        modifier(AttentionViewingModifier(sessionID: sessionID, kind: kind, requiresKeyWindow: requiresKeyWindow))
+    }
+}

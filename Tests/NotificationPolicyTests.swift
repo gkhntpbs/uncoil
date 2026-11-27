@@ -325,3 +325,170 @@ final class NotificationPolicyTests: XCTestCase {
         XCTAssertEqual(decoded, prefs)
     }
 }
+
+// MARK: - Marking is decided before, and apart from, the banner
+
+@MainActor
+extension NotificationPolicyTests {
+    private func markingStore(_ change: (inout AttentionSettings) -> Void = { _ in }) -> SessionStore {
+        var settings = AttentionSettings.default
+        change(&settings)
+        let store = SessionStore()
+        store.attentionSettings = { settings }
+        store.appIsActive = { false }
+        store.scheduleAcknowledgementChecks = false
+        return store
+    }
+
+    private func send(
+        _ store: SessionStore,
+        _ event: NotificationEvent,
+        session: UUID,
+        prefs: NotificationPrefs = NotificationPrefs(),
+        reminder: Bool = false,
+        at date: Date? = nil
+    ) -> NotificationDecision {
+        store.notify(
+            event, title: "p", body: "b", projectID: project, sessionID: session, prefs: prefs,
+            context: .init(now: date ?? now, appIsActive: false, isReminderPass: reminder)
+        )
+    }
+
+    func testMasterOffStillMarksSidebarWhenUnreadRuleOn() {
+        let store = markingStore()
+        var prefs = NotificationPrefs()
+        prefs.enabled = false
+        let id = UUID()
+        XCTAssertEqual(send(store, .turnCompleted, session: id, prefs: prefs).suppression, .masterOff)
+        XCTAssertTrue(store.unseenAttention.contains(id), "notifications off is not marks off")
+        XCTAssertEqual(store.attentionAppearance(for: id).trigger, .turnDone)
+    }
+
+    func testQuietHoursAndForegroundStillMark() {
+        let store = markingStore()
+        var prefs = NotificationPrefs()
+        prefs.onlyWhenBackgrounded = true
+        let id = UUID()
+        let decision = store.notify(
+            .problem, title: "p", body: "b", projectID: project, sessionID: id, prefs: prefs,
+            context: .init(now: now, appIsActive: true)
+        )
+        XCTAssertEqual(decision.suppression, .appActive)
+        XCTAssertTrue(store.unseenAttention.contains(id))
+    }
+
+    func testSidebarRuleOffDoesNotMarkEvenWhenBannerSent() {
+        let store = markingStore { $0.update(.turnDone) { $0.mark = false } }
+        let id = UUID()
+        XCTAssertNotNil(send(store, .turnCompleted, session: id).dispatch, "the banner still goes out")
+        XCTAssertFalse(store.unseenAttention.contains(id))
+        XCTAssertFalse(store.attentionAppearance(for: id).isMarked)
+    }
+
+    func testDirectedSessionNotMarkedByDefault() {
+        let directed = UUID()
+        let store = markingStore()
+        store.isDirectedByUncoilAuto = { $0 == directed }
+        _ = send(store, .turnCompleted, session: directed)
+        store.setStatus(.waitingForInput, for: directed)
+        XCTAssertFalse(store.unseenAttention.contains(directed))
+        XCTAssertFalse(store.attentionAppearance(for: directed).isMarked, "an orchestrated child does not blink")
+
+        let opted = markingStore { $0.markDirectedSessions = true }
+        opted.isDirectedByUncoilAuto = { $0 == directed }
+        _ = send(opted, .turnCompleted, session: directed)
+        XCTAssertTrue(opted.attentionAppearance(for: directed).isMarked)
+    }
+
+    func testReminderDoesNotReMark() {
+        let store = markingStore()
+        let id = UUID()
+        store.setStatus(.waitingForInput, for: id)
+        _ = send(store, .input, session: id)
+        let occurrences = store.attentionLedger.entry(id).occurrence
+        store.clearAttention(id)
+        XCTAssertFalse(store.attentionAppearance(for: id).isMarked)
+
+        var prefs = NotificationPrefs()
+        prefs.reminders.enabled = true
+        prefs.reminders.intervalMinutes = 1
+        store.sweepReminders(
+            prefs: prefs,
+            projectID: { _ in self.project },
+            projectName: { _ in "p" },
+            sessionTitle: { _ in "s" },
+            now: now.addingTimeInterval(120),
+            appIsActive: false
+        )
+        XCTAssertEqual(store.attentionLedger.entry(id).occurrence, occurrences, "a reminder is not a new occurrence")
+        XCTAssertFalse(store.attentionAppearance(for: id).isMarked)
+    }
+
+    // MARK: Channels
+
+    func testDefaultChannelsAreBannerAndSound() {
+        let dispatch = decide(prefs: NotificationPrefs()).dispatch
+        XCTAssertEqual(dispatch?.channels, [.banner, .sound])
+    }
+
+    func testSoundOffSendsASilentBanner() {
+        var prefs = NotificationPrefs()
+        prefs.channels.sound = false
+        let dispatch = decide(prefs: prefs).dispatch
+        XCTAssertEqual(dispatch?.channels, [.banner])
+        XCTAssertEqual(dispatch?.sound, "none")
+    }
+
+    func testPerEventChannelOverridesTheGlobalSwitch() {
+        var prefs = NotificationPrefs()
+        prefs.setChannel(.banner, for: .turnCompleted, false)
+        prefs.setChannel(.dockBounce, for: .permission, true)
+        XCTAssertEqual(decide(.turnCompleted, prefs: prefs).dispatch?.channels, [.sound])
+        XCTAssertEqual(decide(.permission, prefs: prefs).dispatch?.channels, [.banner, .sound, .dockBounce])
+        XCTAssertEqual(decide(.input, prefs: prefs).dispatch?.channels, [.banner, .sound])
+    }
+
+    func testEveryChannelOffSendsNothing() {
+        var prefs = NotificationPrefs()
+        prefs.channels.banner = false
+        prefs.channels.sound = false
+        XCTAssertEqual(decide(prefs: prefs).suppression, .noChannel)
+    }
+
+    func testCountedChannelsFollowTheirSwitches() {
+        var prefs = NotificationPrefs()
+        XCTAssertTrue(NotificationPolicy.counts(.permission, on: .dockBadge, prefs: prefs))
+        prefs.setChannel(.dockBadge, for: .permission, false)
+        XCTAssertFalse(NotificationPolicy.counts(.permission, on: .dockBadge, prefs: prefs))
+        prefs.enabled = false
+        XCTAssertFalse(NotificationPolicy.counts(.input, on: .dockBadge, prefs: prefs), "master off clears the badge")
+        XCTAssertTrue(NotificationPolicy.counts(.input, on: .menuBarCount, prefs: prefs), "the menu bar is the monitor's own")
+        prefs.setChannel(.menuBarCount, for: .input, false)
+        XCTAssertFalse(NotificationPolicy.counts(.input, on: .menuBarCount, prefs: prefs))
+    }
+
+    func testMenuBarCountIsFilteredNotDuplicated() {
+        var summary = MenuBarSummary()
+        summary.waitingPermission = 2
+        summary.waitingInput = 3
+        summary.problems = 1
+        var prefs = NotificationPrefs()
+        prefs.setChannel(.menuBarCount, for: .input, false)
+        let filtered = summary.filtered(by: prefs)
+        XCTAssertEqual(filtered.waitingPermission, 2)
+        XCTAssertEqual(filtered.waitingInput, 0)
+        XCTAssertEqual(filtered.problems, 1)
+        XCTAssertEqual(summary.filtered(by: NotificationPrefs()), summary)
+    }
+
+    func testChannelsRoundTripAndOldFilesLoad() throws {
+        var prefs = NotificationPrefs()
+        prefs.channels.dockBadge = false
+        prefs.setChannel(.dockBounce, for: .permission, true)
+        let data = try JSONEncoder().encode(prefs)
+        let decoded = try JSONDecoder().decode(NotificationPrefs.self, from: data)
+        XCTAssertEqual(decoded, prefs)
+        let old = try JSONDecoder().decode(NotificationPrefs.self, from: Data(#"{"enabled":true}"#.utf8))
+        XCTAssertEqual(old.channels, NotificationChannels())
+    }
+}

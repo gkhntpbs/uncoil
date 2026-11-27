@@ -77,6 +77,8 @@ struct SettingsView: View {
         case notifications
 
         case theme
+        /// How a session that wants you is marked, and where that shows.
+        case attention
         case menuBar
         case launcher
 
@@ -98,6 +100,7 @@ struct SettingsView: View {
             case .blueprints: "blueprints"
             case .notifications: "notifications"
             case .theme: "theme"
+            case .attention: "attention"
             case .menuBar: "menuBar"
             case .launcher: "launcher"
             case .permissions: "permissions"
@@ -115,7 +118,7 @@ struct SettingsView: View {
         static let fixed: [Pane] = [
             .general, .input, .notifications,
             .agents, .blueprints,
-            .theme, .menuBar, .launcher,
+            .theme, .attention, .menuBar, .launcher,
             .github, .sshHosts, .drivers,
             .permissions, .mcp, .privacyData,
             .about,
@@ -148,7 +151,7 @@ struct SettingsView: View {
             case .general, .input, .notifications: .general
             case .agents, .agent, .blueprints: .agents
             // How Uncoil looks and what it puts in front of you.
-            case .theme, .menuBar, .launcher: .appearance
+            case .theme, .attention, .menuBar, .launcher: .appearance
             // What Uncoil connects to, separately from what Uncoil is. A
             // GitHub token and a Computer Use driver are things a user brings
             // and can take away again; the control plane and the retention
@@ -173,6 +176,7 @@ struct SettingsView: View {
             case .notifications: String(localized: "Notifications")
             case .menuBar: String(localized: "Menu Bar")
             case .theme: String(localized: "Theme and Colours")
+            case .attention: String(localized: "Attention")
             case .permissions: String(localized: "Permissions")
             case .privacyData: String(localized: "Data and Transcripts")
             case .github: "GitHub"
@@ -194,6 +198,7 @@ struct SettingsView: View {
             case .notifications: "bell"
             case .menuBar: "menubar.rectangle"
             case .theme: "paintpalette"
+            case .attention: "light.beacon.max"
             case .permissions: "lock.shield"
             case .privacyData: "externaldrive.badge.person.crop"
             case .github: "chevron.left.forwardslash.chevron.right"
@@ -226,6 +231,7 @@ struct SettingsView: View {
             case .notifications: "bildirim notification izin permission ses sound gruplama grouping teslimat delivery arka plan background olay event girdi input tur tamamlandı turn hata error sorun görev task merge öncelik priority hatırlatma reminder tekrar repeat aralık interval ikinci kez bekliyor waiting sessiz saat quiet hours rahatsız etme do not disturb gece night odak focus"
             case .menuBar: "menü bar menubar ikon icon simge sayaç counter status durum çubuğu mark"
             case .theme: "tema theme renk color açık koyu light dark terminal palet palette"
+            case .attention: "dikkat attention yanıp sönme blink blinking nabız pulse animasyon animation hareket motion gösterge indicator çerçeve border kenarlık dolgu wash parıltı glow nokta dot çubuk bar renk color yoğunluk intensity hız speed eğri curve görüldü seen viewed okundu read izin permission yalnızca only rozet badge dock zıplama bounce afiş banner ses sound menü bar sayaç count azalt reduce motion erişilebilirlik accessibility kontrast contrast uncoil auto kenar çubuğu sidebar vurgu highlight"
             case .permissions: "izin permission mcp grant onay approval agent kontrol control computer use browser"
             case .privacyData: "transcript kayıt saklama retention veri data gizlilik privacy sil temizle delete clear"
             case .github: "github token pr pull request giriş login sign in"
@@ -266,6 +272,9 @@ struct SettingsView: View {
             case "defaults": return .general
             case "notificationSounds": return .notifications
             case "transcripts": return .privacyData
+            // The pulse controls lived on the theme page before they had one
+            // of their own.
+            case "attentionEmphasis", "sidebarPulse": return .attention
             // The keyboard and paste settings moved off the agent page.
             case "keyboard", "shiftEnter", "imagePaste", "optionAsMeta": return .input
             default: return nil
@@ -394,6 +403,7 @@ struct SettingsView: View {
         case .notifications: NotificationsSettingsPage()
         case .menuBar: MenuBarSettingsPage()
         case .theme: AppearanceSettingsPage()
+        case .attention: AttentionSettingsPage()
         case .permissions:
             if let service = sessionStore.permissionService {
                 PermissionsSettingsPage(service: service)

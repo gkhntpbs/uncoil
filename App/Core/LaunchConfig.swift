@@ -520,6 +520,22 @@ struct LaunchConfig {
         sessionStore.setStatus(
             .waitingForPermission, detail: "Bash(rm -rf build)", for: session.id
         )
+        // One session per attention rule, so every mark is visible in one
+        // launch: waiting for a reply, an unread finished turn on an idle
+        // session, and a turn waiting on a background command.
+        let waiting = Self.fixtureSession(
+            "claude: needs a reply", provider: .claude, project: project, store: projectStore
+        )
+        sessionStore.setStatus(.waitingForInput, detail: "Which branch should I use?", for: waiting.id)
+        let unread = Self.fixtureSession(
+            "codex: unread result", provider: .codex, project: project, store: projectStore
+        )
+        sessionStore.setStatus(.idle, for: unread.id)
+        sessionStore.recordEventOccurrence(.turnCompleted, for: unread.id)
+        let background = Self.fixtureSession(
+            "claude: background build", provider: .claude, project: project, store: projectStore
+        )
+        sessionStore.setStatus(.waitingForBackground, detail: "Waiting on: npm run build", for: background.id)
         AttentionStore.shared.report(
             kind: .testFailure,
             title: "\(project.name) › \(session.displayTitle)",
@@ -531,6 +547,20 @@ struct LaunchConfig {
         AttentionRefresher.shared.refresh(
             projectStore: projectStore, sessionStore: sessionStore
         )
+    }
+
+    /// The fixture session with this title, created once.
+    @MainActor
+    private static func fixtureSession(
+        _ title: String,
+        provider: AgentProvider,
+        project: Project,
+        store: ProjectStore
+    ) -> SessionRecord {
+        if let existing = store.sessions(for: project.id).first(where: { $0.title == title }) {
+            return existing
+        }
+        return store.createSession(projectID: project.id, provider: provider, accountID: nil, title: title)
     }
 
 }

@@ -669,8 +669,9 @@ struct MainWindow: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("session.splitGroup")
                 // Opening the session is what "seen" means: the sidebar row
-                // stops pulsing here rather than when the banner was shown.
-                .task(id: id) { sessionStore.clearAttention(id) }
+                // stops pulsing here rather than when the banner was shown —
+                // after the dwell, and only in the "when viewed" mode.
+                .attentionViewing(id, surface: "main")
             } else {
                 EmptyDetailView(showFolderPicker: $showFolderPicker)
             }

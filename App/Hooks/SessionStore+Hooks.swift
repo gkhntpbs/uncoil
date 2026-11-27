@@ -295,9 +295,14 @@ extension SessionStore {
 
     // MARK: - Event notifications
 
-    /// Runs one event through `NotificationPolicy` and posts it if the policy
-    /// agrees. The ledger it consults is the same one the reminder sweep walks,
-    /// so a first banner and its repeats stay in step.
+    /// Marks the session per its attention rule, then runs the event through
+    /// `NotificationPolicy` and hands it to the sinks if the policy agrees.
+    ///
+    /// Marking comes first and does not depend on the banner: turning
+    /// notifications off, quiet hours, or "only when in the background" used
+    /// to lose the sidebar mark along with the banner. The ledger the policy
+    /// consults is the same one the reminder sweep walks, so a first banner
+    /// and its repeats stay in step — and a reminder never marks again.
     @MainActor
     @discardableResult
     func notify(
@@ -307,8 +312,16 @@ extension SessionStore {
         projectID: UUID,
         sessionID: UUID,
         prefs: NotificationPrefs,
-        context: NotificationPolicy.Context = .init(now: Date(), appIsActive: NSApp?.isActive ?? false)
+        context: NotificationPolicy.Context? = nil
     ) -> NotificationDecision {
+        let context = context ?? .init(
+            now: Date(),
+            appIsActive: appIsActive(),
+            visibleSessionIDs: visibleSessionIDs
+        )
+        if !context.isReminderPass {
+            recordEventOccurrence(event, for: sessionID, now: context.now)
+        }
         if directedNotificationFilter?(sessionID, event) == true {
             return .skip(.directedByUncoilAuto)
         }
@@ -322,17 +335,20 @@ extension SessionStore {
         )
         guard let dispatch = decision.dispatch else { return decision }
         notificationLedger.record(sessionID: sessionID, event: event, at: context.now)
-        // The banner is easy to miss; the sidebar row keeps saying it until the
-        // session is opened.
-        markAttention(sessionID)
-        AttentionNotifier.post(
+        let outbound = OutboundAttentionEvent(
+            event: event,
             title: title,
             body: body,
             projectID: projectID,
-            prefs: prefs,
             sessionID: sessionID,
             dispatch: dispatch
         )
+        let sinks = notificationSinks.isEmpty
+            ? [BannerSink(prefs: { prefs })] as [NotificationSink]
+            : notificationSinks
+        for sink in sinks {
+            Task { @MainActor in await sink.deliver(outbound) }
+        }
         return decision
     }
 
@@ -361,12 +377,14 @@ extension SessionStore {
         reminderTimer?.invalidate()
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.sweepReminders(
+                guard let self else { return }
+                self.sweepReminders(
                     prefs: prefs(),
                     projectID: projectID,
                     projectName: projectName,
                     sessionTitle: sessionTitle,
-                    visibleSessionID: visibleSessionID()
+                    visibleSessionID: visibleSessionID(),
+                    visibleSessionIDs: self.visibleSessionIDs
                 )
             }
         }
@@ -389,6 +407,7 @@ extension SessionStore {
         projectName: @MainActor (UUID) -> String?,
         sessionTitle: @MainActor (UUID) -> String?,
         visibleSessionID: UUID? = nil,
+        visibleSessionIDs: Set<UUID> = [],
         now: Date = Date(),
         appIsActive: Bool = NSApp?.isActive ?? false
     ) {
@@ -413,6 +432,7 @@ extension SessionStore {
                     now: now,
                     appIsActive: appIsActive,
                     visibleSessionID: visibleSessionID,
+                    visibleSessionIDs: visibleSessionIDs,
                     isReminderPass: true
                 )
             )
