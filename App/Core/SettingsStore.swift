@@ -225,6 +225,9 @@ final class SettingsStore: ObservableObject {
 
     private var settingsDocument = SettingsDocument()
     private var isLoadingSettings = false
+    /// Nesting depth of `performBatch`; saves inside one are deferred to its end.
+    private var batchDepth = 0
+    private var batchNeedsSave = false
     private var migrationBackupCreated = false
     private let fileURL: URL
     private let profilesRoot: URL
@@ -1085,8 +1088,28 @@ final class SettingsStore: ObservableObject {
         )
     }
 
+    /// Runs several setters and writes `settings.json` once, at the end.
+    ///
+    /// Applying an interface preset goes through a dozen setters, each of
+    /// which saves; without this the file would be rewritten a dozen times
+    /// for one click, and a crash between two of them would leave half a
+    /// preset on disk.
+    func performBatch(_ body: () -> Void) {
+        batchDepth += 1
+        body()
+        batchDepth -= 1
+        if batchDepth == 0, batchNeedsSave {
+            batchNeedsSave = false
+            save()
+        }
+    }
+
     func save() {
         guard !isLoadingSettings else { return }
+        guard batchDepth == 0 else {
+            batchNeedsSave = true
+            return
+        }
         let persisted = persistedSettings()
         guard let data = settingsDocument.encode(persisted) else { return }
         if settingsDocument.requiresBackup && !migrationBackupCreated {

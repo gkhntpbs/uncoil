@@ -1,0 +1,7 @@
+{
+  "schema": "uncoil.session-preset",
+  "version": 1,
+  "id": "reviewer",
+  "name": "Reviewer",
+  "settings": { "attention": { "animation": { "enabled": false } } }
+}

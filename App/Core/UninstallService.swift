@@ -51,7 +51,8 @@ struct UninstallService {
         // Uncoil's own state.
         for name in ["projects.json", "sessions.json", "session-groups.json", "settings.json",
                      "presets.json", "permissions.json", "audit.jsonl", "task-patches.jsonl",
-                     ProviderMigrationLedger.fileName] {
+                     ProviderMigrationLedger.fileName,
+                     UncoilSchema.interfacePresets.fileName ?? "interface-presets.json"] {
             let url = dataDirectory.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             items.append(.init(

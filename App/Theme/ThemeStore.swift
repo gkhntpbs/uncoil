@@ -266,6 +266,24 @@ final class ThemeStore: ObservableObject {
         }
     }
 
+    /// An interface preset's theme: the appearance, and for light or dark the
+    /// palette it brings. A palette is taken at its word about which mode it
+    /// is, so `isLight` and the appearance cannot disagree afterwards.
+    func applyInterfaceTheme(_ section: InterfaceThemeSection) {
+        // Synchronous, unlike `setAppearance`: the preset store reads the
+        // theme back straight after applying, to know what "unmodified" means.
+        switch section.appearance {
+        case .system:
+            appearance = .system
+            syncWithSystem(animated: false)
+        case .light, .dark:
+            var next = section.palette ?? (section.appearance == .light ? .light : .dark)
+            next.isLight = section.appearance == .light
+            next.version = ThemePalette.currentVersion
+            appearance = section.appearance
+            palette = next
+        }
+    }
 
     // MARK: - Following the Mac
 

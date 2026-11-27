@@ -1,0 +1,11 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "strobe",
+  "name": "Strobe",
+  "settings": {
+    "attention": {
+      "animation": { "enabled": true, "period": 0.2, "curve": "step" }
+    }
+  }
+}

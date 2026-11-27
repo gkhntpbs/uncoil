@@ -1,0 +1,14 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "from-the-future",
+  "name": "From the future",
+  "author": "someone",
+  "settings": {
+    "futureSection": { "anything": true },
+    "attention": {
+      "sparkle": true,
+      "rules": { "telepathy": { "mark": true }, "permission": { "mark": true, "glitter": 3 } }
+    }
+  }
+}

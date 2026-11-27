@@ -76,6 +76,25 @@ the Edge builds at `/edge/`, straight from the signed feed.
 - Each surface — sidebar rows, status dots, the Attention Center bell, the
   menu-bar icon — can drop colour, and the rows and dots motion, on their own.
 - VoiceOver reads a marked row's state and whether it is unread.
+- Interface presets in Settings › Interface Presets: named sets of interface
+  settings (theme, attention, notifications, menu bar, sidebar, quick launch,
+  terminal and shortcuts) that you apply in one click and undo in one more.
+  Five ship with Uncoil: Default, Quiet (long-lived sessions), Permission
+  only, Loud and Reduced motion. Quiet is for keeping many sessions open: no
+  motion and no sound, and only permission requests and problems mark a row
+  or show a banner.
+- Save the current settings as a preset, choosing which sections it keeps;
+  rename, duplicate and delete your own. Settings shows which preset is in
+  effect and whether you have changed something it covers since.
+- Export a preset to a file and import it on another Mac. An import is checked
+  before anything is kept: you see what was corrected or ignored and what
+  would change, and a file that is not a preset, comes from a newer Uncoil, or
+  flashes faster than three times a second is refused. Accounts, agent
+  locations, launch arguments, permissions, language and per-project
+  notification settings are never part of a preset. The file format is
+  documented in `docs/current/presets/SCHEMA.md`.
+- "Apply preset: …" and "Undo preset: …" in the command palette.
+- Backups include your interface presets, and uninstalling removes them.
 
 ### Changed
 

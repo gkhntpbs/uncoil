@@ -1,6 +1,771 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@: %lld changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$lld changed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$lld değişiklik"
+          }
+        }
+      }
+    },
+    "A preset holds interface settings only: theme, attention, notifications, menu bar, sidebar, quick launch, terminal and shortcuts. Accounts, agent locations, launch arguments, permissions, language and per-project notification settings never travel with it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir hazır ayar yalnızca arayüz ayarlarını taşır: tema, dikkat, bildirimler, menü çubuğu, kenar çubuğu, hızlı başlatma, terminal ve kısayollar. Hesaplar, agent konumları, başlatma argümanları, izinler, dil ve projeye özel bildirim ayarları asla onunla taşınmaz."
+          }
+        }
+      }
+    },
+    "A required field is missing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zorunlu bir alan eksik."
+          }
+        }
+      }
+    },
+    "Apply preset: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazır ayarı uygula: %@"
+          }
+        }
+      }
+    },
+    "At most 8 tags, each 1–24 characters on one line." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fazla 8 etiket; her biri tek satırda 1–24 karakter."
+          }
+        }
+      }
+    },
+    "Built-in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerleşik"
+          }
+        }
+      }
+    },
+    "Built-in presets cannot be changed. Duplicate one to edit it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerleşik hazır ayarlar değiştirilemez. Düzenlemek için bir kopyasını oluşturun."
+          }
+        }
+      }
+    },
+    "Every interface setting back to how Uncoil ships." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm arayüz ayarlarını Uncoil'in varsayılanlarına döndürür."
+          }
+        }
+      }
+    },
+    "Every waiting session is marked and moves, permission requests break through Focus, and the Dock icon bounces." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bekleyen her oturum işaretlenir ve hareket eder, izin istekleri Odak'ı deler ve Dock simgesi zıplar."
+          }
+        }
+      }
+    },
+    "Flashes faster than three times a second. Refused, to protect people with photosensitive epilepsy." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saniyede üç kereden hızlı yanıp sönüyor. Işığa duyarlı epilepsisi olan kişileri korumak için reddedildi."
+          }
+        }
+      }
+    },
+    "Import Interface Preset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arayüz Hazır Ayarını İçe Aktar"
+          }
+        }
+      }
+    },
+    "Import and Apply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe Aktar ve Uygula"
+          }
+        }
+      }
+    },
+    "In effect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçerli olan"
+          }
+        }
+      }
+    },
+    "Include" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dahil et"
+          }
+        }
+      }
+    },
+    "Interface Presets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arayüz Hazır Ayarları"
+          }
+        }
+      }
+    },
+    "Interface preset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arayüz hazır ayarı"
+          }
+        }
+      }
+    },
+    "Interface presets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arayüz hazır ayarları"
+          }
+        }
+      }
+    },
+    "Listed twice; the repeat was ignored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İki kez listelenmiş; tekrarı yok sayıldı."
+          }
+        }
+      }
+    },
+    "Loud" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüksek sesli"
+          }
+        }
+      }
+    },
+    "Marks stay where they are, but nothing on screen moves." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşaretler yerinde kalır ama ekranda hiçbir şey hareket etmez."
+          }
+        }
+      }
+    },
+    "More actions for %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için diğer işlemler"
+          }
+        }
+      }
+    },
+    "Never part of a preset; ignored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir zaman hazır ayarın parçası değildir; yok sayıldı."
+          }
+        }
+      }
+    },
+    "No motion and no sound. Only permission requests and problems mark a row or show a banner, and a mark clears once you have looked." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hareket yok, ses yok. Yalnızca izin istekleri ve sorunlar bir satırı işaretler ya da afiş gösterir; bir işaret, baktığınızda temizlenir."
+          }
+        }
+      }
+    },
+    "Nothing: your settings already match this preset." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey: ayarlarınız bu hazır ayarla zaten aynı."
+          }
+        }
+      }
+    },
+    "Only a permission request marks a row or shows a banner. Everything else waits in the Attention Center." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca izin istekleri bir satırı işaretler ya da afiş gösterir. Geri kalan her şey Dikkat Merkezi'nde bekler."
+          }
+        }
+      }
+    },
+    "Optional, separated by commas: at most 8, each up to 24 characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İsteğe bağlı, virgülle ayrılmış: en fazla 8, her biri en çok 24 karakter."
+          }
+        }
+      }
+    },
+    "Optional, up to 280 characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İsteğe bağlı, en çok 280 karakter."
+          }
+        }
+      }
+    },
+    "Out of range; moved to the nearest allowed value." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aralık dışında; izin verilen en yakın değere çekildi."
+          }
+        }
+      }
+    },
+    "Permission only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca izin"
+          }
+        }
+      }
+    },
+    "Presets you save or import appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydettiğiniz ya da içe aktardığınız hazır ayarlar burada görünür."
+          }
+        }
+      }
+    },
+    "Quick-launch entries skipped because the agent is not installed: %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent kurulu olmadığı için atlanan hızlı başlatma girdileri: %@."
+          }
+        }
+      }
+    },
+    "Quiet (long-lived sessions)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessiz (uzun süren oturumlar)"
+          }
+        }
+      }
+    },
+    "Reduced motion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azaltılmış hareket"
+          }
+        }
+      }
+    },
+    "Rename Preset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazır Ayarı Yeniden Adlandır"
+          }
+        }
+      }
+    },
+    "Save Current Settings as a Preset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçerli Ayarları Hazır Ayar Olarak Kaydet"
+          }
+        }
+      }
+    },
+    "Save Current as…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçerli Ayarları Kaydet…"
+          }
+        }
+      }
+    },
+    "Shortcuts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kısayollar"
+          }
+        }
+      }
+    },
+    "Sidebar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kenar çubuğu"
+          }
+        }
+      }
+    },
+    "Some text in this palette is hard to read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu paletteki bazı metinler zor okunuyor."
+          }
+        }
+      }
+    },
+    "Tags" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiketler"
+          }
+        }
+      }
+    },
+    "That preset no longer exists." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hazır ayar artık yok."
+          }
+        }
+      }
+    },
+    "The description must be at most 280 characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açıklama en çok 280 karakter olmalı."
+          }
+        }
+      }
+    },
+    "The file does not hold a preset object." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya bir hazır ayar nesnesi içermiyor."
+          }
+        }
+      }
+    },
+    "The file is larger than 256 KB." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya 256 KB'tan büyük."
+          }
+        }
+      }
+    },
+    "The file is not valid JSON." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya geçerli bir JSON değil."
+          }
+        }
+      }
+    },
+    "The identifier is not valid; a new one was assigned." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanımlayıcı geçerli değil; yenisi atandı."
+          }
+        }
+      }
+    },
+    "The last preset applied. Modified: a setting it covers has changed since." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son uygulanan hazır ayar. Değiştirildi: kapsadığı bir ayar o zamandan beri değişti."
+          }
+        }
+      }
+    },
+    "The name must be 1–60 characters, on one line." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ad tek satırda 1–60 karakter olmalı."
+          }
+        }
+      }
+    },
+    "The preset contains no settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazır ayar hiçbir ayar içermiyor."
+          }
+        }
+      }
+    },
+    "The preset was rejected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazır ayar reddedildi."
+          }
+        }
+      }
+    },
+    "The preset was written by a newer version of Uncoil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazır ayar Uncoil'in daha yeni bir sürümüyle yazılmış."
+          }
+        }
+      }
+    },
+    "The “created with” record is not valid and was ignored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Oluşturan” kaydı geçerli değil ve yok sayıldı."
+          }
+        }
+      }
+    },
+    "Theme" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tema"
+          }
+        }
+      }
+    },
+    "This file cannot be imported." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dosya içe aktarılamaz."
+          }
+        }
+      }
+    },
+    "This is not an Uncoil interface preset." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bir Uncoil arayüz hazır ayarı değil."
+          }
+        }
+      }
+    },
+    "Too many entries; the extra ones were ignored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çok fazla girdi; fazlası yok sayıldı."
+          }
+        }
+      }
+    },
+    "Undo Apply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamayı Geri Al"
+          }
+        }
+      }
+    },
+    "Undo preset: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazır ayarı geri al: %@"
+          }
+        }
+      }
+    },
+    "Undo puts back the settings “%@” replaced." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri al, “%@” hazır ayarının değiştirdiği ayarları geri getirir."
+          }
+        }
+      }
+    },
+    "Unknown setting; ignored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinmeyen ayar; yok sayıldı."
+          }
+        }
+      }
+    },
+    "Up to 60 characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En çok 60 karakter."
+          }
+        }
+      }
+    },
+    "Usage warnings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanım uyarıları"
+          }
+        }
+      }
+    },
+    "Valid preset." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçerli hazır ayar."
+          }
+        }
+      }
+    },
+    "Valid. Corrected or ignored: %lld." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçerli. Düzeltilen ya da yok sayılan: %lld."
+          }
+        }
+      }
+    },
+    "Validation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrulama"
+          }
+        }
+      }
+    },
+    "Value not allowed; ignored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değere izin verilmiyor; yok sayıldı."
+          }
+        }
+      }
+    },
+    "What Changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neler Değişir"
+          }
+        }
+      }
+    },
+    "Wrong kind of value; ignored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanlış türde değer; yok sayıldı."
+          }
+        }
+      }
+    },
+    "Your Presets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazır Ayarlarınız"
+          }
+        }
+      }
+    },
     "Other unread events" : {
       "extractionState" : "manual",
       "localizations" : {

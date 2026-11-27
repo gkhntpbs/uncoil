@@ -1,0 +1,5 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "name": "Cut off",
+  "settings": { "attention": { "animation": { "enab

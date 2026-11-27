@@ -15,6 +15,8 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
     case extensionLocks
     /// The ledger of applied provider migrations, which undo reads.
     case providerMigrations
+    /// The user's interface presets and which one is applied.
+    case interfacePresets
     /// Whole conversations. Off unless the user asks: they are the largest and
     /// most personal thing Uncoil holds.
     case transcripts
@@ -35,6 +37,7 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
         case .permissionDecisions: String(localized: "Permission decisions")
         case .extensionLocks: String(localized: "Extension lock files")
         case .providerMigrations: String(localized: "Provider migrations")
+        case .interfacePresets: String(localized: "Interface presets")
         case .transcripts: String(localized: "Transcripts")
         }
     }
@@ -55,6 +58,7 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
         case .presets: .presets
         case .permissionDecisions: .permissionPolicy
         case .providerMigrations: .providerMigrations
+        case .interfacePresets: .interfacePresets
         case .extensionRegistry, .extensionSources: .extensionRegistry
         case .settings, .agentAssignments, .extensionLocks, .transcripts: nil
         }
@@ -217,6 +221,8 @@ struct BackupService {
         case .presets: return data("presets.json").map { ($0.0, $0.1) }
         case .permissionDecisions: return data("permissions.json").map { ($0.0, $0.1) }
         case .providerMigrations: return data(ProviderMigrationLedger.fileName).map { ($0.0, $0.1) }
+        case .interfacePresets:
+            return data(UncoilSchema.interfacePresets.fileName ?? "interface-presets.json").map { ($0.0, $0.1) }
         case .agentAssignments, .extensionRegistry, .extensionSources:
             let url = extensionLayout.locks.appendingPathComponent("registry.json")
             return [(url, "extensions/locks/registry.json")]

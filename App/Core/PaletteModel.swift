@@ -30,6 +30,10 @@ enum PaletteAction: Equatable {
     case beginAsk
     /// Appends a task to a project's TODO.md without opening anything.
     case captureTask(text: String, projectID: UUID, sourcePath: String, heading: [String])
+    /// Applies an interface preset (theme, attention, notifications…) by id.
+    case applyInterfacePreset(String)
+    /// Puts back what the last interface preset replaced.
+    case undoInterfacePreset
 }
 
 /// Where a quick question goes.
@@ -120,6 +124,18 @@ struct PaletteContext {
     /// What "New Session" commands are offered for: every kind, minus a
     /// legacy provider the user has not configured (`ProviderOffering`).
     var offeredSessionKinds: [AgentProvider] = AgentProvider.sessionKinds
+    /// Interface presets the palette can apply, in the order Settings lists
+    /// them.
+    var interfacePresets: [PaletteInterfacePreset] = []
+    /// The preset an undo would revert, when there is one to undo.
+    var undoableInterfacePreset: String?
+}
+
+/// An interface preset as the palette sees it: what to call it and how to
+/// find it again.
+struct PaletteInterfacePreset: Equatable {
+    var id: String
+    var name: String
 }
 
 /// One place a captured task can land: a heading inside a task file.
@@ -431,6 +447,22 @@ enum PaletteEngine {
                 rank: rank))
         }
 
+        for preset in ctx.interfacePresets {
+            items.append(PaletteItem(
+                id: "cmd.interfacePreset.\(preset.id)",
+                title: String(localized: "Apply preset: \(preset.name)"),
+                subtitle: String(localized: "Interface preset"),
+                iconName: "palette", kind: .command,
+                action: .applyInterfacePreset(preset.id)))
+        }
+        if let name = ctx.undoableInterfacePreset {
+            items.append(PaletteItem(
+                id: "cmd.interfacePreset.undo",
+                title: String(localized: "Undo preset: \(name)"),
+                iconName: "arrow-back-up", kind: .command,
+                action: .undoInterfacePreset))
+        }
+
         if let sid = ctx.currentSessionID {
             items.append(PaletteItem(id: "cmd.restart", title: String(localized: "Restart the Session"),
                                      iconName: "refresh", kind: .command,
@@ -605,6 +637,7 @@ final class PaletteModel: ObservableObject {
     var launcherProviders: [AgentProvider] { resolveLauncherProviders() }
     private var resolveLauncherProviders: () -> [AgentProvider] = { AgentProvider.sessionKinds }
     private var resolveOfferedSessionKinds: () -> [AgentProvider] = { AgentProvider.sessionKinds }
+    private var resolveInterfacePresets: () -> (presets: [PaletteInterfacePreset], undo: String?) = { ([], nil) }
 
     var currentProjectID: UUID?
     var currentSessionID: UUID?
@@ -621,8 +654,10 @@ final class PaletteModel: ObservableObject {
         settingsPanes: [(id: String, title: String)],
         launcherProviders: @escaping () -> [AgentProvider] = { AgentProvider.sessionKinds },
         offeredSessionKinds: @escaping () -> [AgentProvider] = { AgentProvider.sessionKinds },
+        interfacePresets: @escaping () -> (presets: [PaletteInterfacePreset], undo: String?) = { ([], nil) },
         dataDirectory: URL = ProjectStore.defaultDirectory()
     ) {
+        self.resolveInterfacePresets = interfacePresets
         self.resolveOfferedSessionKinds = offeredSessionKinds
         self.projectStore = projectStore
         self.sessionStore = sessionStore
@@ -772,7 +807,11 @@ final class PaletteModel: ObservableObject {
             launcherProviders: launcherProviders,
             offeredSessionKinds: resolveOfferedSessionKinds()
         )
-        groups = PaletteEngine.compute(ctx)
+        let presets = resolveInterfacePresets()
+        var context = ctx
+        context.interfacePresets = presets.presets
+        context.undoableInterfacePreset = presets.undo
+        groups = PaletteEngine.compute(context)
         let count = flatItems.count
         if count == 0 {
             selectedIndex = 0

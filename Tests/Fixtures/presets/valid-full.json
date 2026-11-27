@@ -1,0 +1,50 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "night-shift",
+  "name": "Night shift",
+  "description": "Dark, calm, and only permission requests make a sound.",
+  "tags": ["dark", "calm"],
+  "createdWith": { "app": "Uncoil", "version": "0.5.1", "build": 12 },
+  "settings": {
+    "theme": {
+      "appearance": "dark",
+      "palette": {
+        "isLight": false,
+        "colors": { "highlight": "#A78BFA", "warn": "#FBBF24" }
+      }
+    },
+    "attention": {
+      "rules": {
+        "permission": { "mark": true, "orb": "status", "animate": true, "color": "token:warn", "indicator": "leadingBar", "priority": 90 },
+        "input": { "mark": false, "orb": "calm", "animate": false, "color": "#33AAFF", "priority": 40 }
+      },
+      "indicator": { "kind": "border", "borderWidth": 1.5, "followRowCorners": false, "cornerRadius": 4, "washOpacity": 0.05, "borderOpacityLow": 0.3, "borderOpacityHigh": 0.8, "barWidth": 3, "dotSize": 6, "glowRadius": 4 },
+      "animation": { "enabled": true, "period": 2.4, "curve": "linear", "maxSimultaneous": 6, "synchronised": true, "stopAfter": "cycles:5", "respectReduceMotion": true, "animateWorkingOrb": false, "pulseWaitingOrb": true },
+      "acknowledge": { "mode": "onView", "viewDwell": 1.5 },
+      "scope": { "sidebarRows": { "color": true, "motion": false }, "statusOrb": { "color": true, "motion": true }, "attentionRailColor": true, "menuBarIconColor": false },
+      "markDirectedSessions": false
+    },
+    "notifications": {
+      "enabled": true,
+      "priority": "normal",
+      "sound": "Glass",
+      "events": {
+        "turnCompleted": { "channels": { "banner": false, "sound": false } },
+        "permission": { "priority": "high", "sound": "Ping", "remind": true }
+      },
+      "reminders": { "enabled": true, "intervalMinutes": 10, "maxCount": 3 },
+      "quietHours": { "enabled": true, "startMinute": 1380, "endMinute": 480, "allowHighPriority": true },
+      "onlyWhenBackgrounded": true,
+      "suppressForVisibleSession": true,
+      "groupByProject": true,
+      "channels": { "banner": true, "sound": true, "dockBadge": true, "dockBounce": false, "menuBarCount": true }
+    },
+    "menuBar": { "enabled": true, "iconStyle": "symbol", "monochrome": true, "counters": ["waiting", "problems"], "hideWhenIdle": false, "clickAction": "openMenu", "showTasksSection": true, "showSessionsSection": true, "showQuickLaunch": false },
+    "sidebar": { "sessionLimit": 10, "visible": true, "width": 280 },
+    "launcher": { "order": ["terminal", "claude"] },
+    "terminal": { "optionAsMetaKey": true, "imagePasteMode": "agent", "links": { "controlClickOpens": true, "fileTarget": "finder", "advertiseHyperlinks": true }, "shiftEnterNewline": { "claude": true } },
+    "usageDisplay": { "warningsEnabled": true, "warningThreshold": 20 },
+    "shortcuts": { "commandPalette": { "keyCode": 40, "modifiers": 1179648 } }
+  }
+}

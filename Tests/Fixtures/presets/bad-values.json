@@ -1,0 +1,18 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "bad values",
+  "name": "Bad values",
+  "createdWith": "Uncoil, trust me",
+  "settings": {
+    "theme": { "appearance": "dark", "palette": { "isLight": false, "colors": { "bg": "#12345G", "text": "white" } } },
+    "attention": {
+      "rules": { "input": { "color": "red" } },
+      "animation": { "curve": "strobe", "stopAfter": "forever" }
+    },
+    "notifications": { "sound": "../../evil.aiff", "events": { "permission": { "sound": "Sosumi.aiff" } } },
+    "menuBar": { "counters": ["waiting", "waiting", "fireworks"] },
+    "launcher": { "order": ["claude", "skynet"] },
+    "shortcuts": { "commandPalette": { "keyCode": 40, "modifiers": 131072 } }
+  }
+}

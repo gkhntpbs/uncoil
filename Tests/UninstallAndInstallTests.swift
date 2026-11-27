@@ -83,6 +83,13 @@ final class UninstallServiceTests: XCTestCase {
         XCTAssertTrue(plan.summary.contains("will be deleted"))
     }
 
+    func testInterfacePresetsAreRemovedWithTheRestOfUncoilsData() throws {
+        try seed()
+        try Data("{}".utf8).write(to: dataDirectory.appendingPathComponent("interface-presets.json"))
+        let removed = Set(service().plan().removals.map { URL(fileURLWithPath: $0.path).lastPathComponent })
+        XCTAssertTrue(removed.contains("interface-presets.json"))
+    }
+
     func testTheUsersOwnFilesSurviveTheUninstall() throws {
         try seed()
         let service = self.service()

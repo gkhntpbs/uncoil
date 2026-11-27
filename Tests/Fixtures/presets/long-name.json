@@ -1,0 +1,13 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "long-name",
+  "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+  "settings": {
+    "attention": {
+      "animation": {
+        "enabled": false
+      }
+    }
+  }
+}

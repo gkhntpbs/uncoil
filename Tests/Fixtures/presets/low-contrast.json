@@ -1,0 +1,18 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "murky",
+  "name": "Murky",
+  "settings": {
+    "theme": {
+      "appearance": "dark",
+      "palette": {
+        "isLight": false,
+        "colors": {
+          "text": "#151517",
+          "textDim": "#141416"
+        }
+      }
+    }
+  }
+}

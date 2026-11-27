@@ -1,0 +1,11 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "still-rows",
+  "name": "Still rows",
+  "settings": {
+    "attention": {
+      "animation": { "enabled": false }
+    }
+  }
+}

@@ -1,0 +1,130 @@
+{
+  "bad-values.json" : {
+    "accepted" : true,
+    "issues" : [
+      "warning:duplicateEntry@settings.menuBar.counters[1]",
+      "warning:invalidID@id",
+      "warning:invalidOrigin@createdWith",
+      "warning:invalidValue@settings.attention.animation.curve",
+      "warning:invalidValue@settings.attention.animation.stopAfter",
+      "warning:invalidValue@settings.attention.rules.input.color",
+      "warning:invalidValue@settings.launcher.order[1]",
+      "warning:invalidValue@settings.menuBar.counters[2]",
+      "warning:invalidValue@settings.notifications.events.permission.sound",
+      "warning:invalidValue@settings.notifications.sound",
+      "warning:invalidValue@settings.shortcuts.commandPalette",
+      "warning:invalidValue@settings.theme.palette.colors.bg",
+      "warning:invalidValue@settings.theme.palette.colors.text"
+    ]
+  },
+  "clamped-numbers.json" : {
+    "accepted" : true,
+    "issues" : [
+      "warning:clamped@settings.attention.acknowledge.viewDwell",
+      "warning:clamped@settings.attention.animation.maxSimultaneous",
+      "warning:clamped@settings.attention.animation.period",
+      "warning:clamped@settings.attention.animation.stopAfter",
+      "warning:clamped@settings.attention.indicator.borderWidth",
+      "warning:clamped@settings.attention.indicator.washOpacity",
+      "warning:clamped@settings.attention.rules.permission.priority",
+      "warning:clamped@settings.notifications.reminders.intervalMinutes",
+      "warning:clamped@settings.sidebar.sessionLimit",
+      "warning:clamped@settings.sidebar.width",
+      "warning:clamped@settings.usageDisplay.warningThreshold"
+    ]
+  },
+  "empty-settings.json" : {
+    "accepted" : false,
+    "issues" : [
+      "error:emptySettings@settings"
+    ]
+  },
+  "excluded-keys.json" : {
+    "accepted" : true,
+    "issues" : [
+      "warning:excludedKey@settings.accounts",
+      "warning:excludedKey@settings.extraArguments",
+      "warning:excludedKey@settings.notifications.perProject",
+      "warning:excludedKey@settings.resolvedBinaries",
+      "warning:excludedKey@settings.sessionCapabilityDefaults",
+      "warning:excludedKey@settings.terminal.links.browserBundleID",
+      "warning:excludedKey@settings.terminal.workingMode"
+    ]
+  },
+  "long-name.json" : {
+    "accepted" : false,
+    "issues" : [
+      "error:invalidName@name"
+    ]
+  },
+  "low-contrast.json" : {
+    "accepted" : true,
+    "issues" : [
+      "warning:lowContrast@settings.theme.palette"
+    ]
+  },
+  "newer-version.json" : {
+    "accepted" : false,
+    "issues" : [
+      "error:unsupportedVersion@version"
+    ]
+  },
+  "not-json.json" : {
+    "accepted" : false,
+    "issues" : [
+      "error:notJSON@"
+    ]
+  },
+  "too-many-tags.json" : {
+    "accepted" : false,
+    "issues" : [
+      "error:invalidTags@tags"
+    ]
+  },
+  "unknown-keys.json" : {
+    "accepted" : true,
+    "issues" : [
+      "warning:unknownKey@author",
+      "warning:unknownKey@settings.attention.rules.permission.glitter",
+      "warning:unknownKey@settings.attention.rules.telepathy",
+      "warning:unknownKey@settings.attention.sparkle",
+      "warning:unknownKey@settings.futureSection"
+    ]
+  },
+  "unsafe-blink.json" : {
+    "accepted" : false,
+    "issues" : [
+      "error:unsafeBlinkRate@settings.attention.animation.period"
+    ]
+  },
+  "valid-full.json" : {
+    "accepted" : true,
+    "issues" : [
+
+    ]
+  },
+  "valid-minimal.json" : {
+    "accepted" : true,
+    "issues" : [
+
+    ]
+  },
+  "wrong-schema.json" : {
+    "accepted" : false,
+    "issues" : [
+      "error:wrongSchema@schema"
+    ]
+  },
+  "wrong-types.json" : {
+    "accepted" : true,
+    "issues" : [
+      "warning:wrongType@settings.attention.animation.enabled",
+      "warning:wrongType@settings.attention.animation.maxSimultaneous",
+      "warning:wrongType@settings.attention.animation.period",
+      "warning:wrongType@settings.attention.rules.permission.mark",
+      "warning:wrongType@settings.attention.scope",
+      "warning:wrongType@settings.menuBar.counters",
+      "warning:wrongType@settings.sidebar.width"
+    ]
+  }
+}

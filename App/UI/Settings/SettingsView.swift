@@ -79,6 +79,8 @@ struct SettingsView: View {
         case theme
         /// How a session that wants you is marked, and where that shows.
         case attention
+        /// Named sets of interface settings — not the session presets.
+        case interfacePresets
         case menuBar
         case launcher
 
@@ -101,6 +103,7 @@ struct SettingsView: View {
             case .notifications: "notifications"
             case .theme: "theme"
             case .attention: "attention"
+            case .interfacePresets: "interfacePresets"
             case .menuBar: "menuBar"
             case .launcher: "launcher"
             case .permissions: "permissions"
@@ -118,7 +121,7 @@ struct SettingsView: View {
         static let fixed: [Pane] = [
             .general, .input, .notifications,
             .agents, .blueprints,
-            .theme, .attention, .menuBar, .launcher,
+            .theme, .attention, .interfacePresets, .menuBar, .launcher,
             .github, .sshHosts, .drivers,
             .permissions, .mcp, .privacyData,
             .about,
@@ -151,7 +154,7 @@ struct SettingsView: View {
             case .general, .input, .notifications: .general
             case .agents, .agent, .blueprints: .agents
             // How Uncoil looks and what it puts in front of you.
-            case .theme, .attention, .menuBar, .launcher: .appearance
+            case .theme, .attention, .interfacePresets, .menuBar, .launcher: .appearance
             // What Uncoil connects to, separately from what Uncoil is. A
             // GitHub token and a Computer Use driver are things a user brings
             // and can take away again; the control plane and the retention
@@ -177,6 +180,7 @@ struct SettingsView: View {
             case .menuBar: String(localized: "Menu Bar")
             case .theme: String(localized: "Theme and Colours")
             case .attention: String(localized: "Attention")
+            case .interfacePresets: String(localized: "Interface Presets")
             case .permissions: String(localized: "Permissions")
             case .privacyData: String(localized: "Data and Transcripts")
             case .github: "GitHub"
@@ -199,6 +203,7 @@ struct SettingsView: View {
             case .menuBar: "menubar.rectangle"
             case .theme: "paintpalette"
             case .attention: "light.beacon.max"
+            case .interfacePresets: "square.stack.3d.up"
             case .permissions: "lock.shield"
             case .privacyData: "externaldrive.badge.person.crop"
             case .github: "chevron.left.forwardslash.chevron.right"
@@ -232,6 +237,7 @@ struct SettingsView: View {
             case .menuBar: "menü bar menubar ikon icon simge sayaç counter status durum çubuğu mark"
             case .theme: "tema theme renk color açık koyu light dark terminal palet palette"
             case .attention: "dikkat attention yanıp sönme blink blinking nabız pulse animasyon animation hareket motion gösterge indicator çerçeve border kenarlık dolgu wash parıltı glow nokta dot çubuk bar renk color yoğunluk intensity hız speed eğri curve görüldü seen viewed okundu read izin permission yalnızca only rozet badge dock zıplama bounce afiş banner ses sound menü bar sayaç count azalt reduce motion erişilebilirlik accessibility kontrast contrast uncoil auto kenar çubuğu sidebar vurgu highlight"
+            case .interfacePresets: "hazır ayar preset ön ayar profil profile sessiz quiet sakin calm yüksek loud yalnızca izin permission only hareket motion azalt reduced içe aktar import dışa aktar export kaydet save geri al undo yedek backup tema theme görünüm look paylaş share"
             case .permissions: "izin permission mcp grant onay approval agent kontrol control computer use browser"
             case .privacyData: "transcript kayıt saklama retention veri data gizlilik privacy sil temizle delete clear"
             case .github: "github token pr pull request giriş login sign in"
@@ -404,6 +410,7 @@ struct SettingsView: View {
         case .menuBar: MenuBarSettingsPage()
         case .theme: AppearanceSettingsPage()
         case .attention: AttentionSettingsPage()
+        case .interfacePresets: InterfacePresetsSettingsPage()
         case .permissions:
             if let service = sessionStore.permissionService {
                 PermissionsSettingsPage(service: service)

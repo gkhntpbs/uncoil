@@ -1,0 +1,7 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 2,
+  "id": "tomorrow",
+  "name": "Tomorrow",
+  "settings": { "attention": { "animation": { "enabled": false } } }
+}

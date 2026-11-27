@@ -34,6 +34,38 @@ final class PaletteModelTests: XCTestCase {
         XCTAssertTrue(titles.contains { $0.contains("New Session: Claude") && $0.contains("uncoil") })
     }
 
+    func testPresetCommandsListed() {
+        var context = baseContext(query: "apply preset", projects: [])
+        context.interfacePresets = InterfacePreset.builtIns.map {
+            PaletteInterfacePreset(id: $0.id, name: $0.displayName)
+        }
+        let found = items(PaletteEngine.compute(context))
+        for preset in InterfacePreset.builtIns {
+            let item = found.first { $0.action == .applyInterfacePreset(preset.id) }
+            XCTAssertNotNil(item, preset.id)
+            XCTAssertEqual(item?.title, "Apply preset: \(preset.displayName)")
+            XCTAssertEqual(item?.kind, .command)
+        }
+        XCTAssertFalse(found.contains { $0.action == .undoInterfacePreset }, "nothing to undo")
+
+        context.query = "quiet"
+        XCTAssertEqual(
+            items(PaletteEngine.compute(context)).first { $0.kind == .command }?.action,
+            .applyInterfacePreset(InterfacePreset.quietID)
+        )
+
+        context.query = "undo preset"
+        context.undoableInterfacePreset = "Quiet (long-lived sessions)"
+        XCTAssertTrue(items(PaletteEngine.compute(context)).contains { $0.action == .undoInterfacePreset })
+
+        // The empty palette stays a launcher, not a preset list.
+        context.query = ""
+        XCTAssertFalse(items(PaletteEngine.compute(context)).contains {
+            if case .applyInterfacePreset = $0.action { return true }
+            return false
+        })
+    }
+
     func testGlobalCommandsAlwaysPresent() {
         let groups = PaletteEngine.compute(baseContext(query: "", projects: []))
         XCTAssertTrue(items(groups).contains { $0.action == .addProject })

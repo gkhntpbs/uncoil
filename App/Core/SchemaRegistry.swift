@@ -23,6 +23,9 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
     case sshHosts
     /// `provider-migrations.json`: the ledger of applied provider migrations.
     case providerMigrations
+    /// `interface-presets.json`: the user's interface presets (theme,
+    /// attention, notifications…) — not the session presets above.
+    case interfacePresets
 
     var id: String { rawValue }
 
@@ -44,6 +47,7 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
         case .orchestrator: 1
         case .sshHosts: 1
         case .providerMigrations: 1
+        case .interfacePresets: 1
         }
     }
 
@@ -58,6 +62,7 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
         case .permissionPolicy: "permissions.json"
         case .sshHosts: "ssh-hosts.json"
         case .providerMigrations: "provider-migrations.json"
+        case .interfacePresets: "interface-presets.json"
         case .extensionRegistry, .auditLog, .securityFinding, .runtimeProtocol,
              .taskMetadata, .taskResults, .orchestrator:
             // Under the extension store or a project directory, not a single
@@ -83,6 +88,7 @@ enum UncoilSchema: String, CaseIterable, Codable, Identifiable {
         case .orchestrator: String(localized: "Orchestrator plan")
         case .sshHosts: String(localized: "SSH hosts")
         case .providerMigrations: String(localized: "Provider migrations")
+        case .interfacePresets: String(localized: "Interface presets")
         }
     }
 

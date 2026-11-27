@@ -425,4 +425,15 @@ final class BackupServiceTests: XCTestCase {
             "the registry answers for three contents but goes in once"
         )
     }
+
+    func testInterfacePresetsAreBackedUpWithTheirSchemaVersion() throws {
+        try seed()
+        try write(#"{"schemaVersion":1,"payload":{"presets":[]}}"#, to: "interface-presets.json")
+        let backup = service.build()
+        let entry = try XCTUnwrap(backup.entries(for: .interfacePresets).first)
+        XCTAssertEqual(entry.relativePath, "interface-presets.json")
+        XCTAssertEqual(entry.schemaVersion, UncoilSchema.interfacePresets.currentVersion)
+        XCTAssertTrue(BackupContent.defaults.contains(.interfacePresets))
+        XCTAssertTrue(service.preview(backup).isRestorable)
+    }
 }

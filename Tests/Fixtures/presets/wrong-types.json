@@ -1,0 +1,15 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "wrong-types",
+  "name": "Wrong types",
+  "settings": {
+    "attention": {
+      "rules": { "permission": { "mark": "yes" } },
+      "animation": { "enabled": 1, "period": "fast", "maxSimultaneous": 2.5 },
+      "scope": "everywhere"
+    },
+    "menuBar": { "counters": "waiting" },
+    "sidebar": { "width": true }
+  }
+}

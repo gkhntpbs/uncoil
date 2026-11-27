@@ -1,0 +1,17 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "extremes",
+  "name": "Extremes",
+  "settings": {
+    "attention": {
+      "rules": { "permission": { "priority": 500 } },
+      "indicator": { "borderWidth": 9, "washOpacity": -1 },
+      "animation": { "period": 0.35, "maxSimultaneous": 9999, "stopAfter": "seconds:5000" },
+      "acknowledge": { "viewDwell": 60 }
+    },
+    "sidebar": { "width": 5, "sessionLimit": -3 },
+    "usageDisplay": { "warningThreshold": 0 },
+    "notifications": { "reminders": { "intervalMinutes": 0 } }
+  }
+}

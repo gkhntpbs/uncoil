@@ -402,6 +402,13 @@ struct MainWindow: View {
             },
             offeredSessionKinds: { [weak settings] in
                 settings?.offeredSessionKinds ?? AgentProvider.sessionKinds
+            },
+            interfacePresets: {
+                let store = InterfacePresetStore.shared
+                return (
+                    store.presets.map { PaletteInterfacePreset(id: $0.id, name: $0.displayName) },
+                    store.undo?.presetName
+                )
             }
         )
         syncPaletteSelection()
@@ -488,6 +495,14 @@ struct MainWindow: View {
             break                       // handled inside the palette; it stays open
         case .captureTask(let text, let projectID, let sourcePath, let heading):
             captureTask(text, projectID: projectID, sourcePath: sourcePath, heading: heading)
+        case .applyInterfacePreset(let id):
+            try? InterfacePresetStore.shared.apply(id: id, via: InterfaceSettingsBridge(
+                settings: settings, theme: ThemeStore.shared
+            ))
+        case .undoInterfacePreset:
+            InterfacePresetStore.shared.undoLastApply(via: InterfaceSettingsBridge(
+                settings: settings, theme: ThemeStore.shared
+            ))
         case .newScratchSession(let provider):
             let record = projectStore.createScratchSession(
                 provider: provider,

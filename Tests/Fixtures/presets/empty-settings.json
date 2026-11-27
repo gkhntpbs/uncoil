@@ -1,0 +1,7 @@
+{
+  "schema": "uncoil.interface-preset",
+  "version": 1,
+  "id": "nothing",
+  "name": "Nothing",
+  "settings": {}
+}
