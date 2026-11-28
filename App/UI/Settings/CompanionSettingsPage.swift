@@ -119,47 +119,48 @@ struct CompanionSettingsPage: View {
     // MARK: Devices
 
     private var devicesSection: some View {
-        Section {
-            if devices.devices.isEmpty {
+        // A plain read rather than a timeline: a timeline around a Section
+        // would make the whole section one row of the form. The page redraws
+        // whenever the bridge or the device list changes, which is when the
+        // rows do; a presence report going stale shows on the next redraw.
+        let now = Date()
+        // The rows are read even while the bridge is off — a device stays
+        // paired — but the overall line only means something while it is on.
+        let rows = bridge.connectionSummary(enabled: true, now: now)?.devices ?? []
+        return Section {
+            if let summary = bridge.connectionSummary(enabled: companion.enabled, now: now) {
+                CompanionStatusHeadline(summary: summary)
+            }
+            if rows.isEmpty {
                 Text("No device is paired yet.")
                     .foregroundStyle(Theme.textDim)
             }
-            ForEach(devices.devices) { device in
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: "iphone")
-                        .foregroundStyle(Theme.textDim)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(device.name)
-                        Text(subtitle(for: device))
-                            .font(.caption)
-                            .foregroundStyle(Theme.textDim)
-                    }
-                    Spacer()
-                    if bridge.connectedDeviceIDs[device.id] != nil {
-                        SettingsStatusLine(level: .ok, text: String(localized: "Connected"))
-                    }
-                    Button(String(localized: "Revoke"), role: .destructive) { bridge.revoke(device.id) }
-                        .settingsID("companion.revoke.\(device.id.uuidString)")
+            ForEach(rows) { row in
+                CompanionDeviceStatusRow(
+                    status: row,
+                    now: now,
+                    detail: devices.devices.first { $0.id == row.id }.map(subtitle(for:))
+                ) {
+                    Button(String(localized: "Revoke"), role: .destructive) { bridge.revoke(row.id) }
+                        .settingsID("companion.revoke.\(row.id.uuidString)")
                 }
             }
-            if devices.devices.count > 1 {
+            if rows.count > 1 {
                 Button(String(localized: "Revoke all"), role: .destructive) { bridge.revokeAll() }
                     .settingsID("companion.revokeAll")
             }
         } header: {
             Text("Paired Devices")
         } footer: {
-            SettingsNote(String(localized: "Revoking a device drops its connection at once; it has to be paired again to receive anything."))
+            SettingsNote(String(localized: "Revoking a device drops its connection at once; it has to be paired again to receive anything. The watch's state is what the iPhone app reports while it is connected; an older iPhone app that does not report it shows it as unknown."))
         }
     }
 
+    /// The row's caption: when it was paired. When it was last seen is in
+    /// the iPhone half of the status line above it.
     private func subtitle(for device: CompanionDevice) -> String {
         let paired = device.createdAt.formatted(date: .abbreviated, time: .shortened)
-        guard let seen = device.lastSeenAt else {
-            return String(localized: "Paired \(paired)")
-        }
-        let relative = seen.formatted(.relative(presentation: .named))
-        return String(localized: "Paired \(paired) · last seen \(relative)")
+        return String(localized: "Paired \(paired)")
     }
 
     // MARK: Status

@@ -104,6 +104,12 @@ final class AppServices {
             )
         }
         sessionStore.companionDelivering = { bridge.isDelivering }
+        if let fixture = LaunchConfig.shared.companionFixture {
+            var next = settings.companion
+            next.enabled = true
+            settings.setCompanion(next)
+            bridge.applyFixture(fixture)
+        }
         if CompanionBridge.mayRun() {
             companionObservation = settings.$companion
                 .map(\.enabled)

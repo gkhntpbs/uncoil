@@ -17,6 +17,10 @@ import SwiftUI
 ///                          session, so the legacy notice and the migration
 ///                          preview can be reached (needs `gemini` on PATH)
 ///   -onboarding-step <id>  step the first-run window opens on
+///   -companion-fixture <green|yellow|red>  turns the Watch & iPhone bridge on
+///                          in a seeded state (no socket is opened), so the
+///                          sidebar dot, the menu-bar section and the settings
+///                          page can be seen without real devices
 ///   -extensions-section <name>  section to show when routing to extensions
 ///   -extensions-query <text>    prefills the Extensions search bar
 ///   -extensions-expand <id>     expands that package's detail panel
@@ -81,6 +85,8 @@ struct LaunchConfig {
     let handoffAgentStub: Bool
     /// Checks notification authorization and delivery, prints the result, exits.
     let notificationSelfTest: Bool
+    /// `-companion-fixture <green|yellow|red>`: the Watch & iPhone state to seed.
+    let companionFixture: CompanionHealth?
 
     /// Isolated data root when UI testing; nil = normal App Support.
     var dataDirectoryOverride: URL? {
@@ -123,6 +129,9 @@ struct LaunchConfig {
         legacyProviderFixture = isUITesting && arguments.contains("-legacy-provider-fixture")
         handoffAgentStub = isUITesting && arguments.contains("-handoff-agent-stub")
         notificationSelfTest = arguments.contains("-notification-selftest")
+        companionFixture = isUITesting
+            ? Self.value(after: "-companion-fixture", in: arguments).flatMap(Self.companionHealth)
+            : nil
         fixture = Self.value(after: "-fixture", in: arguments)
         route = Self.value(after: "-route", in: arguments)
         extensionsSection = Self.value(after: "-extensions-section", in: arguments)
@@ -137,6 +146,16 @@ struct LaunchConfig {
         onboardingStep = Self.value(after: "-onboarding-step", in: arguments)
         windowWidth = Self.value(after: "-window-width", in: arguments).flatMap(Double.init)
         windowHeight = Self.value(after: "-window-height", in: arguments).flatMap(Double.init)
+    }
+
+    /// The fixture names are the dot's colours, which is what a person asks for.
+    static func companionHealth(_ name: String) -> CompanionHealth? {
+        switch name.lowercased() {
+        case "green": .good
+        case "yellow": .degraded
+        case "red": .failed
+        default: nil
+        }
     }
 
     private static func value(after flag: String, in arguments: [String]) -> String? {

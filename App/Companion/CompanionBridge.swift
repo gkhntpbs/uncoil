@@ -50,6 +50,12 @@ final class CompanionBridge: ObservableObject {
     @Published private(set) var pairing = CompanionPairingWindow()
     /// Live event streams, per device — what "connected" means in the list.
     @Published private(set) var connectedDeviceIDs: [UUID: Int] = [:]
+    /// The last presence report per device — what the phone says about its
+    /// watch. In memory only: a report is stale within minutes anyway.
+    @Published private(set) var presence: [UUID: CompanionPresenceRecord] = [:]
+    /// How old a presence report may be before it counts as absent. The UI
+    /// fixtures stretch it so a seeded state does not decay while it is shown.
+    var presenceStaleAfter: TimeInterval = CompanionConnectionSummary.staleAfter
     let devices: CompanionDeviceStore
 
     /// Whether names are left out of what is sent.
@@ -131,6 +137,7 @@ final class CompanionBridge: ObservableObject {
         for entry in streams.values { entry.client.close() }
         streams.removeAll()
         connectedDeviceIDs = [:]
+        presence = [:]
         listener?.stop()
         listener = nil
         pairing.close()
@@ -156,11 +163,29 @@ final class CompanionBridge: ObservableObject {
     func revoke(_ id: UUID) {
         devices.revoke(id)
         closeStreams(for: id)
+        presence[id] = nil
     }
 
     func revokeAll() {
         for id in devices.devices.map(\.id) { closeStreams(for: id) }
         devices.revokeAll()
+        presence = [:]
+    }
+
+    // MARK: - Connection status
+
+    /// The one connection-status model, for the sidebar dot, the menu bar and
+    /// the settings page. `nil` while the bridge is switched off.
+    func connectionSummary(enabled: Bool, now: Date? = nil) -> CompanionConnectionSummary? {
+        CompanionConnectionSummary.make(
+            enabled: enabled,
+            runState: runState,
+            devices: devices.devices,
+            connected: Set(connectedDeviceIDs.keys),
+            presence: presence,
+            now: now ?? clock(),
+            staleAfter: presenceStaleAfter
+        )
     }
 
     // MARK: - Requests
@@ -178,7 +203,11 @@ final class CompanionBridge: ObservableObject {
                 macName: macName,
                 serverTime: clock(),
                 attention: attentionSnapshot(redact),
-                capabilities: [CompanionWire.capabilityEvents, CompanionWire.capabilityStatus]
+                capabilities: [
+                    CompanionWire.capabilityEvents,
+                    CompanionWire.capabilityStatus,
+                    CompanionWire.capabilityPresence,
+                ]
             )))
         case ("GET", CompanionWire.eventsPath):
             guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
@@ -187,7 +216,17 @@ final class CompanionBridge: ObservableObject {
             else { return .respond(.error(503, "too many streams")) }
             devices.touch(device.id, now: clock())
             return .stream(deviceID: device.id, lastEventID: request.header("last-event-id"))
-        case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath):
+        case ("POST", CompanionWire.presencePath):
+            guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
+            guard let body = try? CompanionWire.makeDecoder().decode(CompanionPresence.self, from: request.body) else {
+                return .respond(.error(400, "expected {\"watchPaired\", \"watchAppInstalled\", \"watchReachable\", \"appState\"}"))
+            }
+            let now = clock()
+            devices.touch(device.id, now: now)
+            presence[device.id] = CompanionPresenceRecord(presence: body, receivedAt: now)
+            return .respond(CompanionHTTPResponse(status: 204))
+        case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath),
+             (_, CompanionWire.presencePath):
             return .respond(.error(405, "method not allowed"))
         default:
             return .respond(.error(404, "not found"))
@@ -282,5 +321,38 @@ final class CompanionBridge: ObservableObject {
             entry.client.close()
         }
         connectedDeviceIDs[deviceID] = nil
+    }
+
+    // MARK: - UI-testing fixture
+
+    /// Puts the bridge into a seeded state for `-companion-fixture`, without a
+    /// listener or a socket: a UI-test launch never opens the network. The
+    /// devices land in the isolated UI-testing data folder.
+    func applyFixture(_ health: CompanionHealth, now: Date = Date()) {
+        guard devices.devices.isEmpty else { return }
+        presenceStaleAfter = .infinity
+        guard let (phone, _) = devices.register(name: "Demo iPhone", now: now.addingTimeInterval(-86_400)),
+              let (spare, _) = devices.register(name: "Spare iPhone", now: now.addingTimeInterval(-7 * 86_400))
+        else { return }
+        devices.touch(phone.id, now: now)
+        devices.touch(spare.id, now: now.addingTimeInterval(-2 * 3600))
+        switch health {
+        case .good:
+            runState = .running(port: CompanionWire.portRange.lowerBound)
+            connectedDeviceIDs = [phone.id: 1]
+            presence[phone.id] = CompanionPresenceRecord(
+                presence: CompanionPresence(watchPaired: true, watchAppInstalled: true, watchReachable: true, appState: .active),
+                receivedAt: now
+            )
+        case .degraded:
+            runState = .running(port: CompanionWire.portRange.lowerBound)
+            connectedDeviceIDs = [phone.id: 1]
+            presence[phone.id] = CompanionPresenceRecord(
+                presence: CompanionPresence(watchPaired: true, watchAppInstalled: false, watchReachable: false, appState: .active),
+                receivedAt: now
+            )
+        case .failed:
+            runState = .failed("every port in 7860–7869 is in use")
+        }
     }
 }

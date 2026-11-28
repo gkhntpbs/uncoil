@@ -53,6 +53,11 @@ final class CompanionClient: ObservableObject {
     @Published private(set) var attention: [CompanionAttentionItem] = []
 
     private var streamTask: Task<Void, Never>?
+    /// Repeats the presence report while a stream is open.
+    private var presenceTask: Task<Void, Never>?
+    /// What the Mac said it offers in its last `/v1/status`. Presence is only
+    /// sent to a Mac that lists it, so an older Mac never sees an unknown route.
+    private var macCapabilities: Set<String> = []
     private var lastEventID: String?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private let session: URLSession
@@ -137,6 +142,7 @@ final class CompanionClient: ObservableObject {
     func unpair() {
         streamTask?.cancel()
         streamTask = nil
+        stopPresence()
         TokenStore.delete()
         defaults.removeObject(forKey: "pairedMac")
         paired = nil
@@ -162,8 +168,10 @@ final class CompanionClient: ObservableObject {
         case .active:
             endBackgroundTask()
             if paired != nil, state != .connected { connect() }
+            reportPresence()
         case .background:
             beginBackgroundTask()
+            reportPresence()
         default:
             break
         }
@@ -189,6 +197,7 @@ final class CompanionClient: ObservableObject {
     private func pauseForSuspension() {
         streamTask?.cancel()
         streamTask = nil
+        stopPresence()
         state = .paused
         endBackgroundTask()
     }
@@ -257,6 +266,7 @@ final class CompanionClient: ObservableObject {
         guard status == 200 else { throw CompanionClientError.http(status, nil) }
         let snapshot = try CompanionWire.makeDecoder().decode(CompanionStatus.self, from: data)
         attention = snapshot.attention
+        macCapabilities = Set(snapshot.capabilities)
         if var mac = paired, mac.macName != snapshot.macName {
             mac.macName = snapshot.macName
             paired = mac
@@ -279,6 +289,8 @@ final class CompanionClient: ObservableObject {
         state = .connected
         onOpen()
         WatchRelay.shared.sendState(self)
+        startPresence()
+        defer { stopPresence() }
 
         // Split on "\n" by hand: `AsyncBytes.lines` drops the blank lines
         // that end an SSE frame.
@@ -301,6 +313,58 @@ final class CompanionClient: ObservableObject {
             receive(event)
             // Keep the snapshot honest: an answered request leaves the list.
             try? await refreshStatus(base: base, token: token)
+        }
+    }
+
+    // MARK: - Presence
+
+    /// Reports the watch's state on connect, then every
+    /// `CompanionWire.presenceInterval` while the stream stays open.
+    private func startPresence() {
+        presenceTask?.cancel()
+        presenceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.sendPresence()
+                try? await Task.sleep(nanoseconds: UInt64(CompanionWire.presenceInterval * 1_000_000_000))
+            }
+        }
+    }
+
+    private func stopPresence() {
+        presenceTask?.cancel()
+        presenceTask = nil
+    }
+
+    /// A one-off report, for a watch state change or an app-state change.
+    /// Nothing is sent while no stream is open: the Mac reads "connected" off
+    /// the stream, and a report from a phone it cannot reach would be noise.
+    func reportPresence() {
+        guard state == .connected else { return }
+        Task { [weak self] in await self?.sendPresence() }
+    }
+
+    private func sendPresence() async {
+        guard macCapabilities.contains(CompanionWire.capabilityPresence),
+              let mac = paired, let token = TokenStore.read(),
+              let base = Self.baseURL(host: mac.host, port: mac.port) else { return }
+        let presence = WatchRelay.shared.presence(appState: Self.appState())
+        var request = URLRequest(url: base.appendingPathComponent("v1/presence"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? CompanionWire.makeEncoder().encode(presence)
+        // Best effort: a lost report is replaced by the next one, and the
+        // stream, not this request, decides whether the link is up.
+        _ = try? await session.data(for: request)
+    }
+
+    private static func appState() -> CompanionAppState {
+        switch UIApplication.shared.applicationState {
+        case .active: .active
+        case .inactive: .inactive
+        case .background: .background
+        @unknown default: .unknown
         }
     }
 

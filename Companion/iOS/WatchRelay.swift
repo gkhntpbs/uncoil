@@ -24,6 +24,21 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         return session.isPaired && session.isWatchAppInstalled
     }
 
+    /// What this phone knows about its watch, for the Mac. Before the session
+    /// is activated WatchConnectivity's answers mean nothing, so every watch
+    /// field is left unknown rather than reported as "no watch".
+    func presence(appState: CompanionAppState) -> CompanionPresence {
+        guard let session, session.activationState == .activated else {
+            return CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil, appState: appState)
+        }
+        return CompanionPresence(
+            watchPaired: session.isPaired,
+            watchAppInstalled: session.isPaired ? session.isWatchAppInstalled : nil,
+            watchReachable: session.isPaired && session.isWatchAppInstalled ? session.isReachable : nil,
+            appState: appState
+        )
+    }
+
     func forward(_ event: CompanionEvent) {
         guard canSend, let session,
               let data = try? CompanionWire.makeEncoder().encode(event) else { return }
@@ -54,7 +69,10 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     // MARK: WCSessionDelegate
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        Task { @MainActor in self.sendState(CompanionClient.shared) }
+        Task { @MainActor in
+            self.sendState(CompanionClient.shared)
+            CompanionClient.shared.reportPresence()
+        }
     }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
@@ -65,6 +83,14 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     }
 
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
-        Task { @MainActor in self.sendState(CompanionClient.shared) }
+        Task { @MainActor in
+            self.sendState(CompanionClient.shared)
+            CompanionClient.shared.reportPresence()
+        }
+    }
+
+    /// The watch app opened or closed on the wrist.
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in CompanionClient.shared.reportPresence() }
     }
 }

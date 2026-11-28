@@ -177,15 +177,18 @@ struct SidebarView: View {
             ProviderNoticeBanner()
             OnboardingResumeRow()
 
-            HStack(spacing: 2) {
-                RailButton(
-                    iconName: "settings",
-                    help: !pendingUpdates.isEmpty
-                        ? String(localized: "Settings — \(pendingUpdates.count) agent updates waiting")
-                        : usageTrustRequired
-                            ? String(localized: "Settings — usage reading needs a one-time approval")
-                            : String(localized: "Settings")
-                ) {
+            SidebarFooterBar(
+                settingsHelp: !pendingUpdates.isEmpty
+                    ? String(localized: "Settings — \(pendingUpdates.count) agent updates waiting")
+                    : usageTrustRequired
+                        ? String(localized: "Settings — usage reading needs a one-time approval")
+                        : String(localized: "Settings"),
+                settingsBadgeCount: settingsBadgeCount,
+                settingsBadgeLabel: pendingUpdates.isEmpty && usageTrustRequired
+                    ? String(localized: "Usage reading needs approval")
+                    : String(localized: "\(pendingUpdates.count) updates waiting"),
+                isMultiSelecting: isMultiSelecting,
+                onSettings: {
                     // The badge is a pointer, so the click follows it: one
                     // agent with an update opens that agent's page, several
                     // open the list that marks each of them.
@@ -197,36 +200,18 @@ struct SidebarView: View {
                         Router.shared.go(to: .settings(pane: pane))
                     }
                     openWindow(.settings)
-                }
-                .countBadge(
-                    settingsBadgeCount,
-                    label: pendingUpdates.isEmpty && usageTrustRequired
-                        ? String(localized: "Usage reading needs approval")
-                        : String(localized: "\(pendingUpdates.count) updates waiting")
-                )
-                .accessibilityIdentifier("sidebar.settingsButton")
-                RailButton(iconName: "plus", help: String(localized: "Add a project")) {
-                    showFolderPicker = true
-                }
-                .accessibilityIdentifier("sidebar.addProjectButton")
-                RailButton(iconName: "folder-plus", help: String(localized: "New Project Folder")) {
-                    newProjectFolder()
-                }
-                .accessibilityIdentifier("sidebar.addProjectFolderButton")
-                AttentionRailButton { item in
+                },
+                onAddProject: { showFolderPicker = true },
+                onNewFolder: { newProjectFolder() },
+                onOpenAttention: { item in
                     if let sessionID = item.sessionID {
                         selectedSessionIDs.removeAll()
                         selection = .session(sessionID)
                     } else if let projectID = item.projectID {
                         selection = .project(projectID)
                     }
-                }
-                Spacer()
-                RailButton(
-                    iconName: "list-check",
-                    help: isMultiSelecting ? String(localized: "Turn off multiple selection") : String(localized: "Select several"),
-                    isOn: isMultiSelecting
-                ) {
+                },
+                onToggleMultiSelect: {
                     withAnimation(Theme.Motion.standard) {
                         isMultiSelecting.toggle()
                         if !isMultiSelecting {
@@ -234,12 +219,9 @@ struct SidebarView: View {
                         }
                     }
                 }
-                .accessibilityIdentifier("sidebar.multiSelectButton")
-                .accessibilityValue(isMultiSelecting ? "On" : "Off")
-                CollapseAllButton()
+            ) {
+                CompanionSidebarStatus()
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
         }
         .sheet(item: $editingFolder) { folder in
             ProjectFolderSheet(folder: folder)
@@ -509,6 +491,58 @@ struct PinMark: View {
         Image(systemName: isPinned ? "pin.fill" : "pin")
             .font(.system(size: size))
             .foregroundStyle(color)
+    }
+}
+
+/// The sidebar's bottom bar: settings, add project, new folder and the
+/// Attention Center on the left; multiple selection and collapse-all on the
+/// right; and, immediately left of those, the Watch & iPhone status dot.
+///
+/// The dot takes no layout space of its own. It is drawn over the trailing
+/// end of the spacer, and only when the spacer is wide enough to hold it, so
+/// at a narrow sidebar it gives way instead of pushing or clipping a button —
+/// every button sits exactly where it would without it.
+struct SidebarFooterBar<Status: View>: View {
+    let settingsHelp: String
+    let settingsBadgeCount: Int
+    let settingsBadgeLabel: String
+    let isMultiSelecting: Bool
+    let onSettings: () -> Void
+    let onAddProject: () -> Void
+    let onNewFolder: () -> Void
+    let onOpenAttention: (AttentionItem) -> Void
+    let onToggleMultiSelect: () -> Void
+    @ViewBuilder let status: () -> Status
+
+    var body: some View {
+        HStack(spacing: 2) {
+            RailButton(iconName: "settings", help: settingsHelp, action: onSettings)
+                .countBadge(settingsBadgeCount, label: settingsBadgeLabel)
+                .accessibilityIdentifier("sidebar.settingsButton")
+            RailButton(iconName: "plus", help: String(localized: "Add a project"), action: onAddProject)
+                .accessibilityIdentifier("sidebar.addProjectButton")
+            RailButton(iconName: "folder-plus", help: String(localized: "New Project Folder"), action: onNewFolder)
+                .accessibilityIdentifier("sidebar.addProjectFolderButton")
+            AttentionRailButton(onOpen: onOpenAttention)
+            Spacer()
+                .overlay(alignment: .trailing) {
+                    ViewThatFits(in: .horizontal) {
+                        status()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
+            RailButton(
+                iconName: "list-check",
+                help: isMultiSelecting ? String(localized: "Turn off multiple selection") : String(localized: "Select several"),
+                isOn: isMultiSelecting,
+                action: onToggleMultiSelect
+            )
+            .accessibilityIdentifier("sidebar.multiSelectButton")
+            .accessibilityValue(isMultiSelecting ? "On" : "Off")
+            CollapseAllButton()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 }
 

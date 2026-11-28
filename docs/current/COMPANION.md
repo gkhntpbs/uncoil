@@ -42,6 +42,7 @@ NotificationPolicy ─► CompanionSink ─► CompanionBridge ◄─ HTTP/SSE �
 | `POST /v1/pair` `{code, deviceName}` | — | Exchanges the code shown on the Mac for a bearer token. |
 | `GET /v1/status` | Bearer | Snapshot: sessions waiting on you right now, the Mac's name, and `capabilities`. |
 | `GET /v1/events` | Bearer | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. |
+| `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Bearer | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`). `204` on success. |
 
 Event body: `{id, ts, kind, projectName?, sessionTitle?, sessionID}`, where
 `kind` is `permission`, `input`, `turnDone`, `backgroundWait`, `problem`, or
@@ -49,9 +50,71 @@ Event body: `{id, ts, kind, projectName?, sessionTitle?, sessionID}`, where
 names** on, `projectName` and `sessionTitle` are omitted. No command text, no
 transcript and no tool input is ever sent.
 
-The seam for a later stage is `capabilities` in `/v1/status`: v1 lists
-`events` and `status`. Answering a request from the wrist will be a new route
+The seam for a later stage is `capabilities` in `/v1/status`: the Mac lists
+`events`, `status` and `presence`. Answering a request from the wrist will be a new route
 behind its own switch on the Mac, and a new capability a client checks for.
+
+## Connection status
+
+Uncoil shows whether the iPhone and the watch are reachable in three places,
+all read from one model (`CompanionConnectionSummary` in
+`App/Companion/CompanionConnectionStatus.swift`):
+
+- a small dot in the main window's sidebar footer, just left of the
+  multiple-selection and collapse buttons — its tooltip lists every device,
+  and clicking it opens Settings › Watch & iPhone;
+- a **Watch & iPhone** section in the menu-bar menu, with the same dot, one
+  line per device and a way to the settings pane;
+- the device list in Settings › Watch & iPhone.
+
+All three are hidden while the bridge is switched off. In a narrow sidebar the
+dot gives way rather than pushing the footer's buttons.
+
+**Presence.** While its event stream is open the iPhone app sends
+`POST /v1/presence` on connect, every 60 seconds, whenever WatchConnectivity
+reports a change (watch paired or unpaired, watch app installed, watch app
+opened or closed), and when the app moves between foreground and background. It
+only sends it to a Mac whose `/v1/status` lists `presence`. The Mac keeps the
+last report per device in memory, with the time it arrived; a report older than
+three intervals (180 seconds) counts as absent. A watch field the phone cannot
+answer yet (its WatchConnectivity session is not activated) is sent as absent
+and shown as unknown. An older iPhone app that never sends presence keeps
+working, and its watch shows as **unknown**, which never turns the dot yellow
+or red.
+
+**The mapping**, first match wins:
+
+| Bridge switch | Bridge | Devices | Dot |
+|---|---|---|---|
+| off | — | — | hidden |
+| on | failed to start (no free port, a network error) | — | red |
+| on | starting, or not started in a test launch | — | yellow |
+| on | running | none paired | yellow — pairing needed |
+| on | running | paired, none with a live event stream | yellow |
+| on | running | at least one connected iPhone whose watch is fine | green |
+| on | running | every connected iPhone reports a watch without the Uncoil app | yellow |
+
+A connected iPhone's watch is *fine* when the phone reports it reachable,
+installed but not reachable (the normal state of a watch app that is not open on
+the wrist — notifications still reach it through the phone), that no watch is
+paired, or when there is no fresh report. Only "watch paired, app not
+installed" degrades. Red is kept for the bridge itself failing; a device that
+has not been seen for a long time is yellow, never red.
+
+Per device, the rows say **iPhone connected** (a live event stream), **iPhone
+last seen …**, or **iPhone never connected**, and **Watch reachable**, **Watch
+not reachable**, **Watch app not installed**, **No watch paired**, or **Watch
+status unknown**. A disconnected iPhone's last report says nothing about its
+watch now, so its watch reads unknown.
+
+To see each state without devices, launch a UI-testing build with
+`-companion-fixture green|yellow|red` (no socket is opened):
+
+```bash
+".build-cache/DerivedData/Build/Products/Debug/Uncoil.app/Contents/MacOS/Uncoil" \
+  -ui-testing -reset-state -fixture demo -companion-fixture yellow -route project \
+  -window-width 1100 -window-height 720 -disable-animations
+```
 
 ## Pairing
 

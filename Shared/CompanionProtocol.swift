@@ -27,6 +27,10 @@ enum CompanionWire {
     static let pairPath = "/v1/pair"
     static let eventsPath = "/v1/events"
     static let statusPath = "/v1/status"
+    /// `POST` — the phone reports its watch and its own app state. Added after
+    /// v1 shipped; a phone only sends it to a Mac whose `/v1/status` lists
+    /// `capabilityPresence`, and a Mac never requires it.
+    static let presencePath = "/v1/presence"
 
     /// The pairing code is six decimal digits.
     static let pairingCodeLength = 6
@@ -34,6 +38,12 @@ enum CompanionWire {
     /// What `CompanionStatus.capabilities` lists in v1.
     static let capabilityEvents = "events"
     static let capabilityStatus = "status"
+    /// The Mac accepts `POST /v1/presence`.
+    static let capabilityPresence = "presence"
+
+    /// How often a connected phone repeats its presence report, in seconds.
+    /// It also sends one on connect and whenever the watch's state changes.
+    static let presenceInterval: TimeInterval = 60
 
     /// ISO-8601 with fractional seconds, both directions.
     static func makeEncoder() -> JSONEncoder {
@@ -180,6 +190,61 @@ struct CompanionStatus: Codable, Equatable, Sendable {
     /// What this Mac offers. v1: `events`, `status`. A client gates any later
     /// feature (answering a request, say) on its name being present here.
     var capabilities: [String]
+}
+
+/// The phone's own app, as iOS reports it, in a presence report.
+enum CompanionAppState: String, Codable, CaseIterable, Sendable {
+    case active
+    case inactive
+    case background
+    /// A value this build does not know — sent by a newer phone.
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = CompanionAppState(rawValue: raw) ?? .unknown
+    }
+}
+
+/// `POST /v1/presence` body: what the iPhone knows about its Apple Watch.
+///
+/// Every watch field is optional, and `nil` means "the phone does not know"
+/// (its WatchConnectivity session is not activated yet, say) — which the Mac
+/// shows as unknown rather than as a missing watch. The decoder is lenient for
+/// the same reason a newer phone may add fields: a missing or mistyped field is
+/// unknown, not a failed request.
+struct CompanionPresence: Codable, Equatable, Sendable {
+    /// An Apple Watch is paired with this iPhone.
+    var watchPaired: Bool?
+    /// The Uncoil watch app is installed on that watch.
+    var watchAppInstalled: Bool?
+    /// The watch app is reachable right now (in practice: open on the wrist).
+    var watchReachable: Bool?
+    var appState: CompanionAppState
+
+    init(
+        watchPaired: Bool?,
+        watchAppInstalled: Bool?,
+        watchReachable: Bool?,
+        appState: CompanionAppState
+    ) {
+        self.watchPaired = watchPaired
+        self.watchAppInstalled = watchAppInstalled
+        self.watchReachable = watchReachable
+        self.appState = appState
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case watchPaired, watchAppInstalled, watchReachable, appState
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        watchPaired = (try? c.decodeIfPresent(Bool.self, forKey: .watchPaired)) ?? nil
+        watchAppInstalled = (try? c.decodeIfPresent(Bool.self, forKey: .watchAppInstalled)) ?? nil
+        watchReachable = (try? c.decodeIfPresent(Bool.self, forKey: .watchReachable)) ?? nil
+        appState = (try? c.decodeIfPresent(CompanionAppState.self, forKey: .appState)) ?? .unknown
+    }
 }
 
 /// Body of every error response.

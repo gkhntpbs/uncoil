@@ -1,6 +1,248 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Watch status unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat durumu bilinmiyor"
+          }
+        }
+      }
+    },
+    "No watch paired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlenmiş saat yok"
+          }
+        }
+      }
+    },
+    "Watch app not installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat uygulaması yüklü değil"
+          }
+        }
+      }
+    },
+    "Watch not reachable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saate ulaşılamıyor"
+          }
+        }
+      }
+    },
+    "Watch reachable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saate ulaşılabiliyor"
+          }
+        }
+      }
+    },
+    "iPhone connected (in background)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone bağlı (arka planda)"
+          }
+        }
+      }
+    },
+    "iPhone connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone bağlı"
+          }
+        }
+      }
+    },
+    "iPhone never connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone hiç bağlanmadı"
+          }
+        }
+      }
+    },
+    "iPhone last seen %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone son görülme: %@"
+          }
+        }
+      }
+    },
+    "Watch & iPhone bridge failed: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone köprüsü başarısız: %@"
+          }
+        }
+      }
+    },
+    "Watch & iPhone bridge is starting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone köprüsü başlatılıyor"
+          }
+        }
+      }
+    },
+    "Watch & iPhone: no device paired yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone: henüz eşlenmiş cihaz yok"
+          }
+        }
+      }
+    },
+    "Watch & iPhone: no iPhone connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone: bağlı iPhone yok"
+          }
+        }
+      }
+    },
+    "iPhone connected, but the watch app is not installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone bağlı, ancak saat uygulaması yüklü değil"
+          }
+        }
+      }
+    },
+    "Watch & iPhone connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone bağlı"
+          }
+        }
+      }
+    },
+    "Watch & iPhone: %lld iPhones connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone: %lld iPhone bağlı"
+          }
+        }
+      }
+    },
+    "Green" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeşil"
+          }
+        }
+      }
+    },
+    "Yellow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sarı"
+          }
+        }
+      }
+    },
+    "Red" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kırmızı"
+          }
+        }
+      }
+    },
+    "Opens the Watch & iPhone settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone ayarlarını açar"
+          }
+        }
+      }
+    },
+    "Watch & iPhone Settings…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone Ayarları…"
+          }
+        }
+      }
+    },
+    "Revoking a device drops its connection at once; it has to be paired again to receive anything. The watch's state is what the iPhone app reports while it is connected; an older iPhone app that does not report it shows it as unknown." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir cihazı iptal etmek bağlantısını hemen keser; yeniden bir şey alabilmesi için tekrar eşlenmesi gerekir. Saatin durumu, iPhone uygulamasının bağlıyken bildirdiğidir; bunu bildirmeyen eski bir iPhone uygulamasında bilinmiyor olarak görünür."
+          }
+        }
+      }
+    },
     "%@: %lld changed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30642,17 +30884,6 @@
         }
       }
     },
-    "Revoking a device drops its connection at once; it has to be paired again to receive anything." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bir cihazı iptal etmek bağlantısını hemen keser; yeniden bir şey alabilmesi için tekrar eşlenmesi gerekir."
-          }
-        }
-      }
-    },
     "Paired %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30660,17 +30891,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eşlendi: %@"
-          }
-        }
-      }
-    },
-    "Paired %@ · last seen %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eşlendi: %1$@ · son görülme %2$@"
           }
         }
       }

@@ -33,6 +33,15 @@ the Edge builds at `/edge/`, straight from the signed feed.
   local network behind a pairing token, and notifications arrive while the
   iPhone app is open or was just in use. The iPhone and Watch apps are built
   from source for now; see `docs/current/COMPANION.md`.
+- Watch & iPhone connection status at a glance. A small dot in the sidebar
+  footer turns green while a paired iPhone is connected and its watch is fine,
+  yellow when no iPhone is connected, none is paired yet, or the watch app is
+  missing, and red when the bridge could not start; its tooltip lists each
+  device and clicking it opens Settings › Watch & iPhone. The menu-bar menu has
+  a matching Watch & iPhone section, and the settings page shows each device's
+  iPhone and watch state. The iPhone app now reports its watch's state to the
+  Mac; an older iPhone app keeps working and its watch shows as unknown. All of
+  it is hidden while the bridge is off.
 - A Fix button for Claude usage that is waiting on Claude Code's one-time
   "trust this folder" question. It reads usage again, and if Claude Code is
   still asking, opens `claude` in Uncoil's usage folder under that account so

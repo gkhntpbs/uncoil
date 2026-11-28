@@ -68,6 +68,11 @@ struct MenuBarMonitorMenu: View {
 
         MenuBarRunsSection(activateMainWindow: activateMainWindow)
 
+        CompanionMenuSection {
+            ApplicationLifecycle.shared.isInBackground = false
+            CompanionSettingsLink.open(openWindow)
+        }
+
         if settings.menuBar.showTasksSection {
             taskSection
         }
