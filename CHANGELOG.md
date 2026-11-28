@@ -22,6 +22,17 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- Watch & iPhone companion. Turn on the bridge in Settings › Watch & iPhone
+  and pair an iPhone with a six-digit code; Uncoil's notifications (waiting for
+  permission, waiting for input, turn done, waiting on a background command,
+  problems) then reach the iPhone app on your local network, and your Apple
+  Watch through it. Each event has a new Watch/iPhone channel in Settings ›
+  Attention, project and session names can be hidden, paired devices can be
+  revoked, and a test button checks the link. Notifications only: nothing on
+  the phone or the watch can control a session. The link is plain HTTP on the
+  local network behind a pairing token, and notifications arrive while the
+  iPhone app is open or was just in use. The iPhone and Watch apps are built
+  from source for now; see `docs/current/COMPANION.md`.
 - A Fix button for Claude usage that is waiting on Claude Code's one-time
   "trust this folder" question. It reads usage again, and if Claude Code is
   still asking, opens `claude` in Uncoil's usage folder under that account so

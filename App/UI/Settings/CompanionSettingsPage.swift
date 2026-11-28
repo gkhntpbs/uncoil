@@ -1,0 +1,197 @@
+import SwiftUI
+
+/// Settings → Watch & iPhone.
+///
+/// The bridge is off until it is turned on here. Pairing, the device list and
+/// the test button only mean something while it runs, so they follow it; the
+/// footnotes say plainly what v1 is — plain HTTP on the local network behind a
+/// pairing token, delivered while the iPhone app is running — so nobody infers
+/// a guarantee it does not make.
+struct CompanionSettingsPage: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var bridge = CompanionBridge.shared
+    @ObservedObject private var devices = CompanionBridge.shared.devices
+    @State private var testSent = false
+
+    private var companion: CompanionSettings { settings.companion }
+
+    var body: some View {
+        SettingsPage(title: String(localized: "Watch & iPhone")) {
+            Section {
+                Toggle(isOn: Binding(
+                    get: { companion.enabled },
+                    set: { value in
+                        var next = companion
+                        next.enabled = value
+                        settings.setCompanion(next)
+                    }
+                )) {
+                    SettingsLabel(
+                        title: String(localized: "Companion bridge"),
+                        detail: String(localized: "Listens on the local network so a paired iPhone, and the Apple Watch through it, receive Uncoil's notifications.")
+                    )
+                }
+                .settingsID("companion.enabled")
+                SettingsStatusLine(level: statusLevel, text: statusText)
+                    .settingsID("companion.status")
+            } footer: {
+                SettingsNote(String(localized: "Plain HTTP on your local network, protected by a pairing token that only paired devices hold. Nothing a device sends can control a session, and the agents' control channel is never reachable from the network."))
+            }
+
+            if bridge.isRunning {
+                pairingSection
+            }
+
+            devicesSection
+
+            Section {
+                Toggle(isOn: Binding(
+                    get: { companion.redactDetails },
+                    set: { value in
+                        var next = companion
+                        next.redactDetails = value
+                        settings.setCompanion(next)
+                    }
+                )) {
+                    SettingsLabel(
+                        title: String(localized: "Hide project and session names"),
+                        detail: String(localized: "Devices are told only what happened, not where.")
+                    )
+                }
+                .settingsID("companion.redact")
+                SettingsActionRow(
+                    note: testSent ? String(localized: "Sent. It appears on the iPhone if the Uncoil Companion app is open.") : nil,
+                    noteLevel: .ok
+                ) {
+                    Button(String(localized: "Send test notification")) {
+                        bridge.publishTest()
+                        testSent = true
+                    }
+                    .disabled(!bridge.isDelivering)
+                    .settingsID("companion.test")
+                }
+            } header: {
+                Text("Delivery")
+            } footer: {
+                SettingsNote(String(localized: "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. Notifications arrive while the iPhone app is open or was just in use: iOS suspends a background app's network connection, so delivery while the app is suspended is not guaranteed. The watch shows what the iPhone receives."))
+            }
+        }
+    }
+
+    // MARK: Pairing
+
+    private var pairingSection: some View {
+        Section {
+            if let code = bridge.pairing.code, let expiresAt = bridge.pairing.expiresAt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = max(0, Int(expiresAt.timeIntervalSince(context.date).rounded(.up)))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(Self.grouped(code))
+                            .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(remaining > 0 ? Theme.text : Theme.textFaint)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("settings.companion.code")
+                        Text(remaining > 0
+                             ? String(localized: "Expires in \(Self.clock(remaining)) · \(String(bridge.pairing.attemptsLeft)) tries left")
+                             : String(localized: "This code expired."))
+                            .font(.caption)
+                            .foregroundStyle(Theme.textDim)
+                    }
+                    .padding(.vertical, 4)
+                }
+                HStack {
+                    Button(String(localized: "New code")) { bridge.openPairing() }
+                        .settingsID("companion.newCode")
+                    Button(String(localized: "Stop pairing")) { bridge.closePairing() }
+                        .settingsID("companion.stopPairing")
+                }
+            } else {
+                Button(String(localized: "Show pairing code")) { bridge.openPairing() }
+                    .settingsID("companion.pair")
+            }
+        } header: {
+            Text("Pair a Device")
+        } footer: {
+            SettingsNote(String(localized: "Open Uncoil Companion on your iPhone, pick this Mac (or enter its address and port), and type the code. A code lasts five minutes and a few wrong tries; after that a new one replaces it."))
+        }
+    }
+
+    // MARK: Devices
+
+    private var devicesSection: some View {
+        Section {
+            if devices.devices.isEmpty {
+                Text("No device is paired yet.")
+                    .foregroundStyle(Theme.textDim)
+            }
+            ForEach(devices.devices) { device in
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "iphone")
+                        .foregroundStyle(Theme.textDim)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(device.name)
+                        Text(subtitle(for: device))
+                            .font(.caption)
+                            .foregroundStyle(Theme.textDim)
+                    }
+                    Spacer()
+                    if bridge.connectedDeviceIDs[device.id] != nil {
+                        SettingsStatusLine(level: .ok, text: String(localized: "Connected"))
+                    }
+                    Button(String(localized: "Revoke"), role: .destructive) { bridge.revoke(device.id) }
+                        .settingsID("companion.revoke.\(device.id.uuidString)")
+                }
+            }
+            if devices.devices.count > 1 {
+                Button(String(localized: "Revoke all"), role: .destructive) { bridge.revokeAll() }
+                    .settingsID("companion.revokeAll")
+            }
+        } header: {
+            Text("Paired Devices")
+        } footer: {
+            SettingsNote(String(localized: "Revoking a device drops its connection at once; it has to be paired again to receive anything."))
+        }
+    }
+
+    private func subtitle(for device: CompanionDevice) -> String {
+        let paired = device.createdAt.formatted(date: .abbreviated, time: .shortened)
+        guard let seen = device.lastSeenAt else {
+            return String(localized: "Paired \(paired)")
+        }
+        let relative = seen.formatted(.relative(presentation: .named))
+        return String(localized: "Paired \(paired) · last seen \(relative)")
+    }
+
+    // MARK: Status
+
+    private var statusText: String {
+        switch bridge.runState {
+        case .off:
+            companion.enabled && !CompanionBridge.mayRun()
+                ? String(localized: "Not started in a test launch")
+                : String(localized: "Off")
+        case .starting: String(localized: "Starting…")
+        case .running(let port):
+            String(localized: "Listening on port \(String(port)) as “\(bridge.macName)”")
+        case .failed(let reason): String(localized: "Could not start: \(reason)")
+        }
+    }
+
+    private var statusLevel: SettingsStatusLine.Level {
+        switch bridge.runState {
+        case .off: .neutral
+        case .starting: .warning
+        case .running: .ok
+        case .failed: .error
+        }
+    }
+
+    static func grouped(_ code: String) -> String {
+        guard code.count == 6 else { return code }
+        return "\(code.prefix(3)) \(code.suffix(3))"
+    }
+
+    static func clock(_ seconds: Int) -> String {
+        String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}

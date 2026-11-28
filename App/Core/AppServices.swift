@@ -36,6 +36,7 @@ final class AppServices {
     private var providerLifecycleObservation: AnyCancellable?
     private var dockBadge: DockBadge?
     private var activationObserver: NSObjectProtocol?
+    private var companionObservation: AnyCancellable?
 
     /// One notion of "seen", shared by the sidebar, the Attention Center, the
     /// Dock badge and the notification policy's visible-session filter.
@@ -62,10 +63,12 @@ final class AppServices {
             prefsChanged: settings.$notifications.map { _ in () }.eraseToAnyPublisher()
         )
         dockBadge = badge
+        let companion = startCompanion(projectStore: projectStore, sessionStore: sessions, settings: settings)
         sessions.notificationSinks = [
             BannerSink(prefs: { [weak settings] in settings?.notifications ?? NotificationPrefs() }),
             DockBounceSink(),
             badge,
+            companion,
         ]
         activationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
@@ -75,6 +78,47 @@ final class AppServices {
             MainActor.assumeIsolated { sessions?.applicationDidBecomeActive() }
         }
         badge.refresh()
+    }
+
+    /// The Watch & iPhone bridge: runs while its switch is on, never under a
+    /// test runner or a UI-test launch, and is fed by its own sink so the same
+    /// per-event channel switches decide what leaves the Mac.
+    private func startCompanion(
+        projectStore: ProjectStore,
+        sessionStore: SessionStore,
+        settings: SettingsStore
+    ) -> CompanionSink {
+        let bridge = CompanionBridge.shared
+        let names: @MainActor (UUID?, UUID?) -> (project: String?, title: String?) = { [weak projectStore] projectID, sessionID in
+            guard let projectStore else { return (nil, nil) }
+            let record = sessionID.flatMap { id in projectStore.sessions.first { $0.id == id } }
+            let project = (projectID ?? record?.projectID).flatMap { id in projectStore.projects.first { $0.id == id } }
+            return (project?.name, record?.displayTitle)
+        }
+        bridge.redactDetails = { [weak settings] in settings?.companion.redactDetails ?? true }
+        bridge.attentionSnapshot = { [weak sessionStore] redact in
+            CompanionEventMapper.attention(
+                statuses: sessionStore?.statuses ?? [:],
+                describe: { names(nil, $0) },
+                redact: redact
+            )
+        }
+        sessionStore.companionDelivering = { bridge.isDelivering }
+        if CompanionBridge.mayRun() {
+            companionObservation = settings.$companion
+                .map(\.enabled)
+                .removeDuplicates()
+                .sink { enabled in
+                    MainActor.assumeIsolated {
+                        if enabled { bridge.start() } else { bridge.stop() }
+                    }
+                }
+        }
+        return CompanionSink(
+            publish: { bridge.publish($0) },
+            redact: { [weak settings] in settings?.companion.redactDetails ?? true },
+            describe: { names($0, $1) }
+        )
     }
 
     /// Feeds settings what the lifecycle decisions need and settings cannot

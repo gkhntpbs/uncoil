@@ -89,6 +89,8 @@ struct SettingsView: View {
         case drivers
         case github
         case sshHosts
+        /// The Watch & iPhone companion bridge.
+        case companion
         case privacyData
 
         case about
@@ -111,6 +113,7 @@ struct SettingsView: View {
             case .drivers: "drivers"
             case .github: "github"
             case .sshHosts: "sshHosts"
+            case .companion: "companion"
             case .privacyData: "privacyData"
             case .about: "about"
             }
@@ -122,7 +125,7 @@ struct SettingsView: View {
             .general, .input, .notifications,
             .agents, .blueprints,
             .theme, .attention, .interfacePresets, .menuBar, .launcher,
-            .github, .sshHosts, .drivers,
+            .github, .sshHosts, .drivers, .companion,
             .permissions, .mcp, .privacyData,
             .about,
         ]
@@ -159,7 +162,7 @@ struct SettingsView: View {
             // GitHub token and a Computer Use driver are things a user brings
             // and can take away again; the control plane and the retention
             // policy are the app itself.
-            case .github, .sshHosts, .drivers: .integrations
+            case .github, .sshHosts, .drivers, .companion: .integrations
             // The machinery: what agents are allowed to do, how Uncoil talks to
             // them, and what it keeps. Rarely visited, and nothing here is
             // needed to get work done.
@@ -185,6 +188,7 @@ struct SettingsView: View {
             case .privacyData: String(localized: "Data and Transcripts")
             case .github: "GitHub"
             case .sshHosts: String(localized: "SSH Hosts")
+            case .companion: String(localized: "Watch & iPhone")
             case .drivers: String(localized: "Drivers")
             case .mcp: String(localized: "Uncoil MCP")
             case .about: String(localized: "About")
@@ -208,6 +212,7 @@ struct SettingsView: View {
             case .privacyData: "externaldrive.badge.person.crop"
             case .github: "chevron.left.forwardslash.chevron.right"
             case .sshHosts: "server.rack"
+            case .companion: "applewatch"
             case .drivers: "puzzlepiece.extension"
             case .mcp: "point.3.connected.trianglepath.dotted"
             case .about: "info.circle"
@@ -242,6 +247,7 @@ struct SettingsView: View {
             case .privacyData: "transcript kayıt saklama retention veri data gizlilik privacy sil temizle delete clear"
             case .github: "github token pr pull request giriş login sign in"
             case .sshHosts: "ssh host sunucu server uzak remote makine machine bağlantı connection config include terminal alias proje project"
+            case .companion: "saat watch apple watch iphone telefon phone eşleştir pair kod code bildirim notification yerel ağ local network bonjour köprü bridge companion"
             case .drivers: "sürücü driver agent-browser cua computer use kurulum install"
             case .mcp: "mcp control plane kontrol düzlemi araç tool uncoil_projects sunucu server soket socket kurulum install yapılandırma configure"
             case .about: "hakkında about sürüm version update updates güncelleme kanal channel stable edge veri klasörü data folder debug bundle kaldır uninstall"
@@ -424,6 +430,7 @@ struct SettingsView: View {
         case .privacyData: PrivacyDataSettingsPage()
         case .github: GitHubSettingsPage()
         case .sshHosts: SSHHostsSettingsPage()
+        case .companion: CompanionSettingsPage()
         case .drivers: DriversSettingsPage()
         case .mcp: McpSettingsPage()
         case .about: AboutSettingsPage()

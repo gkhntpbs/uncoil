@@ -245,6 +245,7 @@ enum InterfacePresetSchema {
         "groupByProject": .bool,
         "channels": .object([
             "banner": .bool, "sound": .bool, "dockBadge": .bool, "dockBounce": .bool, "menuBarCount": .bool,
+            "companion": .bool,
         ]),
         "perProject": .excluded,
     ])

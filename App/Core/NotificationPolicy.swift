@@ -84,6 +84,11 @@ enum NotificationPolicy {
         var visibleSessionIDs: Set<UUID> = []
         /// True when the reminder sweep is asking, rather than a fresh event.
         var isReminderPass = false
+        /// True when the companion bridge runs and a device is paired. The
+        /// Watch/iPhone channel counts as a way out only then; otherwise an
+        /// event whose other channels are all off would read as "sent" to a
+        /// device nobody has.
+        var companionDelivering = false
 
         /// The session the user is currently looking at, if any.
         var visibleSessionID: UUID? { visibleSessionIDs.first }
@@ -93,12 +98,14 @@ enum NotificationPolicy {
             appIsActive: Bool = false,
             visibleSessionID: UUID? = nil,
             visibleSessionIDs: Set<UUID> = [],
-            isReminderPass: Bool = false
+            isReminderPass: Bool = false,
+            companionDelivering: Bool = false
         ) {
             self.now = now
             self.appIsActive = appIsActive
             self.visibleSessionIDs = visibleSessionIDs.union(visibleSessionID.map { [$0] } ?? [])
             self.isReminderPass = isReminderPass
+            self.companionDelivering = companionDelivering
         }
     }
 
@@ -152,7 +159,7 @@ enum NotificationPolicy {
             return .skip(.visibleSession)
         }
 
-        let channels = sendChannels(for: event, prefs: prefs)
+        let channels = sendChannels(for: event, prefs: prefs, companionDelivering: context.companionDelivering)
         guard !channels.isEmpty else { return .skip(.noChannel) }
         return .send(NotificationDispatch(
             priority: priority,
@@ -163,9 +170,16 @@ enum NotificationPolicy {
         ))
     }
 
-    /// The channels an event is sent on: banner, sound, Dock bounce.
-    static func sendChannels(for event: NotificationEvent, prefs: NotificationPrefs) -> Set<NotificationChannel> {
-        Set([NotificationChannel.banner, .sound, .dockBounce].filter { prefs.isChannelOn($0, for: event) })
+    /// The channels an event is sent on: banner, sound, Dock bounce, and the
+    /// Watch/iPhone channel while a companion device can receive it.
+    static func sendChannels(
+        for event: NotificationEvent,
+        prefs: NotificationPrefs,
+        companionDelivering: Bool = false
+    ) -> Set<NotificationChannel> {
+        var candidates: [NotificationChannel] = [.banner, .sound, .dockBounce]
+        if companionDelivering { candidates.append(.companion) }
+        return Set(candidates.filter { prefs.isChannelOn($0, for: event) })
     }
 
     /// Whether an event may count towards a state-derived channel (Dock badge,
@@ -181,7 +195,7 @@ enum NotificationPolicy {
         switch channel {
         case .menuBarCount:
             return prefs.isChannelOn(.menuBarCount, for: event)
-        case .dockBadge, .banner, .sound, .dockBounce:
+        case .dockBadge, .banner, .sound, .dockBounce, .companion:
             guard prefs.enabled, prefs.isEnabled(event, project: projectID) else { return false }
             if let projectID, !prefs.isEnabled(project: projectID) { return false }
             return prefs.isChannelOn(channel, for: event)

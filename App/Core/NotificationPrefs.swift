@@ -109,6 +109,9 @@ enum NotificationChannel: String, Codable, CaseIterable, Identifiable, Sendable 
     case dockBadge
     case dockBounce
     case menuBarCount
+    /// The paired iPhone, and the Apple Watch through it. Only goes out while
+    /// the companion bridge runs and a device is paired.
+    case companion
 
     var id: String { rawValue }
 
@@ -119,6 +122,7 @@ enum NotificationChannel: String, Codable, CaseIterable, Identifiable, Sendable 
         case .dockBadge: String(localized: "Dock badge")
         case .dockBounce: String(localized: "Dock bounce")
         case .menuBarCount: String(localized: "Menu-bar count")
+        case .companion: String(localized: "Watch/iPhone")
         }
     }
 
@@ -129,6 +133,7 @@ enum NotificationChannel: String, Codable, CaseIterable, Identifiable, Sendable 
         case .dockBadge: String(localized: "A number on the Dock icon: sessions you have not looked at yet.")
         case .dockBounce: String(localized: "The Dock icon bounces once while Uncoil is in the background.")
         case .menuBarCount: String(localized: "Counted in the menu-bar monitor's pending and problem numbers.")
+        case .companion: String(localized: "Sent to a paired iPhone and Apple Watch, while the companion bridge is on.")
         }
     }
 }
@@ -140,6 +145,9 @@ struct NotificationChannels: Codable, Equatable, Sendable {
     var dockBadge = true
     var dockBounce = false
     var menuBarCount = true
+    /// On by default: nothing leaves the Mac until the bridge is turned on and
+    /// a device is paired, and then the point is that it does.
+    var companion = true
 
     init() {}
 
@@ -151,6 +159,7 @@ struct NotificationChannels: Codable, Equatable, Sendable {
             case .dockBadge: dockBadge
             case .dockBounce: dockBounce
             case .menuBarCount: menuBarCount
+            case .companion: companion
             }
         }
         set {
@@ -160,12 +169,13 @@ struct NotificationChannels: Codable, Equatable, Sendable {
             case .dockBadge: dockBadge = newValue
             case .dockBounce: dockBounce = newValue
             case .menuBarCount: menuBarCount = newValue
+            case .companion: companion = newValue
             }
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case banner, sound, dockBadge, dockBounce, menuBarCount
+        case banner, sound, dockBadge, dockBounce, menuBarCount, companion
     }
 
     init(from decoder: Decoder) throws {
@@ -176,6 +186,7 @@ struct NotificationChannels: Codable, Equatable, Sendable {
         dockBadge = (try? c.decodeIfPresent(Bool.self, forKey: .dockBadge)) ?? d.dockBadge
         dockBounce = (try? c.decodeIfPresent(Bool.self, forKey: .dockBounce)) ?? d.dockBounce
         menuBarCount = (try? c.decodeIfPresent(Bool.self, forKey: .menuBarCount)) ?? d.menuBarCount
+        companion = (try? c.decodeIfPresent(Bool.self, forKey: .companion)) ?? d.companion
     }
 }
 

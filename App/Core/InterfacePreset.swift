@@ -571,6 +571,7 @@ enum InterfaceSettingsCoverage {
         "onboardingVersion": .excluded(why: "Onboarding progress."),
         "onboardingCompletedSteps": .excluded(why: "Onboarding progress."),
         "providerNoticeDismissals": .excluded(why: "Which notices this user has read."),
+        "companion": .excluded(why: "Whether this Mac listens on the network, and what it tells paired devices."),
     ]
 
     /// Inside included keys, the fields that still stay out.

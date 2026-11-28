@@ -1222,6 +1222,9 @@ final class SessionStore: ObservableObject {
     var scheduleAcknowledgementChecks = true
     /// Where an event goes once the policy says yes. Empty ⇒ the banner alone.
     var notificationSinks: [NotificationSink] = []
+    /// Whether the companion bridge runs with a device paired — the condition
+    /// under which the Watch/iPhone channel is a way out at all.
+    var companionDelivering: @MainActor () -> Bool = { false }
     private var attentionSettingsObserver: AnyCancellable?
 
     /// Sub-agents each session's agent is still running. Not published: the

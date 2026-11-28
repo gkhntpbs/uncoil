@@ -27,5 +27,18 @@
 
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
+
+	<!--
+	  The Watch & iPhone companion bridge. Off by default; when the user turns
+	  it on in Settings, Uncoil listens on the local network and advertises
+	  this Bonjour service so the iPhone app can find it. The app is not
+	  sandboxed, so no network-server entitlement is involved.
+	-->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Uncoil uses the local network to send agent notifications to your paired iPhone and Apple Watch, when you turn this on in Settings.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_uncoil-watch._tcp</string>
+	</array>
 </dict>
 </plist>

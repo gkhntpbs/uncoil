@@ -95,6 +95,9 @@ final class SettingsStore: ObservableObject {
         var terminalLinks: TerminalLinkPrefs? = nil
         /// Provider lifecycle notices the user dismissed, per migration id.
         var providerNoticeDismissals: ProviderNoticeDismissals? = nil
+        /// The Watch & iPhone bridge: on/off and redaction. nil ⇒ off. The
+        /// paired devices live in their own file, never here.
+        var companion: CompanionSettings? = nil
         enum CodingKeys: String, CodingKey, CaseIterable {
             case accounts
             case defaultAccountByProvider
@@ -128,6 +131,7 @@ final class SettingsStore: ObservableObject {
             case sidebarSessionLimit
             case terminalLinks
             case providerNoticeDismissals
+            case companion
         }
     }
 
@@ -198,6 +202,14 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var uncoilAuto: UncoilAutoSettings = .default
     /// Sessions a sidebar list shows before "Load more"; 0 = all of them.
     @Published private(set) var sidebarSessionLimit = SidebarSessionLimit.default
+    /// The Watch & iPhone bridge's switches.
+    @Published private(set) var companion = CompanionSettings()
+
+    func setCompanion(_ value: CompanionSettings) {
+        guard value != companion else { return }
+        companion = value
+        save()
+    }
     /// Lifecycle notices the user dismissed.
     @Published var providerNoticeDismissals = ProviderNoticeDismissals()
     /// Providers that existing session records run. Mirrored from
@@ -1002,6 +1014,7 @@ final class SettingsStore: ObservableObject {
         sessionCapabilityDefaults = decoded.sessionCapabilityDefaults
         uncoilAuto = decoded.uncoilAuto ?? .default
         providerNoticeDismissals = decoded.providerNoticeDismissals ?? ProviderNoticeDismissals()
+        companion = decoded.companion ?? CompanionSettings()
         ProjectStore.defaultSessionCapabilities = sessionCapabilityDefaults
         ApplicationLifecycle.shared.sessionQuitBehavior = sessionQuitBehavior
         settingsDocument.captureBaseline(persistedSettings())
@@ -1084,7 +1097,8 @@ final class SettingsStore: ObservableObject {
                 ? nil : sidebarSessionLimit,
             terminalLinks: terminalLinks == .default ? nil : terminalLinks,
             providerNoticeDismissals: providerNoticeDismissals.records.isEmpty
-                ? nil : providerNoticeDismissals
+                ? nil : providerNoticeDismissals,
+            companion: companion == CompanionSettings() ? nil : companion
         )
     }
 

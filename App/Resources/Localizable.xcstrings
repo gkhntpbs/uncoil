@@ -30421,6 +30421,314 @@
           }
         }
       }
+    },
+    "Watch & iPhone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone"
+          }
+        }
+      }
+    },
+    "Companion bridge" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlik köprüsü"
+          }
+        }
+      }
+    },
+    "Listens on the local network so a paired iPhone, and the Apple Watch through it, receive Uncoil's notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerel ağı dinler; böylece eşlenmiş bir iPhone ve onun üzerinden Apple Watch, Uncoil'in bildirimlerini alır."
+          }
+        }
+      }
+    },
+    "Plain HTTP on your local network, protected by a pairing token that only paired devices hold. Nothing a device sends can control a session, and the agents' control channel is never reachable from the network." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerel ağında düz HTTP; yalnızca eşlenmiş cihazların sahip olduğu bir eşleştirme anahtarıyla korunur. Bir cihazın gönderdiği hiçbir şey bir oturumu yönetemez ve agent'ların kontrol kanalına ağdan asla ulaşılamaz."
+          }
+        }
+      }
+    },
+    "Hide project and session names" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proje ve oturum adlarını gizle"
+          }
+        }
+      }
+    },
+    "Devices are told only what happened, not where." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlara yalnızca ne olduğu söylenir, nerede olduğu değil."
+          }
+        }
+      }
+    },
+    "Sent. It appears on the iPhone if the Uncoil Companion app is open." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderildi. Uncoil Companion uygulaması açıksa iPhone'da görünür."
+          }
+        }
+      }
+    },
+    "Send test notification" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deneme bildirimi gönder"
+          }
+        }
+      }
+    },
+    "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. Notifications arrive while the iPhone app is open or was just in use: iOS suspends a background app's network connection, so delivery while the app is suspended is not guaranteed. The watch shows what the iPhone receives." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hangi olayların bir cihaza ulaşacağı, Ayarlar › Dikkat'teki Saat/iPhone kanalıyla olay başına seçilir. Bildirimler iPhone uygulaması açıkken ya da az önce kullanılmışken gelir: iOS arka plandaki bir uygulamanın ağ bağlantısını askıya alır, bu yüzden uygulama askıdayken teslim garanti değildir. Saat, iPhone'un aldığını gösterir."
+          }
+        }
+      }
+    },
+    "Expires in %@ · %@ tries left" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ içinde sona erer · %2$@ deneme kaldı"
+          }
+        }
+      }
+    },
+    "This code expired." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodun süresi doldu."
+          }
+        }
+      }
+    },
+    "New code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni kod"
+          }
+        }
+      }
+    },
+    "Stop pairing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirmeyi durdur"
+          }
+        }
+      }
+    },
+    "Show pairing code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme kodunu göster"
+          }
+        }
+      }
+    },
+    "Pair a Device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz Eşle"
+          }
+        }
+      }
+    },
+    "Open Uncoil Companion on your iPhone, pick this Mac (or enter its address and port), and type the code. A code lasts five minutes and a few wrong tries; after that a new one replaces it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone'unda Uncoil Companion'ı aç, bu Mac'i seç (ya da adresini ve portunu gir) ve kodu yaz. Bir kod beş dakika ve birkaç yanlış deneme dayanır; sonra yerini yenisi alır."
+          }
+        }
+      }
+    },
+    "No device is paired yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz eşlenmiş cihaz yok."
+          }
+        }
+      }
+    },
+    "Revoke" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İptal et"
+          }
+        }
+      }
+    },
+    "Revoke all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü iptal et"
+          }
+        }
+      }
+    },
+    "Paired Devices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlenmiş Cihazlar"
+          }
+        }
+      }
+    },
+    "Revoking a device drops its connection at once; it has to be paired again to receive anything." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir cihazı iptal etmek bağlantısını hemen keser; yeniden bir şey alabilmesi için tekrar eşlenmesi gerekir."
+          }
+        }
+      }
+    },
+    "Paired %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlendi: %@"
+          }
+        }
+      }
+    },
+    "Paired %@ · last seen %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlendi: %1$@ · son görülme %2$@"
+          }
+        }
+      }
+    },
+    "Not started in a test launch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test açılışında başlatılmadı"
+          }
+        }
+      }
+    },
+    "Listening on port %@ as “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ portunda “%2$@” olarak dinliyor"
+          }
+        }
+      }
+    },
+    "Could not start: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatılamadı: %@"
+          }
+        }
+      }
+    },
+    "Watch/iPhone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat/iPhone"
+          }
+        }
+      }
+    },
+    "Sent to a paired iPhone and Apple Watch, while the companion bridge is on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlik köprüsü açıkken eşlenmiş iPhone ve Apple Watch'a gönderilir."
+          }
+        }
+      }
     }
 },
   "version" : "1.0"

@@ -86,6 +86,13 @@ for `uncoil_browser`, and [Cua](https://github.com/trycua/cua)'s `cua-driver`
 for `uncoil_computer`. Both are optional, and neither is installed without
 your explicit approval — Uncoil asks first, every time.
 
+### Notifications on your wrist
+
+An optional bridge sends the same notifications to an iPhone app on your local
+network, and through it to your Apple Watch. It is off until you turn it on and
+pair a device with a six-digit code; it sends notifications only and cannot
+control a session. See [`docs/current/COMPANION.md`](docs/current/COMPANION.md).
+
 ### And the window itself
 
 A command palette that reaches everything, editable themes, notifications,
@@ -112,6 +119,7 @@ and [Sparkle](https://github.com/sparkle-project/Sparkle) (MIT) for updates.
 | `McpHelper/`                      | `uncoil-mcp`, the bundled MCP stdio server                                                                                     |
 | `HookHelper/`, `ExtensionHelper/` | The Claude Code hook bridge and the extension host                                                                             |
 | `Shared/`                         | Wire protocols compiled into both the app and the helpers                                                                      |
+| `Companion/`                      | The iPhone and Apple Watch companion apps (separate XcodeGen project)                                                          |
 | `docs/current/`                   | Product status, release process, MCP documentation                                                                             |
 
 ## Contributing

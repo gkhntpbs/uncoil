@@ -314,11 +314,14 @@ extension SessionStore {
         prefs: NotificationPrefs,
         context: NotificationPolicy.Context? = nil
     ) -> NotificationDecision {
-        let context = context ?? .init(
+        var context = context ?? .init(
             now: Date(),
             appIsActive: appIsActive(),
             visibleSessionIDs: visibleSessionIDs
         )
+        // Asked here rather than by every caller: whether a companion device
+        // can receive anything is a fact about the bridge, not about the event.
+        if companionDelivering() { context.companionDelivering = true }
         if !context.isReminderPass {
             recordEventOccurrence(event, for: sessionID, now: context.now)
         }
