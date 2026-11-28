@@ -40,12 +40,15 @@ targets:
     sources:
       - path: iOS
       - path: ../Shared/CompanionProtocol.swift
+      - path: ../App/AppIcon.icon
+        buildPhase: resources
     dependencies:
       - target: UncoilCompanionWatch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion
         PRODUCT_NAME: UncoilCompanion
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: iOS/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Uncoil
         INFOPLIST_KEY_UILaunchScreen_Generation: true
@@ -60,10 +63,13 @@ targets:
     sources:
       - path: Watch
       - path: ../Shared/CompanionProtocol.swift
+      - path: ../App/AppIcon.icon
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion.watchkitapp
         PRODUCT_NAME: UncoilCompanionWatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: Uncoil
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.gokhantopbas.uncoil.companion
         # The watch app shows what the iPhone relays; it does not reach the Mac
@@ -71,3 +77,21 @@ targets:
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: false
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: true
+
+schemes:
+  UncoilCompanion:
+    build:
+      targets:
+        UncoilCompanion: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  UncoilCompanionWatch:
+    build:
+      targets:
+        UncoilCompanionWatch: all
+    run:
+      config: Debug
+    archive:
+      config: Release
