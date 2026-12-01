@@ -13,6 +13,15 @@
 # To run it on your own devices, open the generated project in Xcode and pick
 # your own team under Signing & Capabilities (or change DEVELOPMENT_TEAM and the
 # bundle ids below) — see docs/current/COMPANION.md.
+#
+# Background delivery (Local Push Connectivity) needs a restricted entitlement
+# Apple grants on request. LOCAL_PUSH_ENTITLED below switches it:
+#   NO  (default) — signs with any team; the extension is built but not shipped
+#                   in the app, and the app explains what is missing.
+#   YES           — signs the app and the extension with
+#                   com.apple.developer.networking.networkextension =
+#                   [app-push-provider]; only works once Apple granted it.
+# Flip it here, or per build: `xcodebuild … LOCAL_PUSH_ENTITLED=YES`.
 name: UncoilCompanion
 options:
   bundleIdPrefix: com.gokhantopbas
@@ -32,6 +41,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     GENERATE_INFOPLIST_FILE: true
     ENABLE_USER_SCRIPT_SANDBOXING: true
+    LOCAL_PUSH_ENTITLED: "NO"
 
 targets:
   UncoilCompanion:
@@ -39,15 +49,38 @@ targets:
     platform: iOS
     sources:
       - path: iOS
+      - path: Common
       - path: ../Shared/CompanionProtocol.swift
+      - path: ../Shared/CompanionReconnect.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
     dependencies:
       - target: UncoilCompanionWatch
+      # Built with the app, but embedded by the script below rather than by
+      # Xcode, so the default build can leave it out.
+      - target: UncoilCompanionPush
+        embed: false
+    postBuildScripts:
+      # Without the Local Push entitlement the extension cannot run, so it is
+      # not shipped: the app installs and runs exactly as before. With it, the
+      # signed extension is copied into PlugIns before the app is signed.
+      - name: Embed the Local Push extension when entitled
+        basedOnDependencyAnalysis: false
+        script: |
+          plugins="${TARGET_BUILD_DIR}/${PLUGINS_FOLDER_PATH}"
+          rm -rf "${plugins}/UncoilCompanionPush.appex"
+          if [ "${LOCAL_PUSH_ENTITLED}" = "YES" ]; then
+            mkdir -p "${plugins}"
+            cp -R "${BUILT_PRODUCTS_DIR}/UncoilCompanionPush.appex" "${plugins}/"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion
         PRODUCT_NAME: UncoilCompanion
+        CODE_SIGN_ENTITLEMENTS: Entitlements/UncoilCompanion-LocalPush-$(LOCAL_PUSH_ENTITLED).entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_PUSH_$(LOCAL_PUSH_ENTITLED)"
+        # The strip script above deletes from the build folder.
+        ENABLE_USER_SCRIPT_SANDBOXING: false
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: iOS/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Uncoil
@@ -56,6 +89,25 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         TARGETED_DEVICE_FAMILY: "1"
+
+  UncoilCompanionPush:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Push
+      - path: Common
+      - path: ../Shared/CompanionProtocol.swift
+      - path: ../Shared/CompanionReconnect.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion.push
+        PRODUCT_NAME: UncoilCompanionPush
+        INFOPLIST_FILE: Push/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        CODE_SIGN_ENTITLEMENTS: Entitlements/UncoilCompanionPush-LocalPush-$(LOCAL_PUSH_ENTITLED).entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_PUSH_$(LOCAL_PUSH_ENTITLED)"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: true
 
   UncoilCompanionWatch:
     type: application

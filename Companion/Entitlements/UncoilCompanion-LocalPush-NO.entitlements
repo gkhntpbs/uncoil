@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The default build: no restricted entitlement, signs with any team.
+	     The App Group shares the pairing, the token's Keychain group and the
+	     event log between the app and the Local Push extension. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.gokhantopbas.uncoil.companion</string>
+	</array>
+</dict>
+</plist>

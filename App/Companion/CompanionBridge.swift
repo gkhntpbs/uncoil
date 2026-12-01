@@ -34,22 +34,31 @@ final class CompanionBridge: ObservableObject {
     enum Route: Equatable {
         case respond(CompanionHTTPResponse)
         /// Answer with an event stream for this device, replaying after the id.
-        case stream(deviceID: UUID, lastEventID: String?)
+        /// `client` is which client on the phone asked (`CompanionWire.clientApp`
+        /// or `clientPushProvider`).
+        case stream(deviceID: UUID, lastEventID: String?, client: String)
     }
 
     static let shared = CompanionBridge(
-        devices: CompanionDeviceStore(directory: ProjectStore.defaultDirectory())
+        devices: CompanionDeviceStore(directory: ProjectStore.defaultDirectory()),
+        identity: CompanionIdentityStore(directory: ProjectStore.defaultDirectory())
     )
 
     static let heartbeatInterval: TimeInterval = 15
     static let ringCapacity = 50
     static let maxStreams = 8
+    /// One stream for the iPhone app and one for its Local Push extension. A
+    /// new stream from the same client replaces its older one rather than
+    /// counting against this.
     static let maxStreamsPerDevice = 2
 
     @Published private(set) var runState: RunState = .off
     @Published private(set) var pairing = CompanionPairingWindow()
     /// Live event streams, per device — what "connected" means in the list.
     @Published private(set) var connectedDeviceIDs: [UUID: Int] = [:]
+    /// Devices whose Local Push extension holds a stream open: background
+    /// delivery is running on that iPhone.
+    @Published private(set) var backgroundDeliveryDeviceIDs: Set<UUID> = []
     /// The last presence report per device — what the phone says about its
     /// watch. In memory only: a report is stale within minutes anyway.
     @Published private(set) var presence: [UUID: CompanionPresenceRecord] = [:]
@@ -57,18 +66,23 @@ final class CompanionBridge: ObservableObject {
     /// fixtures stretch it so a seeded state does not decay while it is shown.
     var presenceStaleAfter: TimeInterval = CompanionConnectionSummary.staleAfter
     let devices: CompanionDeviceStore
+    /// This Mac's stable id — what a paired phone finds it by.
+    let identity: CompanionIdentityStore
+    var macID: String { identity.macID }
 
     /// Whether names are left out of what is sent.
     var redactDetails: () -> Bool = { false }
     /// The sessions waiting on the user right now, for `GET /v1/status`.
     var attentionSnapshot: (_ redact: Bool) -> [CompanionAttentionItem] = { _ in [] }
     lazy var macName: String = Host.current().localizedName ?? "Mac"
+    /// The Mac's Bonjour host name, offered to the phone as a fallback.
+    lazy var localHostName: String? = CompanionIdentityStore.localHostName()
     var clock: () -> Date = Date.init
 
     private var pairLimiter = CompanionRateLimiter(limit: 5, window: 60)
     /// Across all addresses: a second bound, against one host posing as many.
     private var pairGlobalLimiter = CompanionRateLimiter(limit: 20, window: 60)
-    private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID)] = [:]
+    private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String)] = [:]
     private var ring: [(seq: Int, frame: String)] = []
     private var sequence = 0
     /// Distinguishes this run's event ids from a previous run's, so a client
@@ -77,8 +91,10 @@ final class CompanionBridge: ObservableObject {
     private var heartbeat: Timer?
     private var listener: CompanionListener?
 
-    init(devices: CompanionDeviceStore) {
+    /// `identity: nil` makes a fresh in-memory id — what the tests use.
+    init(devices: CompanionDeviceStore, identity: CompanionIdentityStore? = nil) {
         self.devices = devices
+        self.identity = identity ?? CompanionIdentityStore(directory: nil)
     }
 
     // MARK: - State
@@ -120,6 +136,7 @@ final class CompanionBridge: ObservableObject {
             ports: ports,
             loopbackOnly: loopbackOnly,
             serviceName: advertise ? macName : nil,
+            macID: macID,
             bridge: self
         )
         listener.onState = { [weak self] state in self?.runState = state }
@@ -137,6 +154,7 @@ final class CompanionBridge: ObservableObject {
         for entry in streams.values { entry.client.close() }
         streams.removeAll()
         connectedDeviceIDs = [:]
+        backgroundDeliveryDeviceIDs = []
         presence = [:]
         listener?.stop()
         listener = nil
@@ -182,6 +200,7 @@ final class CompanionBridge: ObservableObject {
             runState: runState,
             devices: devices.devices,
             connected: Set(connectedDeviceIDs.keys),
+            backgroundDelivery: backgroundDeliveryDeviceIDs,
             presence: presence,
             now: now ?? clock(),
             staleAfter: presenceStaleAfter
@@ -191,7 +210,16 @@ final class CompanionBridge: ObservableObject {
     // MARK: - Requests
 
     /// Decides one request. `remote` is the peer's address, for rate limiting.
+    /// Every response carries this Mac's id, so a phone looking for its Mac
+    /// can tell it from another before it sends a token.
     func route(_ request: CompanionHTTPRequest, remote: String) -> Route {
+        let decided = decide(request, remote: remote)
+        guard case .respond(var response) = decided else { return decided }
+        response.headers.append((CompanionWire.macIDHeader, macID))
+        return .respond(response)
+    }
+
+    private func decide(_ request: CompanionHTTPRequest, remote: String) -> Route {
         switch (request.method, request.path) {
         case ("POST", CompanionWire.pairPath):
             return .respond(pair(request, remote: remote))
@@ -207,15 +235,21 @@ final class CompanionBridge: ObservableObject {
                     CompanionWire.capabilityEvents,
                     CompanionWire.capabilityStatus,
                     CompanionWire.capabilityPresence,
-                ]
+                ],
+                macID: macID,
+                localHostName: localHostName
             )))
         case ("GET", CompanionWire.eventsPath):
             guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
-            guard streams.count < Self.maxStreams,
-                  (connectedDeviceIDs[device.id] ?? 0) < Self.maxStreamsPerDevice
+            let kind = Self.clientKind(request.header(CompanionWire.clientHeader))
+            // The stream this one replaces does not count: after a network
+            // change the phone's old stream is often still half-open here.
+            let others = streams.values.filter { !($0.deviceID == device.id && $0.kind == kind) }
+            guard others.count < Self.maxStreams,
+                  others.filter({ $0.deviceID == device.id }).count < Self.maxStreamsPerDevice
             else { return .respond(.error(503, "too many streams")) }
             devices.touch(device.id, now: clock())
-            return .stream(deviceID: device.id, lastEventID: request.header("last-event-id"))
+            return .stream(deviceID: device.id, lastEventID: request.header("last-event-id"), client: kind)
         case ("POST", CompanionWire.presencePath):
             guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
             guard let body = try? CompanionWire.makeDecoder().decode(CompanionPresence.self, from: request.body) else {
@@ -223,7 +257,12 @@ final class CompanionBridge: ObservableObject {
             }
             let now = clock()
             devices.touch(device.id, now: now)
-            presence[device.id] = CompanionPresenceRecord(presence: body, receivedAt: now)
+            // The Local Push extension knows nothing about the watch; its
+            // report must not overwrite what the app said. Its stream is what
+            // shows background delivery.
+            if body.appState != .pushProvider {
+                presence[device.id] = CompanionPresenceRecord(presence: body, receivedAt: now)
+            }
             return .respond(CompanionHTTPResponse(status: 204))
         case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath),
              (_, CompanionWire.presencePath):
@@ -254,7 +293,9 @@ final class CompanionBridge: ObservableObject {
             return .json(200, CompanionPairResponse(
                 token: token,
                 deviceID: device.id.uuidString,
-                macName: macName
+                macName: macName,
+                macID: macID,
+                localHostName: localHostName
             ))
         case .rejected, .regenerated:
             return .error(403, "wrong code")
@@ -267,20 +308,49 @@ final class CompanionBridge: ObservableObject {
 
     // MARK: - Streams
 
+    /// Which client asked for a stream; anything unrecognised is the app.
+    static func clientKind(_ header: String?) -> String {
+        header == CompanionWire.clientPushProvider ? CompanionWire.clientPushProvider : CompanionWire.clientApp
+    }
+
     /// Registers a stream and sends what it starts with: the retry hint, a
     /// hello comment, and any events after `lastEventID` from this run.
-    func attach(_ client: CompanionStreamClient, deviceID: UUID, lastEventID: String?) {
-        streams[ObjectIdentifier(client)] = (client, deviceID)
-        connectedDeviceIDs[deviceID, default: 0] += 1
+    ///
+    /// The same device's previous stream from the same client is closed: the
+    /// phone only opens a new one when it believes the old one is gone, and
+    /// after a network change the Mac may not have noticed yet.
+    func attach(
+        _ client: CompanionStreamClient,
+        deviceID: UUID,
+        lastEventID: String?,
+        kind: String = CompanionWire.clientApp
+    ) {
+        for (key, entry) in streams where entry.deviceID == deviceID && entry.kind == kind && entry.client !== client {
+            streams.removeValue(forKey: key)
+            entry.client.close()
+        }
+        streams[ObjectIdentifier(client)] = (client, deviceID, kind)
+        recount()
         var opening = CompanionSSE.retry(milliseconds: 3000) + CompanionSSE.comment("uncoil \(CompanionWire.version)")
         for entry in replay(after: lastEventID) { opening += entry }
         client.write(Data(opening.utf8))
     }
 
     func detach(_ client: CompanionStreamClient) {
-        guard let entry = streams.removeValue(forKey: ObjectIdentifier(client)) else { return }
-        let count = (connectedDeviceIDs[entry.deviceID] ?? 1) - 1
-        connectedDeviceIDs[entry.deviceID] = count > 0 ? count : nil
+        guard streams.removeValue(forKey: ObjectIdentifier(client)) != nil else { return }
+        recount()
+    }
+
+    /// Derives the published connection sets from the live streams.
+    private func recount() {
+        var counts: [UUID: Int] = [:]
+        var background: Set<UUID> = []
+        for entry in streams.values {
+            counts[entry.deviceID, default: 0] += 1
+            if entry.kind == CompanionWire.clientPushProvider { background.insert(entry.deviceID) }
+        }
+        if counts != connectedDeviceIDs { connectedDeviceIDs = counts }
+        if background != backgroundDeliveryDeviceIDs { backgroundDeliveryDeviceIDs = background }
     }
 
     /// The frames after an id from this run; nothing for another run's id or
@@ -320,7 +390,7 @@ final class CompanionBridge: ObservableObject {
             streams.removeValue(forKey: key)
             entry.client.close()
         }
-        connectedDeviceIDs[deviceID] = nil
+        recount()
     }
 
     // MARK: - UI-testing fixture

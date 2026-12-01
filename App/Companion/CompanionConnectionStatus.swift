@@ -56,11 +56,15 @@ struct CompanionDeviceStatus: Equatable, Identifiable, Sendable {
     var watch: CompanionWatchState
     /// The phone's own app state from a fresh report, if any.
     var appState: CompanionAppState?
+    /// The phone's Local Push extension holds a stream open: events reach it
+    /// while the app is closed or the phone is locked, on a listed Wi-Fi.
+    var backgroundDelivery: Bool = false
 
     /// The iPhone half of the row: "iPhone connected", "iPhone last seen 5 min
     /// ago", or "iPhone never connected".
     func phoneLabel(now: Date) -> String {
         if connected {
+            if backgroundDelivery { return String(localized: "iPhone connected, background delivery on") }
             return appState == .background
                 ? String(localized: "iPhone connected (in background)")
                 : String(localized: "iPhone connected")
@@ -147,6 +151,7 @@ struct CompanionConnectionSummary: Equatable, Sendable {
         runState: CompanionBridge.RunState,
         devices: [CompanionDevice],
         connected: Set<UUID>,
+        backgroundDelivery: Set<UUID> = [],
         presence: [UUID: CompanionPresenceRecord],
         now: Date,
         staleAfter: TimeInterval = staleAfter
@@ -162,7 +167,8 @@ struct CompanionConnectionSummary: Equatable, Sendable {
                 connected: connected.contains(device.id),
                 lastSeenAt: [device.lastSeenAt, presence[device.id]?.receivedAt].compactMap { $0 }.max(),
                 watch: CompanionWatchState(record?.presence),
-                appState: record?.presence.appState
+                appState: record?.presence.appState,
+                backgroundDelivery: connected.contains(device.id) && backgroundDelivery.contains(device.id)
             )
         }
         let (health, reason) = classify(runState: runState, rows: rows)

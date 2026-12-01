@@ -18,15 +18,17 @@ final class CompanionListener {
     private var ports: [UInt16]
     private let loopbackOnly: Bool
     private let serviceName: String?
+    private let macID: String
     private weak var bridge: CompanionBridge?
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: CompanionConnection] = [:]
     private var stopped = false
 
-    init(ports: [UInt16], loopbackOnly: Bool, serviceName: String?, bridge: CompanionBridge) {
+    init(ports: [UInt16], loopbackOnly: Bool, serviceName: String?, macID: String, bridge: CompanionBridge) {
         self.ports = ports
         self.loopbackOnly = loopbackOnly
         self.serviceName = serviceName
+        self.macID = macID
         self.bridge = bridge
     }
 
@@ -67,7 +69,9 @@ final class CompanionListener {
             return
         }
         if let serviceName {
-            let txt = NWTXTRecord(["v": String(CompanionWire.version)])
+            // The Mac id lets a paired phone recognise this service whatever
+            // its name, address or port.
+            let txt = NWTXTRecord(["v": String(CompanionWire.version), CompanionWire.txtMacIDKey: macID])
             listener.service = NWListener.Service(
                 name: serviceName,
                 type: CompanionWire.serviceType,
@@ -190,11 +194,11 @@ final class CompanionConnection: CompanionStreamClient {
             switch bridge.route(request, remote: remote) {
             case .respond(let response):
                 respond(response)
-            case .stream(let deviceID, let lastEventID):
+            case .stream(let deviceID, let lastEventID, let client):
                 isStreaming = true
                 timeout?.invalidate()
-                connection.send(content: CompanionHTTPResponse.eventStreamHead(), completion: .contentProcessed { _ in })
-                bridge.attach(self, deviceID: deviceID, lastEventID: lastEventID)
+                connection.send(content: CompanionHTTPResponse.eventStreamHead(macID: bridge.macID), completion: .contentProcessed { _ in })
+                bridge.attach(self, deviceID: deviceID, lastEventID: lastEventID, kind: client)
             }
         }
     }

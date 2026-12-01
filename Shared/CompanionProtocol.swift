@@ -41,6 +41,21 @@ enum CompanionWire {
     /// The Mac accepts `POST /v1/presence`.
     static let capabilityPresence = "presence"
 
+    /// Response header carrying the Mac's stable id (`CompanionStatus.macID`)
+    /// on every bridge response, `401` included — so a phone can tell its Mac
+    /// from another before it sends a token. Not a secret: Bonjour advertises it.
+    static let macIDHeader = "X-Uncoil-Mac-ID"
+    /// The Bonjour TXT key with the same id.
+    static let txtMacIDKey = "id"
+    /// Request header naming which client on the phone opens an event stream.
+    /// The Mac keeps one stream per device and client, replacing the older one,
+    /// so a stream left half-open by a network change never locks a phone out.
+    static let clientHeader = "X-Uncoil-Client"
+    /// The iPhone app itself.
+    static let clientApp = "app"
+    /// The iPhone's Local Push extension (background delivery on listed Wi-Fi).
+    static let clientPushProvider = "pushProvider"
+
     /// How often a connected phone repeats its presence report, in seconds.
     /// It also sends one on connect and whenever the watch's state changes.
     static let presenceInterval: TimeInterval = 60
@@ -172,6 +187,11 @@ struct CompanionPairResponse: Codable, Equatable, Sendable {
     var token: String
     var deviceID: String
     var macName: String
+    /// The Mac's stable id — what the phone recognises it by from now on,
+    /// whatever its address. Absent from a Mac that predates it.
+    var macID: String? = nil
+    /// The Mac's Bonjour host name, e.g. `Studio.local`.
+    var localHostName: String? = nil
 }
 
 /// One session that wants attention right now, in `GET /v1/status`.
@@ -190,6 +210,10 @@ struct CompanionStatus: Codable, Equatable, Sendable {
     /// What this Mac offers. v1: `events`, `status`. A client gates any later
     /// feature (answering a request, say) on its name being present here.
     var capabilities: [String]
+    /// The Mac's stable id. Absent from a Mac that predates it.
+    var macID: String? = nil
+    /// The Mac's Bonjour host name, e.g. `Studio.local`.
+    var localHostName: String? = nil
 }
 
 /// The phone's own app, as iOS reports it, in a presence report.
@@ -197,6 +221,10 @@ enum CompanionAppState: String, Codable, CaseIterable, Sendable {
     case active
     case inactive
     case background
+    /// Sent by the iPhone's Local Push extension, not the app: background
+    /// delivery on a listed Wi-Fi network is running. It knows nothing about
+    /// the watch, so its watch fields are always absent.
+    case pushProvider
     /// A value this build does not know — sent by a newer phone.
     case unknown
 

@@ -121,9 +121,12 @@ struct CompanionHTTPResponse: Equatable, Sendable {
     }
 
     /// The head of a `text/event-stream` response; the body never ends.
-    static func eventStreamHead() -> Data {
-        Data((
+    static func eventStreamHead(macID: String? = nil) -> Data {
+        var identity = ""
+        if let macID { identity = "\(CompanionWire.macIDHeader): \(macID)\r\n" }
+        return Data((
             "HTTP/1.1 200 OK\r\n"
+            + identity
             + "Content-Type: text/event-stream; charset=utf-8\r\n"
             + "Cache-Control: no-store\r\n"
             + "Connection: keep-alive\r\n"

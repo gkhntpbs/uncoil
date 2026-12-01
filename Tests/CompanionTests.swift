@@ -379,21 +379,22 @@ final class CompanionBridgeTests: XCTestCase {
     func testStreamGetsHelloEventsAndHeartbeats() throws {
         let bridge = makeBridge()
         let paired = try pair(bridge)
-        guard case .stream(let deviceID, let last) = bridge.route(request("GET", "/v1/events", token: paired.token), remote: "a")
+        guard case .stream(let deviceID, let last, let client) = bridge.route(request("GET", "/v1/events", token: paired.token), remote: "a")
         else { return XCTFail("not a stream") }
         XCTAssertNil(last)
-        let client = FakeStream()
-        bridge.attach(client, deviceID: deviceID, lastEventID: nil)
-        XCTAssertTrue(client.written.hasPrefix("retry: 3000\n\n: uncoil 1\n\n"))
+        XCTAssertEqual(client, CompanionWire.clientApp, "a stream without X-Uncoil-Client is the app's")
+        let stream = FakeStream()
+        bridge.attach(stream, deviceID: deviceID, lastEventID: nil)
+        XCTAssertTrue(stream.written.hasPrefix("retry: 3000\n\n: uncoil 1\n\n"))
         XCTAssertEqual(bridge.connectedDeviceIDs[deviceID], 1)
 
         bridge.publish(CompanionEvent(id: "E1", ts: t0, kind: .input, sessionID: "S"))
-        XCTAssertTrue(client.written.contains("id: \(bridge.epoch).1\nevent: attention\ndata: {"))
-        XCTAssertTrue(client.written.contains(#""id":"E1""#))
+        XCTAssertTrue(stream.written.contains("id: \(bridge.epoch).1\nevent: attention\ndata: {"))
+        XCTAssertTrue(stream.written.contains(#""id":"E1""#))
         bridge.sendHeartbeat()
-        XCTAssertTrue(client.written.hasSuffix(": hb\n\n"))
+        XCTAssertTrue(stream.written.hasSuffix(": hb\n\n"))
 
-        bridge.detach(client)
+        bridge.detach(stream)
         XCTAssertNil(bridge.connectedDeviceIDs[deviceID])
     }
 
@@ -424,13 +425,26 @@ final class CompanionBridgeTests: XCTestCase {
         XCTAssertEqual(status(bridge.route(request("GET", "/v1/events", token: paired.token), remote: "a")), 401)
     }
 
-    func testStreamLimitPerDevice() throws {
+    func testStreamLimitIsOnePerClientAndANewStreamReplacesTheOld() throws {
         let bridge = makeBridge()
         let paired = try pair(bridge)
         let deviceID = try XCTUnwrap(UUID(uuidString: paired.deviceID))
-        let clients = (0..<CompanionBridge.maxStreamsPerDevice).map { _ in FakeStream() }
-        for client in clients { bridge.attach(client, deviceID: deviceID, lastEventID: nil) }
-        XCTAssertEqual(status(bridge.route(request("GET", "/v1/events", token: paired.token), remote: "a")), 503)
+        let app = FakeStream()
+        let provider = FakeStream()
+        bridge.attach(app, deviceID: deviceID, lastEventID: nil, kind: CompanionWire.clientApp)
+        bridge.attach(provider, deviceID: deviceID, lastEventID: nil, kind: CompanionWire.clientPushProvider)
+        XCTAssertEqual(bridge.connectedDeviceIDs[deviceID], CompanionBridge.maxStreamsPerDevice)
+
+        // The app reconnects: allowed, and its old stream is closed; the
+        // extension's stream is untouched.
+        var headers = request("GET", "/v1/events", token: paired.token)
+        headers.headers["x-uncoil-client"] = CompanionWire.clientApp
+        guard case .stream(_, _, let kind) = bridge.route(headers, remote: "a") else { return XCTFail("not a stream") }
+        let again = FakeStream()
+        bridge.attach(again, deviceID: deviceID, lastEventID: nil, kind: kind)
+        XCTAssertTrue(app.closed)
+        XCTAssertFalse(provider.closed)
+        XCTAssertEqual(bridge.connectedDeviceIDs[deviceID], 2)
     }
 
     func testDeliveringNeedsARunningBridgeAndADevice() throws {

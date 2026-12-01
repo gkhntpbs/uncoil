@@ -56,6 +56,17 @@
         }
       }
     },
+    "iPhone connected, background delivery on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone bağlı, arka plan teslimi açık"
+          }
+        }
+      }
+    },
     "iPhone connected (in background)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30752,13 +30763,13 @@
         }
       }
     },
-    "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. Notifications arrive while the iPhone app is open or was just in use: iOS suspends a background app's network connection, so delivery while the app is suspended is not guaranteed. The watch shows what the iPhone receives." : {
+    "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. Without background delivery, notifications arrive while the iPhone app is open or was just in use. With background delivery turned on in the iPhone app (Local Push, on the Wi-Fi networks listed there), they also arrive while the iPhone is locked. The watch shows what the iPhone receives." : {
       "extractionState" : "manual",
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hangi olayların bir cihaza ulaşacağı, Ayarlar › Dikkat'teki Saat/iPhone kanalıyla olay başına seçilir. Bildirimler iPhone uygulaması açıkken ya da az önce kullanılmışken gelir: iOS arka plandaki bir uygulamanın ağ bağlantısını askıya alır, bu yüzden uygulama askıdayken teslim garanti değildir. Saat, iPhone'un aldığını gösterir."
+            "value" : "Hangi olayların bir cihaza ulaşacağı, Ayarlar › Dikkat'teki Saat/iPhone kanalıyla olay başına seçilir. Arka plan teslimi olmadan bildirimler iPhone uygulaması açıkken ya da az önce kullanılmışken gelir. iPhone uygulamasında arka plan teslimi açıkken (Local Push, orada listelenen Wi-Fi ağlarında) iPhone kilitliyken de gelir. Saat, iPhone'un aldığını gösterir."
           }
         }
       }

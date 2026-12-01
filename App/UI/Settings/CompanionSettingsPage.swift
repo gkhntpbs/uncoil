@@ -73,7 +73,7 @@ struct CompanionSettingsPage: View {
             } header: {
                 Text("Delivery")
             } footer: {
-                SettingsNote(String(localized: "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. Notifications arrive while the iPhone app is open or was just in use: iOS suspends a background app's network connection, so delivery while the app is suspended is not guaranteed. The watch shows what the iPhone receives."))
+                SettingsNote(String(localized: "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. Without background delivery, notifications arrive while the iPhone app is open or was just in use. With background delivery turned on in the iPhone app (Local Push, on the Wi-Fi networks listed there), they also arrive while the iPhone is locked. The watch shows what the iPhone receives."))
             }
         }
     }

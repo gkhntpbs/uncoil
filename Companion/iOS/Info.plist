@@ -11,6 +11,8 @@
 	-->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Uncoil looks for your Mac on the local network to receive notifications from your coding agents.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>iOS reveals the name of the current Wi-Fi network only with Location access. Uncoil reads it once, when you add the network for background delivery, and never tracks where you are.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_uncoil-watch._tcp</string>

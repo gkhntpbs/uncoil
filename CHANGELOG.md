@@ -42,6 +42,14 @@ the Edge builds at `/edge/`, straight from the signed feed.
   iPhone and watch state. The iPhone app now reports its watch's state to the
   Mac; an older iPhone app keeps working and its watch shows as unknown. All of
   it is hidden while the bridge is off.
+- Background delivery for the iPhone companion, through Apple's Local Push
+  Connectivity. On the Wi-Fi networks you list in the iPhone app, iOS keeps a
+  small extension connected to your Mac while the phone is locked or the app is
+  closed, and notifications (mirrored to the watch) arrive as they happen. It
+  needs a restricted entitlement Apple grants on request; until a build carries
+  it, the iPhone app explains what is missing and links to the request form,
+  and the Mac shows "background delivery on" for an iPhone whose extension is
+  connected. An event the app and the extension both receive is shown once.
 - A Fix button for Claude usage that is waiting on Claude Code's one-time
   "trust this folder" question. It reads usage again, and if Claude Code is
   still asking, opens `claude` in Uncoil's usage folder under that account so
@@ -141,6 +149,16 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Fixed
 
+- A paired iPhone no longer has to pair again when the network changes. The
+  phone used to remember only the address it found the Mac at, so a new Wi-Fi
+  network, a new DHCP lease, or Uncoil restarting on another port left it
+  retrying a dead address. The Mac now has a stable id, advertised over Bonjour
+  and returned with every answer; the phone finds it again by that id, then by
+  its last address, its `.local` name and the rest of the port range, retries
+  on network changes and when it comes to the foreground, and shows
+  "Reconnecting…" meanwhile. Only revoking it on the Mac sends it back to
+  pairing. A phone reconnecting after a network change is also no longer
+  refused because the Mac still held its old connections open.
 - Claude usage no longer stays empty on Macs with a current Claude Code. The
   usage reader didn't recognise the new wording of Claude Code's folder trust
   question ("Quick safety check: Is this a project you created or one you
