@@ -1,6 +1,171 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Answer requests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İstekleri yanıtla"
+          }
+        }
+      }
+    },
+    "Let this device allow or deny permission requests. Needs “Allow the watch to answer permission requests” on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazın izin isteklerine izin vermesine veya reddetmesine olanak tanır. “Saatin izin isteklerini yanıtlamasına izin ver” açık olmalıdır."
+          }
+        }
+      }
+    },
+    "Quick replies" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı yanıtlar"
+          }
+        }
+      }
+    },
+    "Let this device send a preset reply. Needs “Allow quick replies from the watch” on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazın hazır bir yanıt göndermesine olanak tanır. “Saatten hızlı yanıtlara izin ver” açık olmalıdır."
+          }
+        }
+      }
+    },
+    "Allow the watch to answer permission requests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatin izin isteklerini yanıtlamasına izin ver"
+          }
+        }
+      }
+    },
+    "A device you allow in the list above can allow once or deny a request a session asked Uncoil. A request an agent asks in its own terminal window is answered on the Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yukarıdaki listede izin verdiğin bir cihaz, bir oturumun Uncoil'a sorduğu bir isteğe bir kez izin verebilir veya reddedebilir. Bir agent'ın kendi terminal penceresinde sorduğu istek Mac'te yanıtlanır."
+          }
+        }
+      }
+    },
+    "Allow quick replies from the watch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatten hızlı yanıtlara izin ver"
+          }
+        }
+      }
+    },
+    "A device you allow in the list above can send one of these replies to a session waiting for input — never text of its own." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yukarıdaki listede izin verdiğin bir cihaz, girdi bekleyen bir oturuma bu yanıtlardan birini gönderebilir — asla kendi metnini değil."
+          }
+        }
+      }
+    },
+    "Actions from Devices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlardan Eylemler"
+          }
+        }
+      }
+    },
+    "Both are off until you turn them on, and each device needs its own permission in the list above. Every answer and reply is written to Uncoil's audit log with the device that sent it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İkisi de sen açana kadar kapalıdır ve her cihazın yukarıdaki listede kendi izni olmalıdır. Her yanıt ve cevap, gönderen cihazla birlikte Uncoil'un denetim kaydına yazılır."
+          }
+        }
+      }
+    },
+    "Remove %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ öğesini kaldır"
+          }
+        }
+      }
+    },
+    "No replies. A device has nothing to send." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt yok. Bir cihazın gönderecek bir şeyi yok."
+          }
+        }
+      }
+    },
+    "New reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni yanıt"
+          }
+        }
+      }
+    },
+    "Restore defaults" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılanlara dön"
+          }
+        }
+      }
+    },
+    "One line of up to %@ characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fazla %@ karakterlik tek satır."
+          }
+        }
+      }
+    },
     "Pairing Requests" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31401,13 +31566,13 @@
         }
       }
     },
-    "Plain HTTP on your local network, protected by a pairing token that only paired devices hold. Nothing a device sends can control a session, and the agents' control channel is never reachable from the network." : {
+    "Plain HTTP on your local network, protected by a pairing token that only paired devices hold. Unless you allow it under Actions from Devices, nothing a device sends can control a session, and the agents' control channel is never reachable from the network." : {
       "extractionState" : "manual",
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yerel ağında düz HTTP; yalnızca eşlenmiş cihazların sahip olduğu bir eşleştirme anahtarıyla korunur. Bir cihazın gönderdiği hiçbir şey bir oturumu yönetemez ve agent'ların kontrol kanalına ağdan asla ulaşılamaz."
+            "value" : "Yerel ağında düz HTTP; yalnızca eşlenmiş cihazların sahip olduğu bir eşleştirme anahtarıyla korunur. Cihazlardan Eylemler bölümünde izin vermedikçe bir cihazın gönderdiği hiçbir şey bir oturumu yönetemez ve agent'ların kontrol kanalına ağdan asla ulaşılamaz."
           }
         }
       }

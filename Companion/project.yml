@@ -129,6 +129,9 @@ targets:
       # Find Mac: the subnet scan and pairing by approval.
       - path: ../Shared/CompanionScan.swift
       - path: ../Shared/CompanionAutoPair.swift
+      # The actions' pure parts: the once-only tip flag, refresh progress,
+      # what an answer says.
+      - path: ../Shared/CompanionWatchActions.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
     settings:

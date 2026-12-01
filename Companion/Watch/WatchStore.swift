@@ -107,8 +107,6 @@ enum WatchDefaults {
         UserDefaults.standard.set(report.flatMap { try? CompanionWire.makeEncoder().encode($0) }, forKey: usageKey)
     }
 
-    static var tipShown: Bool {
-        get { UserDefaults.standard.bool(forKey: tipKey) }
-        set { UserDefaults.standard.set(newValue, forKey: tipKey) }
-    }
+    /// The Return to App tip: shown by itself once, ever.
+    static var returnTip: CompanionOnceFlag { CompanionOnceFlag(key: tipKey) }
 }

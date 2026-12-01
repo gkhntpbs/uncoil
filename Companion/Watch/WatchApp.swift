@@ -52,8 +52,16 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     @Published private(set) var paired: CompanionPairedMac?
     /// The Mac's address, from the iPhone or typed here — what pairing uses.
     @Published var endpoint: CompanionWatchHandoff?
-    /// The one-time Return to App tip.
+    /// The Return to App tip, on screen. Shown by itself once ever — at the
+    /// first connection after install — and from Settings whenever asked.
     @Published var showTip = false
+    /// A usage refresh asked for from the Limits page.
+    @Published private(set) var usageRefresh = CompanionRefreshProgress()
+    /// What became of the last answer or reply, per session.
+    @Published private(set) var feedback: [String: CompanionActionFeedback] = [:]
+    /// A permission request whose notification's Allow was tapped: the app
+    /// opened, and asks once more before allowing.
+    @Published var confirmAllow: String?
     @Published private(set) var isActive = true
     /// The Mac's attention snapshot, as last read. Kept while disconnected
     /// and shown dimmed: the last known state, not the current one.
@@ -67,6 +75,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     private var lastHaptic: Date?
     private var appState: CompanionAppState = .watchDirect
     private var statusRefresh: Task<Void, Never>?
+    private var refreshTicker: Task<Void, Never>?
     /// How often the attention counts are re-read while the app is on screen.
     /// Answering a request on the Mac sends no event, so without this the
     /// counts would only move with the next one.
@@ -89,6 +98,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         }
         link.onUsage = { [weak self] report in
             self?.usage = report
+            self?.usageRefresh.received(report)
             WatchDefaults.saveUsage(report)
         }
         link.presence = { [weak self] in
@@ -96,6 +106,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
                               appState: self?.appState ?? .watchDirect)
         }
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([Self.permissionCategory])
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -156,7 +167,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         case .searching: connection = .searching
         case .connected:
             connection = .connected
-            if !WatchDefaults.tipShown { showTip = true }
+            // Claimed — and saved — before it is shown: however the sheet is
+            // then closed, it does not come back on the next connection.
+            if WatchDefaults.returnTip.claim() { showTip = true }
         case .waiting(let seconds, let reason): connection = .waiting(seconds: seconds, reason: reason)
         case .revoked: connection = .revoked
         case .unpaired: connection = .unpaired
@@ -164,8 +177,98 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     }
 
     func dismissTip() {
-        WatchDefaults.tipShown = true
         showTip = false
+    }
+
+    /// Settings › How to keep Uncoil on screen.
+    func openTip() {
+        showTip = true
+    }
+
+    // MARK: Actions
+
+    /// The Mac lists what this watch may do in `/v1/status`.
+    func offers(_ capability: String) -> Bool {
+        status?.capabilities.contains(capability) == true
+    }
+
+    /// Limits › Refresh: asks the Mac to read every account again. The
+    /// figures arrive on the stream; until then the page shows progress.
+    func refreshUsageNow() {
+        guard !usageRefresh.isBusy, connection == .connected else { return }
+        usageRefresh.requested()
+        startRefreshTicker()
+        Task {
+            do {
+                let outcome = try await link.perform { host, port, token, session in
+                    try await CompanionBridgeClient.refreshUsage(host: host, port: port, token: token, session: session)
+                }
+                usageRefresh.answered(outcome, now: Date())
+            } catch {
+                usageRefresh.failed(CompanionBridgeClient.describe(error), now: Date())
+            }
+        }
+    }
+
+    private func startRefreshTicker() {
+        refreshTicker?.cancel()
+        refreshTicker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self else { return }
+                self.usageRefresh.tick(now: Date())
+                if self.usageRefresh.phase == .idle { return }
+            }
+        }
+    }
+
+    /// The attention item for a session, as the Mac last listed it.
+    func pending(_ sessionID: String) -> CompanionAttentionItem? {
+        status?.attention.first { $0.sessionID == sessionID }
+    }
+
+    /// Allows or denies a permission request. The request is looked up in
+    /// a fresh `/v1/status` first, so an answer never goes to a request that
+    /// was already answered at the Mac.
+    func answer(sessionID: String, decision: CompanionPermissionDecision) async {
+        feedback[sessionID] = .working
+        await link.refreshStatus()
+        guard let requestID = pending(sessionID)?.requestID else {
+            feedback[sessionID] = .failed(pending(sessionID)?.kind == .permission
+                ? "Answer this one on the Mac" : "No longer waiting — answered or withdrawn")
+            return
+        }
+        do {
+            let outcome = try await link.perform { host, port, token, session in
+                try await CompanionBridgeClient.answerPermission(
+                    requestID: requestID, decision: decision, host: host, port: port, token: token, session: session)
+            }
+            feedback[sessionID] = .permission(outcome, decision: decision)
+            if case .accepted = outcome { WKInterfaceDevice.current().play(.success) }
+        } catch {
+            feedback[sessionID] = .failed(CompanionBridgeClient.describe(error))
+        }
+        await link.refreshStatus()
+    }
+
+    /// Sends one of the Mac's preset replies to a session waiting for input.
+    func reply(sessionID: String, preset: CompanionQuickReplyPreset) async {
+        feedback[sessionID] = .working
+        do {
+            let outcome = try await link.perform { host, port, token, session in
+                try await CompanionBridgeClient.sendReply(
+                    sessionID: sessionID, presetID: preset.id, host: host, port: port, token: token, session: session)
+            }
+            feedback[sessionID] = .reply(outcome, text: preset.text)
+            if case .accepted = outcome { WKInterfaceDevice.current().play(.success) }
+        } catch {
+            feedback[sessionID] = .failed(CompanionBridgeClient.describe(error))
+        }
+        await link.refreshStatus()
+    }
+
+    func clearFeedback(_ sessionID: String) {
+        feedback[sessionID] = nil
     }
 
     // MARK: Pairing
@@ -303,6 +406,12 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         content.body = event.detailLine
         content.sound = .default
         content.threadIdentifier = event.projectName ?? "uncoil"
+        if let sessionID = event.sessionID { content.userInfo = [Self.sessionKey: sessionID] }
+        // Allow and Deny on the notification only when the Mac lets this
+        // watch answer; the Mac checks again when an answer comes.
+        if event.kind == .permission, offers(CompanionWire.capabilityPermissions) {
+            content.categoryIdentifier = Self.permissionCategory.identifier
+        }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: event.id, content: content, trigger: nil))
     }
 
@@ -317,6 +426,42 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     ) {
         Task { @MainActor in
             completionHandler(self.isActive ? [.list] : [.banner, .sound, .list])
+        }
+    }
+
+    static let sessionKey = "sessionID"
+    static let allowAction = "uncoil.allow"
+    static let denyAction = "uncoil.deny"
+
+    /// Allow opens the app and asks once more there; Deny answers at once.
+    static let permissionCategory = UNNotificationCategory(
+        identifier: "uncoil.permission",
+        actions: [
+            UNNotificationAction(identifier: allowAction, title: "Allow…", options: [.foreground]),
+            UNNotificationAction(identifier: denyAction, title: "Deny", options: [.destructive]),
+        ],
+        intentIdentifiers: []
+    )
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let action = response.actionIdentifier
+        let sessionID = response.notification.request.content.userInfo[Self.sessionKey] as? String
+        Task { @MainActor in
+            defer { completionHandler() }
+            guard let sessionID else { return }
+            switch action {
+            case Self.denyAction:
+                if self.connection != .connected { self.link.wakeOrRefresh() }
+                await self.answer(sessionID: sessionID, decision: .deny)
+            case Self.allowAction:
+                self.confirmAllow = sessionID
+            default:
+                break
+            }
         }
     }
 

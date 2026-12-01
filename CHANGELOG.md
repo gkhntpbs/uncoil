@@ -22,6 +22,23 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- Refresh usage from the Apple Watch: the Limits page has a Refresh button
+  with its progress and how long ago the newest figures were read. The Mac
+  reads only the accounts its own refresh policy allows now — an account whose
+  sign-in was refused, or that keeps failing, waits as it would anyway — at
+  most once a minute.
+- Answer permission requests from the Apple Watch: Allow (confirmed first) or
+  Deny on a request, on the watch and on its notification. Off by default:
+  turn on "Allow the watch to answer permission requests" in Settings ›
+  Watch & iPhone and allow each device in the device list. Works for sessions
+  that ask Uncoil itself (structured Claude Code and Codex sessions); a
+  request an agent asks in its own terminal says "Answer on the Mac".
+- Quick replies from the Apple Watch: send one of the replies defined on the
+  Mac (continue, yes, no, stop by default; editable) to a session waiting for
+  input — never text typed on the watch. Off by default, with its own switch
+  and per-device permission. Every answer and reply is written to the audit
+  log with the device that sent it.
+
 - The Apple Watch app has a new home: three pages the Digital Crown flips
   through. The overview shows how many sessions want permission, a reply, or
   have finished a turn you have not looked at, a ring pair per account with
@@ -197,6 +214,11 @@ the Edge builds at `/edge/`, straight from the signed feed.
   driving them, unless "Mark sessions Uncoil Auto is driving" is on.
 
 ### Fixed
+
+- The Apple Watch no longer shows "Keep Uncoil open" every time it connects to
+  the Mac. The tip is shown once, at the first connection after installing,
+  however it is closed, and stays available under Settings › How to keep
+  Uncoil on screen.
 
 - A paired iPhone no longer has to pair again when the network changes. The
   phone used to remember only the address it found the Mac at, so a new Wi-Fi

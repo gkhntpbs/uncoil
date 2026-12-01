@@ -23,6 +23,7 @@ struct WatchHomeView: View {
     @State private var page: Page = .overview
     @State private var showStatus = false
     @State private var showSettings = false
+    @State private var tipAfterSheet = false
 
     var body: some View {
         TabView(selection: $page) {
@@ -44,11 +45,19 @@ struct WatchHomeView: View {
             }
         }
         .navigationDestination(isPresented: $showSettings) { WatchSettingsView() }
-        .sheet(isPresented: $showStatus) {
-            WatchConnectionSheet {
+        .sheet(isPresented: $showStatus, onDismiss: {
+            if tipAfterSheet {
+                tipAfterSheet = false
+                model.openTip()
+            }
+        }) {
+            WatchConnectionSheet(openSettings: {
                 showStatus = false
                 showSettings = true
-            }
+            }, openTip: {
+                tipAfterSheet = true
+                showStatus = false
+            })
         }
         #if DEBUG
         .onAppear { if let start = WatchAutomation.startPage { page = start } }
@@ -118,6 +127,7 @@ struct WatchConnectionSheet: View {
     @EnvironmentObject private var model: WatchModel
     @Environment(\.dismiss) private var dismiss
     let openSettings: () -> Void
+    var openTip: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -162,6 +172,12 @@ struct WatchConnectionSheet: View {
                     Label("Settings", systemImage: "gearshape")
                 }
                 .accessibilityIdentifier("watch.settings")
+                Button {
+                    openTip()
+                } label: {
+                    Label("How to keep Uncoil on screen", systemImage: "applewatch")
+                }
+                .accessibilityIdentifier("watch.tip")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -181,7 +197,11 @@ struct WatchOverviewPage: View {
                 if model.connection == .revoked {
                     revoked
                 }
-                WatchAttentionTiles(summary: model.attention, live: model.connection == .connected)
+                Button { open(.events) } label: {
+                    WatchAttentionTiles(summary: model.attention, live: model.connection == .connected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows what is waiting, with the answers this watch may give")
                 WatchUsageOverview(report: model.usage, supported: usageSupported) { open(.usage) }
                 if let latest = model.events.first {
                     Button { open(.events) } label: {
@@ -471,6 +491,9 @@ struct WatchUsagePage: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
+                if model.offers(CompanionWire.capabilityUsageRefresh) {
+                    WatchUsageRefreshControl()
+                }
                 if let report = model.usage, !report.accounts.isEmpty {
                     TimelineView(.everyMinute) { context in
                         VStack(alignment: .leading, spacing: 6) {
@@ -488,6 +511,58 @@ struct WatchUsagePage: View {
             .padding(.leading, 2).padding(.trailing, 8)
         }
         .containerBackground(WatchTheme.pageBackground(dimmed: dimmed), for: .tabView)
+    }
+}
+
+/// Refresh on the Limits page: the button, its progress, and how old the
+/// newest figures are.
+struct WatchUsageRefreshControl: View {
+    @EnvironmentObject private var model: WatchModel
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: dimmed ? 60 : 1)) { context in
+            HStack(spacing: 6) {
+                Button {
+                    model.refreshUsageNow()
+                } label: {
+                    Group {
+                        if model.usageRefresh.isBusy {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                    }
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(WatchTheme.panel.opacity(dimmed ? 0 : 0.9)))
+                }
+                .buttonStyle(.plain)
+                .disabled(model.usageRefresh.isBusy || model.connection != .connected)
+                .accessibilityLabel(model.usageRefresh.isBusy ? "Refreshing" : "Refresh limits")
+                .accessibilityIdentifier("watch.usage.refresh")
+                Text(line(now: context.date))
+                    .font(.caption2)
+                    .foregroundStyle(noteColor)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var noteColor: Color {
+        if case .note = model.usageRefresh.phase { return WatchTheme.warn }
+        return WatchTheme.textDim
+    }
+
+    private func line(now: Date) -> String {
+        switch model.usageRefresh.phase {
+        case .requesting: return "Asking the Mac…"
+        case .refreshing(_, let accounts): return accounts == 1 ? "Refreshing 1 account…" : "Refreshing \(accounts) accounts…"
+        case .note(let text, _): return text
+        case .idle: return CompanionRefreshProgress.updatedText(model.usage, now: now) ?? "Not read yet"
+        }
     }
 }
 

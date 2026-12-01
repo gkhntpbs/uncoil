@@ -17,10 +17,12 @@ protocol CompanionStreamClient: AnyObject {
 /// unit suite without a socket.
 ///
 /// It is a separate, narrower surface than the control plane. Nothing here
-/// reaches `control.sock`, a session, a PTY or an MCP tool: a paired device can
-/// read the attention snapshot and the usage figures and listen to events, and
-/// that is all v1 lets it do. Answering a request from the wrist is a later stage, and will be a new
-/// route with its own switch, not a widening of these.
+/// reaches `control.sock`, a PTY or an MCP tool: a paired device can read the
+/// attention snapshot and the usage figures, listen to events, and ask for a
+/// usage refresh. Answering a permission request and sending a preset reply
+/// are routes of their own (`CompanionActions.swift`), each off until the
+/// user turns it on and grants the device, and each reaching a session only
+/// through the closures the app wires in.
 @MainActor
 final class CompanionBridge: ObservableObject {
     enum RunState: Equatable {
@@ -96,6 +98,24 @@ final class CompanionBridge: ObservableObject {
     /// Every account's usage, for `GET /v1/usage` and the `usage` events.
     /// Nil until the app wires the usage store in.
     var usageReport: ((_ redact: Bool) -> CompanionUsageReport)?
+    /// Starts a usage refresh within the usage store's policy and returns
+    /// how many accounts it reads. Nil until the app wires it in; then the
+    /// bridge lists `usageRefresh`.
+    var refreshUsage: (() -> Int)?
+    /// The switches and presets for what devices may do.
+    var actionSettings: () -> CompanionSettings = { CompanionSettings() }
+    /// Permission requests sessions are waiting on that Uncoil can answer.
+    var pendingApprovals: () -> [CompanionPendingApproval] = { [] }
+    /// Answers one with the agent's own decision; false when it was not
+    /// waiting any more. Nil leaves the feature unavailable.
+    var answerApproval: ((CompanionPendingApproval, String) -> Bool)?
+    /// Whether a preset reply could go to this session now.
+    var canReply: (UUID) -> Bool = { _ in false }
+    /// Sends a preset's text to a session through the app's own input path.
+    /// Nil leaves the feature unavailable.
+    var sendReply: ((UUID, String) -> CompanionReplyOutcome)?
+    /// Where action decisions are written (the app's audit log).
+    var audit: (CompanionAuditEntry) -> Void = { _ in }
     lazy var macName: String = Host.current().localizedName ?? "Mac"
     /// The Mac's Bonjour host name, offered to the phone as a fallback.
     lazy var localHostName: String? = CompanionIdentityStore.localHostName()
@@ -112,6 +132,14 @@ final class CompanionBridge: ObservableObject {
     /// 128 bits or more, but nobody gets to guess at line rate either.
     private var pairPollMissLimiter = CompanionRateLimiter(limit: 30, window: 60)
     private var pairRequestTimers: [UUID: Timer] = [:]
+    var usageRefreshLimiter = CompanionRateLimiter(limit: 1, window: usageRefreshInterval)
+    var usageRefreshGlobalLimiter = CompanionRateLimiter(limit: 1, window: usageRefreshInterval)
+    var permissionLimiter = CompanionRateLimiter(limit: permissionLimit, window: 60)
+    var permissionGlobalLimiter = CompanionRateLimiter(limit: permissionGlobalLimit, window: 60)
+    var replyLimiter = CompanionRateLimiter(limit: replyLimit, window: 60)
+    var replyGlobalLimiter = CompanionRateLimiter(limit: replyGlobalLimit, window: 60)
+    var permissionLedger = CompanionPermissionLedger()
+    var nonceLedger = CompanionNonceLedger()
     private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String)] = [:]
     private var ring: [(seq: Int, frame: String)] = []
     private var sequence = 0
@@ -268,14 +296,17 @@ final class CompanionBridge: ObservableObject {
             guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
             devices.touch(device.id, now: clock())
             let redact = redactDetails()
+            let granted = capabilities(for: device)
             return .respond(.json(200, CompanionStatus(
                 macName: macName,
                 serverTime: clock(),
-                attention: attentionSnapshot(redact),
-                capabilities: capabilities,
+                attention: attention(for: device, redact: redact),
+                capabilities: granted,
                 macID: macID,
                 localHostName: localHostName,
-                doneSessionIDs: unseenDoneSessions()
+                doneSessionIDs: unseenDoneSessions(),
+                quickReplies: granted.contains(CompanionWire.capabilityQuickReplies)
+                    ? actionSettings().quickReplyPresets : nil
             )))
         case ("GET", CompanionWire.usagePath):
             guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
@@ -321,21 +352,46 @@ final class CompanionBridge: ObservableObject {
             return .respond(submitPairRequest(request, remote: remote))
         case ("GET", let path) where path.hasPrefix(CompanionWire.pairRequestPrefix):
             return .respond(pollPairRequest(String(path.dropFirst(CompanionWire.pairRequestPrefix.count)), remote: remote))
+        case ("POST", CompanionWire.usageRefreshPath):
+            return .respond(usageRefreshRoute(request))
+        case ("POST", let path) where Self.permissionHandle(path) != nil:
+            return .respond(permissionRoute(request, handle: Self.permissionHandle(path)!))
+        case ("POST", let path) where Self.replySessionID(path) != nil:
+            return .respond(replyRoute(request, sessionID: Self.replySessionID(path)!))
         case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath),
              (_, CompanionWire.presencePath), (_, CompanionWire.watchTokenPath), (_, CompanionWire.helloPath),
-             (_, CompanionWire.pairRequestPath), (_, CompanionWire.usagePath):
+             (_, CompanionWire.pairRequestPath), (_, CompanionWire.usagePath), (_, CompanionWire.usageRefreshPath):
             return .respond(.error(405, "method not allowed"))
-        case (_, let path) where path.hasPrefix(CompanionWire.pairRequestPrefix):
+        case (_, let path) where path.hasPrefix(CompanionWire.pairRequestPrefix)
+            || Self.permissionHandle(path) != nil || Self.replySessionID(path) != nil:
             return .respond(.error(405, "method not allowed"))
         default:
             return .respond(.error(404, "not found"))
         }
     }
 
-    /// What `/v1/status` says this Mac offers: everything, and `usage` once
-    /// the usage store is wired in.
+    /// What `/v1/status` says this Mac offers every device: everything, and
+    /// `usage` (and `usageRefresh`) once the usage store is wired in. What a
+    /// device may do beyond that is `capabilities(for:)`.
     var capabilities: [String] {
-        usageReport == nil ? Self.capabilities : Self.capabilities + [CompanionWire.capabilityUsage]
+        var list = Self.capabilities
+        if usageReport != nil { list.append(CompanionWire.capabilityUsage) }
+        if usageReport != nil, refreshUsage != nil { list.append(CompanionWire.capabilityUsageRefresh) }
+        return list
+    }
+
+    /// The request handle in `/v1/permissions/{handle}`, or nil for another path.
+    static func permissionHandle(_ path: String) -> String? {
+        guard path.hasPrefix(CompanionWire.permissionsPrefix) else { return nil }
+        let rest = String(path.dropFirst(CompanionWire.permissionsPrefix.count))
+        return rest.isEmpty || rest.contains("/") ? nil : rest
+    }
+
+    /// The session id in `/v1/sessions/{id}/reply`, or nil for another path.
+    static func replySessionID(_ path: String) -> String? {
+        guard path.hasPrefix(CompanionWire.sessionsPrefix), path.hasSuffix(CompanionWire.replySuffix) else { return nil }
+        let middle = path.dropFirst(CompanionWire.sessionsPrefix.count).dropLast(CompanionWire.replySuffix.count)
+        return middle.isEmpty || middle.contains("/") ? nil : String(middle)
     }
 
     /// What every bridge offers.
@@ -540,7 +596,7 @@ final class CompanionBridge: ObservableObject {
         }
     }
 
-    private func authenticate(_ request: CompanionHTTPRequest) -> CompanionDevice? {
+    func authenticate(_ request: CompanionHTTPRequest) -> CompanionDevice? {
         guard let token = request.bearerToken else { return nil }
         return devices.authenticate(token: token)
     }

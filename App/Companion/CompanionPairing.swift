@@ -102,6 +102,9 @@ struct CompanionRateLimiter: Equatable {
         self.window = window
     }
 
+    /// The hits recorded for a key, oldest first.
+    func hits(for key: String) -> [Date] { hits[key] ?? [] }
+
     /// Records a hit and says whether it is allowed.
     mutating func allow(_ key: String, now: Date) -> Bool {
         var recent = (hits[key] ?? []).filter { now.timeIntervalSince($0) < window }

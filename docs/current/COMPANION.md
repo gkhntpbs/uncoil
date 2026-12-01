@@ -2,8 +2,11 @@
 
 Uncoil can send its agent notifications — "waiting for permission", "waiting
 for input", "turn done", "waiting on a background command", "something went
-wrong" — to an Apple Watch. Version 1 is notifications only: nothing on the
-watch or the phone can answer a request or change anything on the Mac.
+wrong" — to an Apple Watch. By default that is all it does: the watch reads,
+and nothing on it can change anything on the Mac but a usage refresh. Two
+actions can be switched on in Settings › Watch & iPhone, each per device:
+answering a permission request and sending a preset reply (see Actions from
+the watch).
 
 **The watch connects to the Mac itself.** The first design relayed everything
 through the iPhone app, and iOS suspends an app as soon as the phone locks or
@@ -121,8 +124,14 @@ nothing. To keep it in front:
 > On the watch: **Settings › General › Return to Clock › Uncoil › Return to
 > App** (on).
 
-The watch app shows this once, after its first connection, and keeps it under
-**Settings › Stay Open Tip**. When the app comes back to the front it
+The watch app shows this by itself once — at its first successful connection
+after it is installed — and keeps it under **Settings › How to keep Uncoil on
+screen** and in the sheet the status dot opens. The flag that says it was
+shown is saved the moment it is shown (`CompanionOnceFlag`), so however the
+tip is closed it does not come back. Earlier builds saved it only from the
+tip's **Got It** button; closing the sheet with its close button or a swipe
+left it unsaved, and every reconnect — waking the wrist, a network change,
+the Mac restarting — showed the tip again. When the app comes back to the front it
 reconnects at once — a stream silent for longer than the heartbeat allows is
 dropped and reopened — and the Mac replays the events of its current run that
 the watch missed (`Last-Event-ID`, up to 50). A burst of replayed events plays
@@ -165,10 +174,15 @@ a glanceable app, as in Weather or Activity):
      figures that are no longer being refreshed, a red badge an account the
      provider refuses; an account with no figures is a dashed ring.
    - The **latest event**, one line; tapping it opens the events page.
-2. **Events** — the last 50, newest first.
-3. **Limits** — every account and window with a bar, the percentage left and
-   the reset ("in 2h 14m", or the provider's own words), the plan, and
-   "Not refreshed · 18m ago" for stale figures.
+2. **Events** — **Waiting on you** first: the permission requests and the
+   sessions waiting for input right now, from `/v1/status`, with **Allow** /
+   **Deny** or **Reply** where this watch may use them (see Actions from the
+   watch) and "Answer on the Mac" where it may not. Then the last 50 events,
+   newest first. Tapping the attention tiles on the overview opens this page.
+3. **Limits** — a **Refresh** button with its progress and "Updated 12 s ago"
+   (the newest figures), then every account and window with a bar, the
+   percentage left and the reset ("in 2h 14m", or the provider's own words),
+   the plan, and "Not refreshed · 18m ago" for stale figures.
 
 The header sits in the clock's row: the Uncoil mark, the Mac's name, and the
 connection dot — green, or amber/red with a word (*Offline*, *Connecting*,
@@ -213,6 +227,9 @@ older Mac the Limits section says to update Uncoil there.
 | `GET /v1/hello` | — | `{service: "uncoil", macID, macName, v, pairing: "approval"}` — who is listening, for Find Mac's scan. Nothing in it is a secret: the id is in a header of every response and the name in Bonjour. |
 | `POST /v1/pair/request` `{deviceName, deviceKind, requestID, publicNonce}` | — | Asks to pair; the Mac shows the request and waits for Allow or Deny. `202` with `{state: "pending", confirmationCode, expiresAt}`; the same request again is `200` with its state. `400` for an id under 128 bits, `429` over the rate limits, `503` with four requests already waiting. |
 | `GET /v1/pair/request/{requestID}` | the request id | `{state}`: `pending`, `approved` (with `pairing`, the same answer as `/v1/pair` — once), `consumed` (collected already), `denied`, `expired`, `failed` (the device list is full). `404` for an id the Mac does not know. |
+| `POST /v1/usage/refresh` | Bearer | Re-reads every account's usage within the usage store's policy (see Usage). `202` at once with `{state: "refreshing", accounts}`; the figures arrive as the next `usage` event. `429` with `Retry-After` more than once a minute per device or overall. Only offered when `capabilities` lists `usageRefresh`. |
+| `POST /v1/permissions/{requestID}` `{decision: allow\|deny, nonce}` | Bearer + switch + device grant | Answers one pending permission request (see Actions from the watch). `200` `{state: "answered", decision}`; `403` switch or grant off; `404` no such pending request; `409` nonce already used, or the agent does not offer that answer; `410` it stopped waiting; `429` rate limit. |
+| `POST /v1/sessions/{sessionID}/reply` `{presetID, nonce}` | Bearer + switch + device grant | Sends one of the Mac's preset replies to a session waiting for input. `202` `{state: "sent"}`; `403`, `404` (no such preset or session), `409` (not waiting, not running, nonce reused), `429`. |
 | `POST /v1/devices/watch-token` `{deviceName?}` | Bearer (an iPhone) | A paired iPhone asks for a token for its Apple Watch, which the iPhone hands over WatchConnectivity, so the watch pairs without a code. Answers like `/v1/pair`. Only an iPhone's token may ask (`403` for a watch's); asking again replaces that iPhone's previous watch (its token stops working, its stream is closed); 5 a minute per iPhone. |
 
 Every response — a `401` included — carries the Mac's id in an
@@ -236,8 +253,21 @@ transcript and no tool input is ever sent.
 ### Usage
 
 `GET /v1/usage` and the stream's `usage` event carry the same body, built by
-`CompanionUsageMapper` from the usage store — the figures the Mac already has,
-read-only: nothing here refreshes an account. Each account is
+`CompanionUsageMapper` from the usage store — the figures the Mac already has.
+Reading them refreshes nothing.
+
+**Refresh from the watch.** `POST /v1/usage/refresh` asks the usage store to
+read the accounts again and answers at once. It reads only the accounts the
+store's own policy lets be read now (`CompanionUsageRefreshPlanner`): an
+account whose credential the provider refused waits out its block (30
+minutes), an account failing in a row waits out its backoff, and an account
+read in the last minute is not read again. Unlike the Mac's own Refresh
+button it never clears a block or a backoff — the watch is not someone at
+the Mac who just signed in again — and it is not "user initiated", so a
+provider's interactive route is never started. The answer says how many
+accounts are being read (zero when none may be); the figures follow as the
+next `usage` event, throttled like every other. One refresh a minute per
+device and one a minute overall. Each account is
 `{id, provider, providerName, accountName?, plan?, windows, limitReached,
 stale, updatedAt, unavailable?, bestEffort}`; each window
 `{kind: session|weekly|other, title, usedPercent, resetsAt?, resetNote?}`, at
@@ -264,9 +294,110 @@ existed, or with a kind this build does not know, is an iPhone. A watch the
 iPhone asked a token for also records that iPhone (`parentID`), which is how a
 second request replaces the first. Revoking either is independent.
 
-The seam for a later stage is `capabilities` in `/v1/status`: the Mac lists
-`events`, `status`, `presence`, `watchToken`, `approvalPairing` and `usage`. Answering a request from the wrist will be a new route
-behind its own switch on the Mac, and a new capability a client checks for.
+`capabilities` in `/v1/status` is how a client knows what this Mac offers it:
+every device is told `events`, `status`, `presence`, `watchToken`,
+`approvalPairing`, `usage` and `usageRefresh`; `permissions` and
+`quickReplies` are listed only to a device that may use them right now (the
+switch on and the device granted). A client offers nothing the list does not
+name, and the Mac checks again on every request.
+
+## Actions from the watch
+
+Two actions reach a session. Both are **off** until turned on in Settings ›
+Watch & iPhone › **Actions from Devices**, and each paired device needs its
+own grant — **Answer requests** and **Quick replies** beside it in the device
+list, also off by default.
+
+### Answering a permission request
+
+**What can be answered depends on how the session asks.** Uncoil runs an
+agent one of two ways:
+
+| Session | Where the request is | From the wrist |
+|---|---|---|
+| A *structured* session — Claude Code over its stream-JSON protocol (`-claude-structured`), Codex over `app-server` (`-codex-app-server`) | Uncoil itself holds it: the agent asked over the protocol, the approval panel shows it, and it has an id (`AgentApproval.id`) | **Allow** (once) and **Deny**, through `AgentSessionControl.respond(toApproval:decision:)` — the call the approval panel uses |
+| A *terminal* session — Claude Code, Codex, Gemini, Antigravity and the rest in their own TUI (the default) | The agent's own terminal UI; Uncoil only learns that it is waiting from a one-way hook (Claude Code's `Notification`) | **"Answer on the Mac"** |
+
+Why terminal sessions are not answered from the wrist, after weighing both
+ways it could be done:
+
+- **A blocking `PermissionRequest` hook.** Claude Code can ask a hook to
+  decide. But Uncoil's hook helper must never block the agent — every failure
+  path exits at once, so an Uncoil that is slow, quit or wedged can never
+  stall a session — and a deciding hook is the opposite: the agent waits on
+  it. It would also change what the agent does for everyone, watch or not
+  (a hook that decides replaces Claude Code's own prompt), and it covers one
+  provider.
+- **Typing the answer into the TUI.** The prompt is drawn by the agent and
+  changes between versions (numbered choices, a highlighted default, "don't
+  ask again"); nothing tells Uncoil which request is on screen or that it is
+  still the one the watch saw. A keystroke that lands after the prompt
+  changed — answered at the Mac, a second request in its place — picks
+  whatever is highlighted, and Return alone picks the default, which is
+  *allow*. Not reliable enough to act on a person's behalf.
+
+So a terminal session's request is shown on the watch with "Answer on the
+Mac", and no handle is ever issued for it. Only Allow once and Deny are
+offered: "allow for the whole session" stays a decision made at the Mac. The
+answer is the agent's own word (`accept` or `decline`), and only one the
+agent listed for that request.
+
+On the watch: Allow and Deny on each request under Waiting on you, with
+Allow confirmed first; and on the notification, **Allow…** (opens the app,
+which asks once more) and **Deny** (answers at once) — the notification
+carries the actions only when the Mac lists `permissions`. The result stays
+on screen: Allowed, Denied, or why not ("No longer waiting — answered or
+withdrawn").
+
+### Quick replies
+
+A device may send a reply only by naming one of the presets defined on the
+Mac (default: *continue*, *yes*, *no*, *stop*; editable, at most 8, each one
+line of up to 40 characters with no control or format characters). The
+device sends the preset's id; the text is the Mac's and nothing a device
+sends is ever typed. It goes only to a running session whose status is
+exactly *waiting for input*, with no permission request open — a terminal
+showing a permission prompt never gets one, since the Return at the end of a
+reply would choose the prompt's default — and through
+`TerminalRegistry.submitText`, the prompt bar's own path (the provider's own
+Enter, waiting until the terminal takes input; a structured session gets a
+turn). On the watch: **Reply** on a session waiting for input opens the
+presets.
+
+### Security of the write routes
+
+- **Two keys, both off by default.** The Settings switch and the device's own
+  grant; a revoked device's token stops working at once. The capability is
+  only advertised while both are on, and the Mac checks both again on every
+  request — a device that cached an old status gets `403`.
+- **Authenticated like everything else**: the pairing's bearer token, compared
+  against stored SHA-256 hashes in constant time.
+- **Single use, pending only.** A permission request is named by a random
+  128-bit handle of the Mac's own, issued in `/v1/status` and never the
+  agent's id. It lives exactly as long as the request: answered here, at the
+  Mac or withdrawn by the agent, the handle is gone, and a request naming it
+  gets `404`. A handle is spent by the first answer whatever happens next.
+- **Replay-protected.** Every action carries a fresh nonce (at least 128
+  bits); the Mac remembers the nonces of the last 15 minutes per device and
+  refuses one it has seen (`409`), so a retried or replayed request never
+  acts twice.
+- **Rate limited.** Answers: 10 a minute per device, 20 overall. Replies: 6
+  a minute per device, 12 overall. Usage refresh: one a minute per device and
+  one overall.
+- **Audited.** Every attempt — carried out, refused, or failed — is a line in
+  the control plane's audit log (`<data>/audit/<date>.jsonl`) with
+  `capability: companion`, the action (`permission.allow`,
+  `permission.deny`, `session.reply`, `usage.refresh`), the session, the
+  decision, the reason it was refused, and `device_id`. Values are never
+  logged: no nonce, no handle; a reply is recorded by its preset id.
+- **Narrow.** No route takes text, a command, a path or a decision the agent
+  did not offer. Nothing reaches `control.sock`, an MCP tool, a shell or a
+  PTY directly: an answer goes through `respond(toApproval:)`, a reply through
+  the prompt bar's input path.
+- **Same transport caveat as the rest of v1**: plain HTTP on the local
+  network. Someone who can read the Wi-Fi traffic can read a token, and with
+  it act as that device while its grants are on. Turn the actions on only on
+  networks you trust, and only for the devices that need them.
 
 ## Connection status
 
@@ -507,10 +638,16 @@ every interface with an in-memory device list, logs to `harness.log` in that
 folder, and is driven by creating files there — `approve`, `deny`, `publish`
 (a test event), `events` (a burst of every kind, with long names), `usage`
 (change the usage figures and push them), `offline` / `online` (stop and
-restart the listener), `stop`. With `TEST_RUNNER_UNCOIL_SIM_HARNESS_FIXTURE=1`
+restart the listener), `permission` (put the answerable fixture request back),
+`stop`. With `TEST_RUNNER_UNCOIL_SIM_HARNESS_FIXTURE=1`
 it also answers `/v1/status` and `/v1/usage` with fixture data: sessions in
 every attention state, and accounts at 0% and 100%, stale, refused,
-unavailable, best effort and with long names. Debug builds of the watch app
+unavailable, best effort and with long names. In that mode both actions are
+on and every paired device is granted them: one permission request is
+answerable (as a structured session's would be), one is a terminal's, two
+sessions take a preset reply, and Refresh brings new figures after three
+seconds — each logged (`ANSWERED`, `REPLY`, `REFRESH`, `AUDIT`), never acted
+on. Debug builds of the watch app
 accept `-uncoil-find-mac` (open Find Mac on launch), `-uncoil-pick-mac <name>`
 (pick that Mac once the scan ends), `-uncoil-no-notification-prompt`,
 `-uncoil-page events|usage` (the page to open on),
@@ -604,8 +741,9 @@ connection at once.
   traffic can see the events, and with them project and session names unless
   you turn on **Hide project and session names**. Use it on networks you trust.
 - **A narrower surface than the control plane.** The bridge never reaches
-  `control.sock`, a session, a PTY or an MCP tool. Requests without a valid
-  token get `401`. The parser refuses anything outside its subset (no chunked
+  `control.sock`, a PTY or an MCP tool. It reaches a session only through
+  the two actions above, each off until switched on and granted per device.
+  Requests without a valid token get `401`. The parser refuses anything outside its subset (no chunked
   bodies, 8 KB of headers, 64 KB of body, 12 connections, 2 streams per device).
 - **Delivery to the iPhone is best-effort, and off by default.** iOS suspends an app soon
   after it leaves the screen, and a suspended app's connection carries nothing.

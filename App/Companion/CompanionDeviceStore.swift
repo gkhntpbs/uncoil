@@ -15,11 +15,16 @@ struct CompanionDevice: Codable, Equatable, Identifiable, Sendable {
     /// For a watch whose token an iPhone asked for: that iPhone. Asking again
     /// replaces the earlier watch token rather than piling up devices.
     var parentID: UUID? = nil
+    /// This device may answer permission requests, when the Mac's switch for
+    /// it is on too. Off for every device until granted in the device list.
+    var mayAnswerPermissions = false
+    /// This device may send preset replies, when the Mac's switch is on too.
+    var mayQuickReply = false
 }
 
 extension CompanionDevice {
     private enum CodingKeys: String, CodingKey {
-        case id, name, tokenHash, createdAt, lastSeenAt, kind, parentID
+        case id, name, tokenHash, createdAt, lastSeenAt, kind, parentID, mayAnswerPermissions, mayQuickReply
     }
 
     /// Lenient for the fields added later: a missing or unreadable `kind`
@@ -33,6 +38,9 @@ extension CompanionDevice {
         lastSeenAt = (try? c.decodeIfPresent(Date.self, forKey: .lastSeenAt)) ?? nil
         kind = (try? c.decodeIfPresent(CompanionDeviceKind.self, forKey: .kind)) ?? .iphone
         parentID = (try? c.decodeIfPresent(UUID.self, forKey: .parentID)) ?? nil
+        // A grant is only ever true when it was written true.
+        mayAnswerPermissions = (try? c.decodeIfPresent(Bool.self, forKey: .mayAnswerPermissions)) ?? false
+        mayQuickReply = (try? c.decodeIfPresent(Bool.self, forKey: .mayQuickReply)) ?? false
     }
 }
 
@@ -113,6 +121,14 @@ final class CompanionDeviceStore: ObservableObject {
         guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
         if let last = devices[index].lastSeenAt, now.timeIntervalSince(last) < 60 { return }
         devices[index].lastSeenAt = now
+        save()
+    }
+
+    /// Grants or withdraws what a device may do beyond reading.
+    func setGrants(_ id: UUID, answerPermissions: Bool? = nil, quickReplies: Bool? = nil) {
+        guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
+        if let answerPermissions { devices[index].mayAnswerPermissions = answerPermissions }
+        if let quickReplies { devices[index].mayQuickReply = quickReplies }
         save()
     }
 

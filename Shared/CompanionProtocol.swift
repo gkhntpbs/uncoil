@@ -7,12 +7,13 @@ import Foundation
 // there), and into the iPhone and Apple Watch targets of `Companion/project.yml`.
 // One definition, so the two ends cannot drift apart.
 //
-// v1 is deliberately narrow: the companion can pair, read a snapshot of the
-// sessions that want attention, and listen to an event stream. It has no route
-// that changes anything on the Mac. Answering a permission request from the
-// wrist is a later stage; it will arrive as a new route and a new entry in
-// `CompanionStatus.capabilities`, so a client can tell whether the Mac it talks
-// to offers it.
+// v1 started read-only: the companion can pair, read a snapshot of the sessions
+// that want attention, and listen to an event stream. The few routes that act
+// on the Mac — refresh usage, answer a permission request, send a preset reply —
+// each arrive with their own entry in `CompanionStatus.capabilities`, so a
+// client only offers what the Mac it talks to offers it. The two that reach a
+// session are off on the Mac until the user turns them on, globally and per
+// device, and the capability is listed only to a device that may use it.
 
 /// Constants both ends agree on.
 enum CompanionWire {
@@ -41,6 +42,18 @@ enum CompanionWire {
     /// lists `capabilityUsage`; the same report is pushed on the event
     /// stream as a `usage` event whenever it changes.
     static let usagePath = "/v1/usage"
+    /// `POST`, authenticated: refresh every account's usage now, within the
+    /// Mac's own refresh policy. Answers `202` at once; the figures arrive as
+    /// the next `usage` event. Only offered with `capabilityUsageRefresh`.
+    static let usageRefreshPath = "/v1/usage/refresh"
+    /// `POST /v1/permissions/{requestID}`, authenticated: allow or deny one
+    /// pending permission request. Only offered with `capabilityPermissions`.
+    static let permissionsPrefix = "/v1/permissions/"
+    /// `POST /v1/sessions/{sessionID}/reply`, authenticated: send one of the
+    /// Mac's preset replies to a session waiting for input. Only offered with
+    /// `capabilityQuickReplies`.
+    static let sessionsPrefix = "/v1/sessions/"
+    static let replySuffix = "/reply"
 
     /// The pairing code is six decimal digits.
     static let pairingCodeLength = 6
@@ -54,6 +67,13 @@ enum CompanionWire {
     static let capabilityWatchToken = "watchToken"
     /// The Mac answers `GET /v1/usage` and pushes `usage` events.
     static let capabilityUsage = "usage"
+    /// The Mac accepts `POST /v1/usage/refresh`.
+    static let capabilityUsageRefresh = "usageRefresh"
+    /// This device may answer permission requests (`POST /v1/permissions/…`):
+    /// the Mac's switch is on and this device was granted it.
+    static let capabilityPermissions = "permissions"
+    /// This device may send preset replies (`POST /v1/sessions/…/reply`).
+    static let capabilityQuickReplies = "quickReplies"
 
     /// Response header carrying the Mac's stable id (`CompanionStatus.macID`)
     /// on every bridge response, `401` included — so a phone can tell its Mac
@@ -240,6 +260,16 @@ struct CompanionAttentionItem: Codable, Equatable, Sendable {
     var kind: CompanionEventKind
     var projectName: String?
     var sessionTitle: String?
+    /// A permission request this device may answer: the id to post to
+    /// `/v1/permissions/{requestID}`. Absent when the request can only be
+    /// answered on the Mac (a terminal session asks in its own interface),
+    /// or when this device may not answer requests at all. A random handle of
+    /// the Mac's own, never the agent's id; it stops working once the request
+    /// is answered or withdrawn.
+    var requestID: String? = nil
+    /// A session waiting for input that this device may send a preset reply
+    /// to. Absent (or false) otherwise.
+    var canReply: Bool? = nil
 }
 
 /// `GET /v1/status` body.
@@ -259,6 +289,70 @@ struct CompanionStatus: Codable, Equatable, Sendable {
     /// a client that counts "done" apart from "input" subtracts these ids.
     /// Absent from a Mac that predates it.
     var doneSessionIDs: [String]? = nil
+    /// The replies this device may send, defined on the Mac. Absent unless
+    /// `capabilities` lists `quickReplies`.
+    var quickReplies: [CompanionQuickReplyPreset]? = nil
+}
+
+// MARK: - Actions
+
+/// One reply a device may send, as the Mac defines it. The device sends the
+/// id; the text it stands for is the Mac's and is never taken from the wire.
+struct CompanionQuickReplyPreset: Codable, Equatable, Hashable, Identifiable, Sendable {
+    var id: String
+    var text: String
+}
+
+/// What a device answers a permission request with.
+enum CompanionPermissionDecision: String, Codable, CaseIterable, Sendable {
+    case allow
+    case deny
+}
+
+/// `POST /v1/permissions/{requestID}` body.
+struct CompanionPermissionAnswer: Codable, Equatable, Sendable {
+    var decision: CompanionPermissionDecision
+    /// Fresh per request (`CompanionNonce.make()`); the Mac refuses one it has
+    /// seen before, so a repeated request cannot act twice.
+    var nonce: String
+}
+
+/// `POST /v1/sessions/{sessionID}/reply` body.
+struct CompanionQuickReplyRequest: Codable, Equatable, Sendable {
+    var presetID: String
+    var nonce: String
+}
+
+/// The answer to an accepted action.
+struct CompanionActionResponse: Codable, Equatable, Sendable {
+    /// `answered` (a permission request), `sent` (a reply), `refreshing`
+    /// (usage).
+    var state: String
+    var decision: CompanionPermissionDecision? = nil
+    /// For `refreshing`: how many accounts are being read. Zero when every
+    /// account was refreshed moments ago, is backing off after failures, or
+    /// waits for the user to sign in again on the Mac.
+    var accounts: Int? = nil
+}
+
+/// The single-use value an action request carries.
+enum CompanionNonce {
+    /// 24 random bytes, base64url without padding.
+    static func make() -> String {
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<24).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    /// base64url, 22 to 128 characters: at least 128 bits, and bounded.
+    static func isValid(_ value: String) -> Bool {
+        (22...128).contains(value.count) && value.unicodeScalars.allSatisfy {
+            ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_"
+        }
+    }
 }
 
 /// The phone's own app, as iOS reports it, in a presence report.

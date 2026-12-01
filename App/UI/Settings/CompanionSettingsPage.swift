@@ -12,6 +12,7 @@ struct CompanionSettingsPage: View {
     @ObservedObject private var bridge = CompanionBridge.shared
     @ObservedObject private var devices = CompanionBridge.shared.devices
     @State private var testSent = false
+    @State private var newReply = ""
 
     private var companion: CompanionSettings { settings.companion }
 
@@ -35,7 +36,7 @@ struct CompanionSettingsPage: View {
                 SettingsStatusLine(level: statusLevel, text: statusText)
                     .settingsID("companion.status")
             } footer: {
-                SettingsNote(String(localized: "Plain HTTP on your local network, protected by a pairing token that only paired devices hold. Nothing a device sends can control a session, and the agents' control channel is never reachable from the network."))
+                SettingsNote(String(localized: "Plain HTTP on your local network, protected by a pairing token that only paired devices hold. Unless you allow it under Actions from Devices, nothing a device sends can control a session, and the agents' control channel is never reachable from the network."))
             }
 
             if bridge.isRunning, !bridge.pendingPairRequests().isEmpty {
@@ -47,6 +48,8 @@ struct CompanionSettingsPage: View {
             }
 
             devicesSection
+
+            actionsSection
 
             Section {
                 Toggle(isOn: Binding(
@@ -175,6 +178,9 @@ struct CompanionSettingsPage: View {
                     now: now,
                     detail: devices.devices.first { $0.id == row.id }.map(subtitle(for:))
                 ) {
+                    if let device = devices.devices.first(where: { $0.id == row.id }) {
+                        grantToggles(device)
+                    }
                     Button(String(localized: "Revoke"), role: .destructive) { bridge.revoke(row.id) }
                         .settingsID("companion.revoke.\(row.id.uuidString)")
                 }
@@ -188,6 +194,124 @@ struct CompanionSettingsPage: View {
         } footer: {
             SettingsNote(String(localized: "Revoking a device drops its connection at once; it has to be paired again to receive anything. A watch connected directly is a device of its own. For an iPhone, its watch's state is what the iPhone app reports while it is connected."))
         }
+    }
+
+    /// The device's own grants, beside Revoke. Each only takes effect while
+    /// its switch under Actions from Devices is on too.
+    @ViewBuilder
+    private func grantToggles(_ device: CompanionDevice) -> some View {
+        Toggle(String(localized: "Answer requests"), isOn: Binding(
+            get: { device.mayAnswerPermissions },
+            set: { devices.setGrants(device.id, answerPermissions: $0) }
+        ))
+        .toggleStyle(.checkbox)
+        .disabled(!companion.allowPermissionAnswers)
+        .help(String(localized: "Let this device allow or deny permission requests. Needs “Allow the watch to answer permission requests” on."))
+        .settingsID("companion.grant.permissions.\(device.id.uuidString)")
+        Toggle(String(localized: "Quick replies"), isOn: Binding(
+            get: { device.mayQuickReply },
+            set: { devices.setGrants(device.id, quickReplies: $0) }
+        ))
+        .toggleStyle(.checkbox)
+        .disabled(!companion.allowQuickReplies)
+        .help(String(localized: "Let this device send a preset reply. Needs “Allow quick replies from the watch” on."))
+        .settingsID("companion.grant.replies.\(device.id.uuidString)")
+    }
+
+    // MARK: Actions from devices
+
+    private func update(_ change: (inout CompanionSettings) -> Void) {
+        var next = companion
+        change(&next)
+        settings.setCompanion(next)
+    }
+
+    private var actionsSection: some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { companion.allowPermissionAnswers },
+                set: { value in update { $0.allowPermissionAnswers = value } }
+            )) {
+                SettingsLabel(
+                    title: String(localized: "Allow the watch to answer permission requests"),
+                    detail: String(localized: "A device you allow in the list above can allow once or deny a request a session asked Uncoil. A request an agent asks in its own terminal window is answered on the Mac.")
+                )
+            }
+            .settingsID("companion.allowPermissions")
+            Toggle(isOn: Binding(
+                get: { companion.allowQuickReplies },
+                set: { value in update { $0.allowQuickReplies = value } }
+            )) {
+                SettingsLabel(
+                    title: String(localized: "Allow quick replies from the watch"),
+                    detail: String(localized: "A device you allow in the list above can send one of these replies to a session waiting for input — never text of its own.")
+                )
+            }
+            .settingsID("companion.allowReplies")
+            quickReplyEditor
+        } header: {
+            Text("Actions from Devices")
+        } footer: {
+            SettingsNote(String(localized: "Both are off until you turn them on, and each device needs its own permission in the list above. Every answer and reply is written to Uncoil's audit log with the device that sent it."))
+        }
+    }
+
+    private var quickReplyEditor: some View {
+        let replies = companion.quickReplies
+        let candidate = CompanionQuickReply.sanitize(newReply)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Quick replies")
+                .foregroundStyle(companion.allowQuickReplies ? Theme.text : Theme.textDim)
+            ForEach(replies) { reply in
+                HStack {
+                    Text(reply.text)
+                        .font(Theme.mono(.body))
+                        .lineLimit(1)
+                    Spacer()
+                    Button {
+                        update { $0.quickReplies.removeAll { $0.id == reply.id } }
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(String(localized: "Remove \(reply.text)"))
+                    .settingsID("companion.reply.remove.\(reply.id)")
+                }
+            }
+            if replies.isEmpty {
+                Text("No replies. A device has nothing to send.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+            }
+            HStack {
+                TextField(String(localized: "New reply"), text: $newReply)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 240)
+                    .onSubmit(addReply)
+                    .settingsID("companion.reply.new")
+                Button(String(localized: "Add"), action: addReply)
+                    .disabled(candidate == nil || replies.count >= CompanionQuickReply.maxCount)
+                    .settingsID("companion.reply.add")
+                Button(String(localized: "Restore defaults")) {
+                    update { $0.quickReplies = CompanionQuickReply.defaults }
+                }
+                .disabled(replies == CompanionQuickReply.defaults)
+                .settingsID("companion.reply.defaults")
+            }
+            if !newReply.isEmpty, candidate == nil {
+                Text(String(localized: "One line of up to \(String(CompanionQuickReply.maxLength)) characters."))
+                    .font(.caption)
+                    .foregroundStyle(Theme.warn)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func addReply() {
+        guard companion.quickReplies.count < CompanionQuickReply.maxCount,
+              let reply = CompanionQuickReply.make(newReply) else { return }
+        update { $0.quickReplies.append(reply) }
+        newReply = ""
     }
 
     /// The row's caption: when it was paired. When it was last seen is in

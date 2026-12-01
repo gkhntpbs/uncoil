@@ -258,6 +258,85 @@ enum CompanionBridgeClient {
         }
     }
 
+    /// What the Mac said to an action request.
+    enum ActionOutcome: Equatable, Sendable {
+        case accepted(CompanionActionResponse)
+        /// Refused or failed, with the Mac's reason and, for `429`, how many
+        /// seconds to wait.
+        case refused(status: Int, message: String, retryAfter: Int?)
+    }
+
+    /// `POST /v1/usage/refresh`.
+    static func refreshUsage(host: String, port: UInt16, token: String, session: URLSession) async throws -> ActionOutcome {
+        try await postAction(CompanionWire.usageRefreshPath, body: Data("{}".utf8),
+                             host: host, port: port, token: token, session: session)
+    }
+
+    /// `POST /v1/permissions/{requestID}` with a fresh nonce.
+    static func answerPermission(
+        requestID: String,
+        decision: CompanionPermissionDecision,
+        host: String,
+        port: UInt16,
+        token: String,
+        session: URLSession
+    ) async throws -> ActionOutcome {
+        let body = try JSONEncoder().encode(CompanionPermissionAnswer(decision: decision, nonce: CompanionNonce.make()))
+        return try await postAction(CompanionWire.permissionsPrefix + escaped(requestID), body: body,
+                                    host: host, port: port, token: token, session: session)
+    }
+
+    /// `POST /v1/sessions/{sessionID}/reply` with a fresh nonce.
+    static func sendReply(
+        sessionID: String,
+        presetID: String,
+        host: String,
+        port: UInt16,
+        token: String,
+        session: URLSession
+    ) async throws -> ActionOutcome {
+        let body = try JSONEncoder().encode(CompanionQuickReplyRequest(presetID: presetID, nonce: CompanionNonce.make()))
+        return try await postAction(CompanionWire.sessionsPrefix + escaped(sessionID) + CompanionWire.replySuffix, body: body,
+                                    host: host, port: port, token: token, session: session)
+    }
+
+    /// Ids go into a path: anything but the URL-safe characters is refused
+    /// rather than escaped, so nothing a device holds can change the route.
+    private static func escaped(_ id: String) -> String {
+        id.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" } ? id : "invalid"
+    }
+
+    private static func postAction(
+        _ path: String,
+        body: Data,
+        host: String,
+        port: UInt16,
+        token: String,
+        session: URLSession
+    ) async throws -> ActionOutcome {
+        guard let base = baseURL(host: host, port: port), let url = URL(string: path, relativeTo: base) else {
+            throw CompanionLinkError.message("Bad address.")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        let (data, response) = try await session.data(for: request)
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        if status == 401 { throw CompanionLinkError.unauthorized }
+        if (200..<300).contains(status),
+           let answer = try? CompanionWire.makeDecoder().decode(CompanionActionResponse.self, from: data) {
+            return .accepted(answer)
+        }
+        let message = (try? JSONDecoder().decode(CompanionErrorBody.self, from: data))?.error
+            ?? "The Mac answered with HTTP \(status)."
+        let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }
+        return .refused(status: status, message: message, retryAfter: retryAfter)
+    }
+
     static func describe(_ error: Error) -> String {
         if let urlError = error as? URLError {
             switch urlError.code {
@@ -582,6 +661,22 @@ final class CompanionLink {
     func refreshUsage() async {
         guard let current, let token = storage.readToken() else { return }
         await fetchUsage(host: current.host, port: current.port, token: token)
+    }
+
+    /// Runs an action request on the current connection. Not connected is
+    /// an error the caller shows; a `401` ends the pairing as everywhere else.
+    func perform(
+        _ action: (_ host: String, _ port: UInt16, _ token: String, _ session: URLSession) async throws -> CompanionBridgeClient.ActionOutcome
+    ) async throws -> CompanionBridgeClient.ActionOutcome {
+        guard let current, let token = storage.readToken() else {
+            throw CompanionLinkError.message("Not connected to the Mac.")
+        }
+        do {
+            return try await action(current.host, current.port, token, session)
+        } catch CompanionLinkError.unauthorized {
+            restart()
+            throw CompanionLinkError.unauthorized
+        }
     }
 
     /// Re-reads `/v1/status` on the current connection, if any.

@@ -111,6 +111,7 @@ final class AppServices {
         if let usage {
             startCompanionUsage(bridge: bridge, usage: usage, settings: settings)
         }
+        startCompanionActions(bridge: bridge, projectStore: projectStore, sessionStore: sessionStore, settings: settings)
         sessionStore.companionDelivering = { bridge.isDelivering }
         bridge.onPairRequest = { CompanionPairNotifications.post($0) }
         bridge.onPairRequestResolved = { CompanionPairNotifications.remove($0) }
@@ -139,9 +140,33 @@ final class AppServices {
 
     /// Usage on the watch: `GET /v1/usage` reads the usage store, and every
     /// change to it (or to redaction) is pushed, throttled by the bridge.
-    /// Read-only — nothing here refreshes an account; the figures are what
-    /// the Mac already has.
+    /// `POST /v1/usage/refresh` reads the accounts again — only those the
+    /// usage store's own policy lets be read now (`CompanionUsageRefreshPlanner`);
+    /// it never clears a credential block or a backoff the way the Mac's own
+    /// Refresh button does.
     private func startCompanionUsage(bridge: CompanionBridge, usage: UsageStore, settings: SettingsStore) {
+        bridge.refreshUsage = { [weak usage, weak settings] in
+            guard let usage, let settings else { return 0 }
+            var contexts: [(key: UsageKey, account: UsageAccountContext)] = []
+            for provider in AgentProvider.agents where usage.isSupported(provider) && settings.installedProviders.contains(provider) {
+                let profiles = settings.accounts(for: provider)
+                var accounts = profiles.map {
+                    UsageAccountContext(accountID: $0.id, label: $0.displayName,
+                                        configDirectory: $0.configDirectory(profilesRoot: settings.profilesRootURL))
+                }
+                if !profiles.contains(where: { $0.directoryName == nil }) { accounts.insert(.providerDefault, at: 0) }
+                contexts += accounts.map { (UsageKey(provider: provider, accountID: $0.accountID), $0) }
+            }
+            let due = Set(CompanionUsageRefreshPlanner.plan(
+                contexts.map { ($0.key, usage.entry(for: $0.key)) }, now: Date()))
+            let chosen = contexts.filter { due.contains($0.key) }
+            Task { @MainActor [weak usage] in
+                for target in chosen {
+                    _ = await usage?.refresh(key: target.key, account: target.account, userInitiated: false)
+                }
+            }
+            return chosen.count
+        }
         bridge.usageReport = { [weak usage, weak settings] redact in
             CompanionUsageMapper.report(
                 entries: usage?.entries ?? [:],
@@ -168,6 +193,81 @@ final class AppServices {
             .sink { _ in
                 MainActor.assumeIsolated { bridge.usageChanged() }
             }
+    }
+
+    /// What a paired device may do beyond reading, each behind its own switch
+    /// and the device's own grant (checked by the bridge):
+    ///
+    /// - answer a permission request a *structured* session asked Uncoil —
+    ///   through `respond(toApproval:)`, the call the approval panel uses. A
+    ///   terminal session asks in its own interface, which nothing here types
+    ///   into, so its requests are listed as "answer on the Mac";
+    /// - send a preset reply to a session waiting for input — through
+    ///   `TerminalRegistry.submitText`, the prompt bar's own path.
+    ///
+    /// Every decision goes to the control plane's audit log, with the device.
+    private func startCompanionActions(
+        bridge: CompanionBridge,
+        projectStore: ProjectStore,
+        sessionStore: SessionStore,
+        settings: SettingsStore
+    ) {
+        let audit = AuditLog(dataDirectory: ProjectStore.defaultDirectory())
+        let registry = TerminalRegistry.shared
+        bridge.actionSettings = { [weak settings] in settings?.companion ?? CompanionSettings() }
+        bridge.audit = { entry in
+            audit.record(
+                requestID: UUID().uuidString,
+                callerSessionID: nil,
+                capability: "companion",
+                action: entry.action,
+                target: entry.target,
+                decision: entry.decision,
+                errorCode: entry.errorCode,
+                argKeys: entry.argKeys,
+                deviceID: entry.deviceID.uuidString,
+                detail: entry.detail
+            )
+        }
+        let structuredControl: @MainActor (UUID) -> AgentSessionControl? = { [weak projectStore] id in
+            guard registry.isStructured(id),
+                  let record = projectStore?.sessions.first(where: { $0.id == id }) else { return nil }
+            let control = registry.control(for: id, provider: record.provider)
+            return control.capabilities.contains(.approvals) ? control : nil
+        }
+        bridge.pendingApprovals = { [weak sessionStore] in
+            guard let sessionStore else { return [] }
+            return sessionStore.codexApprovals.compactMap { id, request in
+                guard sessionStore.status(of: id) == .waitingForPermission, structuredControl(id) != nil else { return nil }
+                return CompanionPendingApproval(sessionID: id, approvalID: request.id, decisions: request.availableDecisions)
+            }
+        }
+        bridge.answerApproval = { [weak sessionStore] approval, decision in
+            guard sessionStore?.codexApprovals[approval.sessionID]?.id == approval.approvalID,
+                  let control = structuredControl(approval.sessionID) else { return false }
+            return control.respond(toApproval: approval.approvalID, decision: decision)
+        }
+        let replyTarget: @MainActor (UUID) -> (record: SessionRecord, outcome: CompanionReplyOutcome)? = { [weak projectStore, weak sessionStore] id in
+            guard let projectStore, let sessionStore,
+                  let record = projectStore.sessions.first(where: { $0.id == id }) else { return nil }
+            let running = registry.hasTerminal(for: id) || RuntimeClient.shared.isAlive(sid: id)
+            let outcome = CompanionReplyEligibility.decide(
+                running: running,
+                status: sessionStore.status(of: id),
+                hasPendingApproval: sessionStore.codexApprovals[id] != nil,
+                ready: running && registry.control(for: id, provider: record.provider).isReady
+            )
+            return (record, outcome)
+        }
+        bridge.canReply = { id in replyTarget(id)?.outcome == .sent }
+        bridge.sendReply = { id, text in
+            guard let target = replyTarget(id) else { return .unknownSession }
+            guard target.outcome == .sent else { return target.outcome }
+            Task { @MainActor in
+                await registry.submitText(text, for: id, provider: target.record.provider, namesTheSession: false)
+            }
+            return .sent
+        }
     }
 
     /// Feeds settings what the lifecycle decisions need and settings cannot

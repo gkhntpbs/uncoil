@@ -15,12 +15,18 @@ import XCTest
 /// - `usage`: change the fixture usage figures and push them;
 /// - `offline` / `online`: stop and restart the listener, to show the watch
 ///   losing and finding the Mac;
+/// - `permission`: put the fixture's answerable permission request back;
 /// - `stop`: end the run.
 ///
 /// With `TEST_RUNNER_UNCOIL_SIM_HARNESS_FIXTURE=1` the bridge also answers
 /// `/v1/status` and `/v1/usage` with fixture data: sessions in every
 /// attention state and accounts at 0%, 100%, stale, unavailable and with long
-/// names — what the watch screenshots are taken against.
+/// names — what the watch screenshots are taken against. In that mode both
+/// device actions are switched on and every paired device is granted them:
+/// one permission request is answerable (a structured session's), one is a
+/// terminal's ("Answer on the Mac"), two sessions wait for input and take a
+/// preset reply, and Refresh on the Limits page brings fresh figures a few
+/// seconds later. Answers, replies and refreshes are logged, never acted on.
 ///
 /// Everything it sees goes to `harness.log` in the same folder.
 /// `TEST_RUNNER_UNCOIL_SIM_HARNESS_SECONDS` bounds the run (default 600).
@@ -46,21 +52,51 @@ final class CompanionSimulatorHarnessTests: XCTestCase {
         bridge.onPairRequestResolved = { write("RESOLVED \($0.uuidString)") }
         let fixture = env["UNCOIL_SIM_HARNESS_FIXTURE"] == "1"
         var usageStep = 0
+        let ids = (0..<7).map { _ in UUID() }
+        let answerable = CompanionPendingApproval(sessionID: ids[0], approvalID: "fixture-approval",
+                                                  decisions: ["accept", "acceptForSession", "decline"])
+        var pending = [answerable]
+        var waiting: Set<UUID> = [ids[2], ids[3], ids[4], ids[5]]
+        var refreshDue: Date?
         if fixture {
-            let ids = (0..<7).map { _ in UUID().uuidString }
             bridge.attentionSnapshot = { _ in
-                [
-                    CompanionAttentionItem(sessionID: ids[0], kind: .permission, projectName: "uncoil", sessionTitle: "Release notes"),
-                    CompanionAttentionItem(sessionID: ids[1], kind: .permission, projectName: "landing", sessionTitle: "Deploy"),
-                    CompanionAttentionItem(sessionID: ids[2], kind: .input, projectName: "uncoil", sessionTitle: "Watch"),
-                    CompanionAttentionItem(sessionID: ids[3], kind: .input, projectName: "api", sessionTitle: "Auth"),
-                    CompanionAttentionItem(sessionID: ids[4], kind: .input, projectName: "api", sessionTitle: "Tests"),
-                    CompanionAttentionItem(sessionID: ids[5], kind: .input, projectName: "docs", sessionTitle: "Guide"),
-                    CompanionAttentionItem(sessionID: ids[6], kind: .backgroundWait, projectName: "uncoil", sessionTitle: "Build"),
-                ]
+                var items: [CompanionAttentionItem] = []
+                if pending.contains(answerable) {
+                    items.append(CompanionAttentionItem(sessionID: ids[0].uuidString, kind: .permission, projectName: "uncoil", sessionTitle: "Release notes"))
+                }
+                items.append(CompanionAttentionItem(sessionID: ids[1].uuidString, kind: .permission, projectName: "landing", sessionTitle: "Deploy"))
+                for (index, project, title) in [(2, "uncoil", "Watch"), (3, "api", "Auth"), (4, "api", "Tests"), (5, "docs", "Guide")]
+                where waiting.contains(ids[index]) {
+                    items.append(CompanionAttentionItem(sessionID: ids[index].uuidString, kind: .input, projectName: project, sessionTitle: title))
+                }
+                items.append(CompanionAttentionItem(sessionID: ids[6].uuidString, kind: .backgroundWait, projectName: "uncoil", sessionTitle: "Build"))
+                return items
             }
-            bridge.unseenDoneSessions = { [ids[4], ids[5]] }
+            bridge.unseenDoneSessions = { [ids[4].uuidString, ids[5].uuidString] }
             bridge.usageReport = { redact in Self.fixtureUsage(step: usageStep, redact: redact) }
+            bridge.actionSettings = { CompanionSettings(enabled: true, allowPermissionAnswers: true, allowQuickReplies: true) }
+            bridge.pendingApprovals = { pending }
+            bridge.answerApproval = { approval, decision in
+                guard pending.contains(approval) else { return false }
+                pending.removeAll { $0 == approval }
+                write("ANSWERED session=\(approval.sessionID.uuidString) decision=\(decision)")
+                return true
+            }
+            bridge.canReply = { waiting.contains($0) && $0 != ids[4] && $0 != ids[5] }
+            bridge.sendReply = { id, text in
+                guard waiting.contains(id) else { return .notWaiting }
+                waiting.remove(id)
+                write("REPLY session=\(id.uuidString) text=\(text)")
+                return .sent
+            }
+            bridge.refreshUsage = {
+                write("REFRESH requested")
+                refreshDue = Date().addingTimeInterval(3)
+                return 4
+            }
+            bridge.audit = { entry in
+                write("AUDIT action=\(entry.action) decision=\(entry.decision) code=\(entry.errorCode ?? "-") device=\(entry.deviceID.uuidString.prefix(8)) detail=\(entry.detail ?? "-")")
+            }
         }
         bridge.start(advertise: false)
         defer { bridge.stop() }
@@ -102,6 +138,22 @@ final class CompanionSimulatorHarnessTests: XCTestCase {
                 bridge.usageChanged()
                 write("USAGE step=\(usageStep)")
             }
+            if let due = refreshDue, Date() >= due {
+                refreshDue = nil
+                usageStep += 1
+                bridge.usageChanged()
+                write("USAGE refreshed step=\(usageStep)")
+            }
+            if take("permission") {
+                if !pending.contains(answerable) { pending.append(answerable) }
+                write("PERMISSION pending again")
+            }
+            if fixture {
+                for device in bridge.devices.devices where !device.mayAnswerPermissions || !device.mayQuickReply {
+                    bridge.devices.setGrants(device.id, answerPermissions: true, quickReplies: true)
+                    write("GRANTED \(device.name)")
+                }
+            }
             if take("offline") {
                 bridge.stop()
                 write("OFFLINE")
@@ -130,24 +182,26 @@ final class CompanionSimulatorHarnessTests: XCTestCase {
             CompanionUsageWindow(kind: kind, title: title, usedPercent: used, resetsAt: resetIn.map { now.addingTimeInterval($0) })
         }
         let shift = Double(step * 7)
+        // After a refresh the figures are new.
+        let age: (TimeInterval) -> Date = { step > 0 ? now : now.addingTimeInterval(-$0) }
         return CompanionUsageReport(generatedAt: now, accounts: [
             CompanionUsageAccount(
                 id: "claude.a", provider: "claude", providerName: "Claude", accountName: redact ? nil : "Personal", plan: redact ? nil : "Max",
                 windows: [window(.session, "Session limit", used: min(100, 18 + shift), resetIn: 2 * 3600 + 14 * 60),
                           window(.weekly, "Weekly limit", used: 46, resetIn: 3 * 86_400),
                           window(.other, "Weekly limit · Opus", used: 71, resetIn: 3 * 86_400)],
-                updatedAt: now.addingTimeInterval(-90)),
+                updatedAt: age(90)),
             CompanionUsageAccount(
                 id: "claude.b", provider: "claude", providerName: "Claude",
                 accountName: redact ? nil : "Work — Platform Engineering Team", plan: redact ? nil : "Team",
                 windows: [window(.session, "Session limit", used: 100, resetIn: 38 * 60),
                           window(.weekly, "Weekly limit", used: 88, resetIn: 26 * 3600)],
-                limitReached: true, updatedAt: now.addingTimeInterval(-60)),
+                limitReached: true, updatedAt: age(60)),
             CompanionUsageAccount(
                 id: "codex.a", provider: "codex", providerName: "Codex", accountName: redact ? nil : "Default",
                 windows: [window(.session, "5h limit", used: 0, resetIn: 5 * 3600),
                           window(.weekly, "Weekly limit", used: 0, resetIn: 6 * 86_400)],
-                updatedAt: now.addingTimeInterval(-30)),
+                updatedAt: age(30)),
             CompanionUsageAccount(
                 id: "codex.b", provider: "codex", providerName: "Codex", accountName: redact ? nil : "Side project",
                 windows: [window(.session, "5h limit", used: 62, resetIn: 50 * 60),

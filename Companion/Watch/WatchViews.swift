@@ -36,6 +36,19 @@ struct WatchRootView: View {
         .sheet(isPresented: $model.showTip) {
             WatchReturnTipView { model.dismissTip() }
         }
+        .confirmationDialog(
+            "Allow this request?",
+            isPresented: Binding(get: { model.confirmAllow != nil }, set: { if !$0 { model.confirmAllow = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Allow") {
+                if let id = model.confirmAllow { Task { await model.answer(sessionID: id, decision: .allow) } }
+                model.confirmAllow = nil
+            }
+            Button("Cancel", role: .cancel) { model.confirmAllow = nil }
+        } message: {
+            Text(model.confirmAllow.flatMap { model.pending($0) }.map(WatchPendingText.detail) ?? "The agent goes ahead once.")
+        }
         #if DEBUG
         .modifier(WatchAutomationEnvironment())
         #endif
@@ -52,6 +65,7 @@ struct WatchEventsPage: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 5) {
+                WatchWaitingSection()
                 Text("Recent")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(WatchTheme.textDim)
@@ -142,9 +156,10 @@ struct WatchSettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            NavigationLink("Stay Open Tip") {
+            NavigationLink("How to keep Uncoil on screen") {
                 ScrollView { WatchReturnTipText() }
             }
+            .accessibilityIdentifier("watch.settings.tip")
             if !model.events.isEmpty {
                 Button("Clear List") { model.clearEvents() }
             }
@@ -155,6 +170,214 @@ struct WatchSettingsView: View {
             Button("Unpair", role: .destructive) { model.unpair() }
         } message: {
             Text("Also revoke it on the Mac, in Settings › Watch & iPhone.")
+        }
+    }
+}
+
+// MARK: - Waiting on you
+
+/// The sessions waiting on you right now, at the top of the events page:
+/// permission requests with Allow and Deny when the Mac lets this watch
+/// answer them ("Answer on the Mac" when not), and sessions waiting for
+/// input with the Mac's preset replies.
+struct WatchWaitingSection: View {
+    @EnvironmentObject private var model: WatchModel
+
+    private var items: [CompanionAttentionItem] {
+        (model.status?.attention ?? []).filter { $0.kind == .permission || $0.kind == .input }
+    }
+
+    var body: some View {
+        if !items.isEmpty || !model.feedback.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Waiting on you")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(WatchTheme.textDim)
+                    .textCase(.uppercase)
+                    .accessibilityAddTraits(.isHeader)
+                // An answered request leaves the list; its result stays on
+                // top, where the buttons were, for a few seconds.
+                ForEach(model.feedback.keys.sorted().filter { id in !items.contains { $0.sessionID == id } }, id: \.self) { id in
+                    if let feedback = model.feedback[id] {
+                        WatchFeedbackLine(feedback: feedback)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(WatchTheme.panel.opacity(0.85)))
+                            .onAppear { clearLater(id) }
+                    }
+                }
+                ForEach(items, id: \.sessionID) { item in
+                    WatchPendingRow(item: item)
+                }
+            }
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func clearLater(_ id: String) {
+        Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            model.clearFeedback(id)
+        }
+    }
+}
+
+enum WatchPendingText {
+    static func detail(_ item: CompanionAttentionItem) -> String {
+        let parts = [item.projectName, item.sessionTitle].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? "A session in Uncoil" : parts.joined(separator: " · ")
+    }
+}
+
+struct WatchPendingRow: View {
+    @EnvironmentObject private var model: WatchModel
+    let item: CompanionAttentionItem
+    @State private var confirm = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: item.kind.symbolName)
+                    .font(.caption2)
+                    .foregroundStyle(WatchTheme.color(for: item.kind))
+                Text(item.kind == .permission ? "Permission" : "Waiting for input")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+            }
+            Text(WatchPendingText.detail(item))
+                .font(.caption2)
+                .foregroundStyle(WatchTheme.text.opacity(0.8))
+                .lineLimit(2)
+            actions
+            if let feedback = model.feedback[item.sessionID] {
+                WatchFeedbackLine(feedback: feedback)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(WatchTheme.panel.opacity(0.85)))
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(WatchTheme.color(for: item.kind).opacity(0.9))
+                .frame(width: 3)
+                .padding(.vertical, 6)
+        }
+        .confirmationDialog("Allow this request?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Allow") { Task { await model.answer(sessionID: item.sessionID, decision: .allow) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(WatchPendingText.detail(item)). The agent goes ahead once.")
+        }
+    }
+
+    private var busy: Bool { model.feedback[item.sessionID] == .working }
+
+    @ViewBuilder
+    private var actions: some View {
+        if item.kind == .permission {
+            if item.requestID != nil, model.offers(CompanionWire.capabilityPermissions) {
+                HStack(spacing: 4) {
+                    Button(role: .destructive) {
+                        Task { await model.answer(sessionID: item.sessionID, decision: .deny) }
+                    } label: {
+                        Text("Deny").frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("watch.permission.deny")
+                    Button {
+                        confirm = true
+                    } label: {
+                        Text("Allow").frame(maxWidth: .infinity)
+                    }
+                    .tint(WatchTheme.ok)
+                    .accessibilityIdentifier("watch.permission.allow")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(busy)
+            } else {
+                Label("Answer on the Mac", systemImage: "desktopcomputer")
+                    .font(.caption2)
+                    .foregroundStyle(WatchTheme.textDim)
+                    .lineLimit(2)
+            }
+        } else if item.canReply == true, model.offers(CompanionWire.capabilityQuickReplies),
+                  let presets = model.status?.quickReplies, !presets.isEmpty {
+            NavigationLink {
+                WatchQuickReplyView(item: item, presets: presets)
+            } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(busy)
+            .accessibilityIdentifier("watch.reply.open")
+        }
+    }
+}
+
+/// The Mac's preset replies for one session. Nothing is typed here: the
+/// watch sends the preset's id, and the Mac sends its own text.
+struct WatchQuickReplyView: View {
+    @EnvironmentObject private var model: WatchModel
+    @Environment(\.dismiss) private var dismiss
+    let item: CompanionAttentionItem
+    let presets: [CompanionQuickReplyPreset]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(presets) { preset in
+                    Button {
+                        Task {
+                            await model.reply(sessionID: item.sessionID, preset: preset)
+                            if case .done = model.feedback[item.sessionID] {
+                                try? await Task.sleep(nanoseconds: 900_000_000)
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        Text(preset.text).lineLimit(2)
+                    }
+                    .disabled(model.feedback[item.sessionID] == .working)
+                }
+            } header: {
+                Text(WatchPendingText.detail(item)).lineLimit(2)
+            } footer: {
+                if let feedback = model.feedback[item.sessionID] {
+                    WatchFeedbackLine(feedback: feedback)
+                } else {
+                    Text("Sent as if typed on the Mac. Replies are set in Uncoil's settings.")
+                }
+            }
+        }
+        .navigationTitle("Reply")
+    }
+}
+
+struct WatchFeedbackLine: View {
+    let feedback: CompanionActionFeedback
+
+    var body: some View {
+        switch feedback {
+        case .working:
+            HStack(spacing: 4) {
+                ProgressView().frame(width: 14, height: 14)
+                Text("Sending…").font(.caption2).foregroundStyle(WatchTheme.textDim)
+            }
+        case .done(let text):
+            Label(text, systemImage: "checkmark.circle.fill")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(WatchTheme.ok)
+                .lineLimit(2)
+        case .failed(let text):
+            Label(text, systemImage: "exclamationmark.circle.fill")
+                .font(.caption2)
+                .foregroundStyle(WatchTheme.warn)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

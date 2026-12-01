@@ -2,7 +2,8 @@ import Foundation
 
 /// Append-only JSONL audit trail at <AppSupport>/Uncoil/audit/<yyyy-mm-dd>.jsonl.
 /// Never records argument *values* (which may hold secrets) — only argument
-/// KEYS. One line per control-plane request decision.
+/// KEYS. One line per control-plane request decision, and one per action a
+/// paired companion device asked for (`device_id` instead of a caller session).
 final class AuditLog {
     private let directory: URL
     private let queue = DispatchQueue(label: "com.gokhantopbas.uncoil.audit")
@@ -32,7 +33,9 @@ final class AuditLog {
         decision: String,
         errorCode: String? = nil,
         argKeys: [String] = [],
-        verification: String? = nil
+        verification: String? = nil,
+        deviceID: String? = nil,
+        detail: String? = nil
     ) {
         var entry: [String: Any] = [
             "ts": Self.isoFormatter.string(from: Date()),
@@ -46,6 +49,8 @@ final class AuditLog {
         ]
         if let errorCode { entry["error_code"] = errorCode }
         if let verification { entry["caller_verification"] = verification }
+        if let deviceID { entry["device_id"] = deviceID }
+        if let detail { entry["detail"] = detail }
 
         let day = Self.dayFormatter.string(from: Date())
         let fileURL = directory.appendingPathComponent("\(day).jsonl")
@@ -66,5 +71,15 @@ final class AuditLog {
                 try? lineData.write(to: fileURL, options: .atomic)
             }
         }
+    }
+
+    /// Waits for every line recorded so far to be written. For tests.
+    func flush() {
+        queue.sync {}
+    }
+
+    /// Where a day's lines go.
+    func fileURL(for date: Date = Date()) -> URL {
+        directory.appendingPathComponent("\(Self.dayFormatter.string(from: date)).jsonl")
     }
 }
