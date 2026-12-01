@@ -36,8 +36,8 @@ the Edge builds at `/edge/`, straight from the signed feed.
 - Watch & iPhone connection status at a glance. A small dot in the sidebar
   footer turns green while a paired iPhone is connected and its watch is fine,
   yellow when no iPhone is connected, none is paired yet, or the watch app is
-  missing, and red when the bridge could not start; its tooltip lists each
-  device and clicking it opens Settings › Watch & iPhone. The menu-bar menu has
+  missing, and red when the bridge could not start; hovering or clicking it
+  opens the status popover described below. The menu-bar menu has
   a matching Watch & iPhone section, and the settings page shows each device's
   iPhone and watch state. The iPhone app now reports its watch's state to the
   Mac; an older iPhone app keeps working and its watch shows as unknown. All of
@@ -50,6 +50,17 @@ the Edge builds at `/edge/`, straight from the signed feed.
   it, the iPhone app explains what is missing and links to the request form,
   and the Mac shows "background delivery on" for an iPhone whose extension is
   connected. An event the app and the extension both receive is shown once.
+- A Watch & iPhone status popover on the sidebar dot. Rest the pointer on the
+  dot and it opens after a moment, staying while the pointer is over the dot or
+  the popover; click the dot to pin it until you click it again, click
+  elsewhere, or press Escape. It shows the overall state in words (Connected,
+  Waiting for iPhone, Pairing needed, Watch app missing, Bridge stopped) with a
+  one-line reason and the address the bridge listens on, one card per paired
+  iPhone with its connection and its watch's state, and three actions: Send
+  Test Notification, Show Pairing Code (the code and its countdown appear right
+  there) and Open Settings. It updates while open, and follows Reduce Motion and
+  Increase Contrast. Opening Settings, which the dot's click used to do, is now
+  the popover's last button.
 - A Fix button for Claude usage that is waiting on Claude Code's one-time
   "trust this folder" question. It reads usage again, and if Claude Code is
   still asking, opens `claude` in Uncoil's usage folder under that account so

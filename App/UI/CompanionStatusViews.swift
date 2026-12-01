@@ -69,7 +69,8 @@ enum CompanionSettingsLink {
 
 // MARK: - Sidebar
 
-/// The footer dot itself, for a given summary. Clicking it opens the pane.
+/// The footer dot itself, for a given summary. Its click is handed to
+/// `action`; in the sidebar that pins the status popover open.
 struct CompanionStatusDotButton: View {
     let summary: CompanionConnectionSummary
     var now = Date()
@@ -89,11 +90,87 @@ struct CompanionStatusDotButton: View {
         }
         .buttonStyle(.pressable)
         .onHover { hovering = $0 }
-        .infoHelp(summary.detail(now: now))
         .accessibilityLabel(summary.accessibilityLabel(now: now))
-        .accessibilityHint(String(localized: "Opens the Watch & iPhone settings"))
+        .accessibilityHint(String(localized: "Shows the Watch & iPhone status"))
         .accessibilityIdentifier("sidebar.companionStatus")
         .accessibilityValue(summary.health.rawValue)
+    }
+}
+
+/// What the popover content is told by the dot that owns it.
+struct CompanionPopoverContext {
+    var isPinned: Bool
+    /// Closes the popover, pinned or not.
+    var close: () -> Void
+}
+
+/// The dot with its status popover: opens on hover after a short rest, pins on
+/// click, and closes on Escape, a second click, or a click elsewhere. The
+/// timing lives in `CompanionPopoverPresenter`; this view only feeds it events
+/// and the clock.
+struct CompanionStatusDotAnchor<Popover: View>: View {
+    let summary: CompanionConnectionSummary
+    var now = Date()
+    var clock: () -> Date = Date.init
+    @ViewBuilder let popover: (CompanionPopoverContext) -> Popover
+
+    @State private var presenter = CompanionPopoverPresenter()
+    @State private var escapeMonitor: Any?
+
+    var body: some View {
+        CompanionStatusDotButton(summary: summary, now: now) { send(.click) }
+            .onHover { send(.anchorHover($0)) }
+            .accessibilityValue(presenter.isPresented ? "\(summary.health.rawValue), open" : summary.health.rawValue)
+            .popover(isPresented: Binding(
+                get: { presenter.isPresented },
+                set: { shown in if !shown { send(.dismissed) } }
+            ), arrowEdge: .top) {
+                popover(CompanionPopoverContext(isPinned: presenter.isPinned, close: { send(.escape) }))
+                    .onHover { send(.popoverHover($0)) }
+                    .onExitCommand { send(.escape) }
+            }
+            // Wakes up for whichever delay is pending, and only then.
+            .task(id: presenter.nextDeadline) {
+                guard let deadline = presenter.nextDeadline else { return }
+                let wait = deadline.timeIntervalSince(clock())
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                guard !Task.isCancelled else { return }
+                // A hover never opens a popover in the middle of a drag.
+                if case .opening = presenter.phase, NSEvent.pressedMouseButtons != 0 {
+                    send(.anchorHover(false))
+                    return
+                }
+                presenter.tick(at: clock())
+            }
+            .onReceive(TransientPopups.shared.dismissAll) { _ in send(.dismissed) }
+            .onChange(of: presenter.isPresented) { _, shown in
+                shown ? installEscapeMonitor() : removeEscapeMonitor()
+            }
+            .onDisappear {
+                removeEscapeMonitor()
+                presenter.handle(.escape, at: clock())
+            }
+    }
+
+    private func send(_ event: CompanionPopoverPresenter.Event) {
+        presenter.handle(event, at: clock())
+    }
+
+    /// Escape closes the popover even when it is not the key window — a
+    /// hover-opened popover leaves the focus where it was. Only while it is
+    /// shown, so Escape belongs to the terminal the rest of the time.
+    private func installEscapeMonitor() {
+        guard escapeMonitor == nil else { return }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53, presenter.isPresented else { return event }
+            send(.escape)
+            return nil
+        }
+    }
+
+    private func removeEscapeMonitor() {
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
     }
 }
 
@@ -109,12 +186,58 @@ struct CompanionSidebarStatus: View {
         if settings.companion.enabled {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 if let summary = bridge.connectionSummary(enabled: true, now: context.date) {
-                    CompanionStatusDotButton(summary: summary, now: context.date) {
-                        CompanionSettingsLink.open(openWindow)
+                    CompanionStatusDotAnchor(summary: summary, now: context.date) { popover in
+                        CompanionStatusPopoverLive(isPinned: popover.isPinned) {
+                            popover.close()
+                            CompanionSettingsLink.open(openWindow)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/// The popover's content, live: follows the bridge and the device list, and
+/// ticks every second while it is open so the pairing countdown and the "last
+/// seen" times move.
+struct CompanionStatusPopoverLive: View {
+    let isPinned: Bool
+    let openSettings: () -> Void
+    @ObservedObject private var bridge = CompanionBridge.shared
+    @ObservedObject private var devices = CompanionBridge.shared.devices
+    @State private var testSent = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            if let summary = bridge.connectionSummary(enabled: true, now: context.date) {
+                CompanionStatusPopover(
+                    summary: summary,
+                    now: context.date,
+                    address: bridge.port.map { CompanionBridgeAddress(host: bridge.macName, port: $0) },
+                    pairing: pairing,
+                    canPair: bridge.isRunning,
+                    canSendTest: bridge.isDelivering,
+                    testSent: testSent,
+                    isPinned: isPinned,
+                    actions: CompanionPopoverActions(
+                        sendTest: {
+                            bridge.publishTest()
+                            testSent = true
+                        },
+                        showPairingCode: { bridge.openPairing() },
+                        newPairingCode: { bridge.openPairing() },
+                        stopPairing: { bridge.closePairing() },
+                        openSettings: openSettings
+                    )
+                )
+            }
+        }
+    }
+
+    private var pairing: CompanionPairingDisplay? {
+        guard let code = bridge.pairing.code, let expiresAt = bridge.pairing.expiresAt else { return nil }
+        return CompanionPairingDisplay(code: code, expiresAt: expiresAt, attemptsLeft: bridge.pairing.attemptsLeft)
     }
 }
 
