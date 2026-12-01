@@ -18,12 +18,16 @@ enum CompanionLinkError: LocalizedError, Equatable {
     /// `401` from the paired Mac: it revoked this device.
     case unauthorized
     case http(Int, String?)
+    /// `401` because this device's clock and the Mac's are more than two
+    /// minutes apart: a signed request is only good within that window.
+    case clockSkew
 
     var errorDescription: String? {
         switch self {
         case .message(let text): text
         case .unauthorized: "This device is no longer paired with the Mac. Pair it again."
         case .http(let status, let detail): detail ?? "The Mac answered with HTTP \(status)."
+        case .clockSkew: "This device's clock and the Mac's are more than two minutes apart. Check the time on both."
         }
     }
 }
@@ -102,7 +106,7 @@ enum CompanionBridgeClient {
     static func requestWatchToken(
         host: String,
         port: UInt16,
-        token: String,
+        credential: CompanionCredential,
         deviceName: String?,
         session: URLSession
     ) async throws -> CompanionPairResponse {
@@ -112,11 +116,10 @@ enum CompanionBridgeClient {
         var request = URLRequest(url: base.appendingPathComponent(String(CompanionWire.watchTokenPath.dropFirst())))
         request.httpMethod = "POST"
         request.timeoutInterval = 10
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(CompanionWatchTokenRequest(deviceName: deviceName))
-        let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, http) = try await signedData(request, credential: credential, session: session)
+        let status = http?.statusCode ?? 0
         switch CompanionReconnectPlanner.outcome(status: status) {
         case .revoked: throw CompanionLinkError.unauthorized
         case .retry:
@@ -128,8 +131,9 @@ enum CompanionBridgeClient {
     }
 
     /// Asks `GET /v1/status` without a token. The bridge answers `401` with its
-    /// id in a header, which is all the probe wants: the token is sent only
-    /// once the answer shows it is the paired Mac.
+    /// id in a header, which is all the probe wants: signed requests go only
+    /// to an address whose answer shows it is the paired Mac. (The token
+    /// itself is never sent at all; see `CompanionSigning`.)
     static func probe(host: String, port: UInt16, session: URLSession, timeout: TimeInterval) async -> CompanionProbe {
         guard let base = baseURL(host: host, port: port) else { return .unreachable }
         var request = URLRequest(url: base.appendingPathComponent("v1/status"))
@@ -145,14 +149,13 @@ enum CompanionBridgeClient {
         return .answered(status: http.statusCode, macID: id)
     }
 
-    /// `GET /v1/status` with the token.
-    static func status(host: String, port: UInt16, token: String, session: URLSession) async throws -> CompanionStatus {
+    /// `GET /v1/status`, signed.
+    static func status(host: String, port: UInt16, credential: CompanionCredential, session: URLSession) async throws -> CompanionStatus {
         guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
         var request = URLRequest(url: base.appendingPathComponent("v1/status"))
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 10
-        let (data, response) = try await session.data(for: request)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, http) = try await signedData(request, credential: credential, session: session)
+        let code = http?.statusCode ?? 0
         switch CompanionReconnectPlanner.outcome(status: code) {
         case .revoked: throw CompanionLinkError.unauthorized
         case .retry: throw CompanionLinkError.http(code, nil)
@@ -161,15 +164,13 @@ enum CompanionBridgeClient {
         return try CompanionWire.makeDecoder().decode(CompanionStatus.self, from: data)
     }
 
-    /// `GET /v1/usage` with the token. Only for a Mac that lists
-    /// `capabilityUsage`.
-    static func usage(host: String, port: UInt16, token: String, session: URLSession) async throws -> CompanionUsageReport {
+    /// `GET /v1/usage`, signed. Only for a Mac that lists `capabilityUsage`.
+    static func usage(host: String, port: UInt16, credential: CompanionCredential, session: URLSession) async throws -> CompanionUsageReport {
         guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
         var request = URLRequest(url: base.appendingPathComponent(String(CompanionWire.usagePath.dropFirst())))
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 10
-        let (data, response) = try await session.data(for: request)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, http) = try await signedData(request, credential: credential, session: session)
+        let code = http?.statusCode ?? 0
         switch CompanionReconnectPlanner.outcome(status: code) {
         case .revoked: throw CompanionLinkError.unauthorized
         case .retry: throw CompanionLinkError.http(code, nil)
@@ -183,17 +184,16 @@ enum CompanionBridgeClient {
         _ report: CompanionPresence,
         host: String,
         port: UInt16,
-        token: String,
+        credential: CompanionCredential,
         session: URLSession
     ) async {
         guard let base = baseURL(host: host, port: port) else { return }
         var request = URLRequest(url: base.appendingPathComponent("v1/presence"))
         request.httpMethod = "POST"
         request.timeoutInterval = 10
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? CompanionWire.makeEncoder().encode(report)
-        _ = try? await session.data(for: request)
+        _ = try? await signedData(request, credential: credential, session: session)
     }
 
     /// Opens `GET /v1/events` and reads it until it ends. `onOpen` runs once
@@ -203,7 +203,7 @@ enum CompanionBridgeClient {
     static func streamEvents(
         host: String,
         port: UInt16,
-        token: String,
+        credential: CompanionCredential,
         client: String,
         lastEventID: String?,
         session: URLSession,
@@ -214,15 +214,16 @@ enum CompanionBridgeClient {
     ) async throws {
         guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
         var request = URLRequest(url: base.appendingPathComponent("v1/events"))
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue(client, forHTTPHeaderField: CompanionWire.clientHeader)
         if let lastEventID { request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID") }
         // An idle timeout, not a total one: the Mac sends a heartbeat every
         // 15 seconds, so 45 seconds of silence means the link is gone.
         request.timeoutInterval = 45
+        sign(&request, credential: credential)
         let (bytes, response) = try await session.bytes(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401, isClockSkew(response as? HTTPURLResponse) { throw CompanionLinkError.clockSkew }
         switch CompanionReconnectPlanner.outcome(status: code) {
         case .revoked: throw CompanionLinkError.unauthorized
         case .retry: throw CompanionLinkError.http(code, nil)
@@ -267,9 +268,9 @@ enum CompanionBridgeClient {
     }
 
     /// `POST /v1/usage/refresh`.
-    static func refreshUsage(host: String, port: UInt16, token: String, session: URLSession) async throws -> ActionOutcome {
+    static func refreshUsage(host: String, port: UInt16, credential: CompanionCredential, session: URLSession) async throws -> ActionOutcome {
         try await postAction(CompanionWire.usageRefreshPath, body: Data("{}".utf8),
-                             host: host, port: port, token: token, session: session)
+                             host: host, port: port, credential: credential, session: session)
     }
 
     /// `POST /v1/permissions/{requestID}` with a fresh nonce.
@@ -278,12 +279,12 @@ enum CompanionBridgeClient {
         decision: CompanionPermissionDecision,
         host: String,
         port: UInt16,
-        token: String,
+        credential: CompanionCredential,
         session: URLSession
     ) async throws -> ActionOutcome {
         let body = try JSONEncoder().encode(CompanionPermissionAnswer(decision: decision, nonce: CompanionNonce.make()))
         return try await postAction(CompanionWire.permissionsPrefix + escaped(requestID), body: body,
-                                    host: host, port: port, token: token, session: session)
+                                    host: host, port: port, credential: credential, session: session)
     }
 
     /// `POST /v1/sessions/{sessionID}/reply` with a fresh nonce.
@@ -292,12 +293,12 @@ enum CompanionBridgeClient {
         presetID: String,
         host: String,
         port: UInt16,
-        token: String,
+        credential: CompanionCredential,
         session: URLSession
     ) async throws -> ActionOutcome {
         let body = try JSONEncoder().encode(CompanionQuickReplyRequest(presetID: presetID, nonce: CompanionNonce.make()))
         return try await postAction(CompanionWire.sessionsPrefix + escaped(sessionID) + CompanionWire.replySuffix, body: body,
-                                    host: host, port: port, token: token, session: session)
+                                    host: host, port: port, credential: credential, session: session)
     }
 
     /// Ids go into a path: anything but the URL-safe characters is refused
@@ -311,7 +312,7 @@ enum CompanionBridgeClient {
         body: Data,
         host: String,
         port: UInt16,
-        token: String,
+        credential: CompanionCredential,
         session: URLSession
     ) async throws -> ActionOutcome {
         guard let base = baseURL(host: host, port: port), let url = URL(string: path, relativeTo: base) else {
@@ -320,11 +321,9 @@ enum CompanionBridgeClient {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 10
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
-        let (data, response) = try await session.data(for: request)
-        let http = response as? HTTPURLResponse
+        let (data, http) = try await signedData(request, credential: credential, session: session)
         let status = http?.statusCode ?? 0
         if status == 401 { throw CompanionLinkError.unauthorized }
         if (200..<300).contains(status),
@@ -335,6 +334,39 @@ enum CompanionBridgeClient {
             ?? "The Mac answered with HTTP \(status)."
         let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }
         return .refused(status: status, message: message, retryAfter: retryAfter)
+    }
+
+    // MARK: Signing
+
+    /// Signs a request (`CompanionSigning`): the token itself is never put
+    /// on the wire, only an HMAC that is good for this request, once.
+    static func sign(_ request: inout URLRequest, credential: CompanionCredential, now: Date = Date()) {
+        let method = request.httpMethod ?? "GET"
+        let path = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true)?.percentEncodedPath } ?? "/"
+        let headers = CompanionSigning.headers(credential: credential, method: method,
+                                               path: path.isEmpty ? "/" : path,
+                                               body: request.httpBody ?? Data(), now: now)
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.setValue(nil, forHTTPHeaderField: "Authorization")
+    }
+
+    static func isClockSkew(_ response: HTTPURLResponse?) -> Bool {
+        response?.value(forHTTPHeaderField: CompanionSigning.authErrorHeader) == CompanionSigning.clockSkewError
+    }
+
+    /// Sends a signed request. A `401` for the clock is its own error, never
+    /// "unpaired": the pairing is fine, the time is not.
+    private static func signedData(
+        _ request: URLRequest,
+        credential: CompanionCredential,
+        session: URLSession
+    ) async throws -> (Data, HTTPURLResponse?) {
+        var request = request
+        sign(&request, credential: credential)
+        let (data, response) = try await session.data(for: request)
+        let http = response as? HTTPURLResponse
+        if http?.statusCode == 401, isClockSkew(http) { throw CompanionLinkError.clockSkew }
+        return (data, http)
     }
 
     static func describe(_ error: Error) -> String {
@@ -360,6 +392,12 @@ struct CompanionLinkStorage {
     var loadPairing: () -> CompanionPairedMac?
     var savePairing: (CompanionPairedMac) -> Void
     var readToken: () -> String?
+
+    /// The device id and token requests are signed with.
+    func credential() -> CompanionCredential? {
+        guard let mac = loadPairing(), let token = readToken() else { return nil }
+        return CompanionCredential(deviceID: mac.deviceID, token: token)
+    }
 }
 
 /// Bonjour, where the platform allows it (the iPhone). The watch has none.
@@ -523,7 +561,7 @@ final class CompanionLink {
     private func run() async {
         var failures = 0
         while !Task.isCancelled {
-            guard let mac = storage.loadPairing(), let token = storage.readToken() else {
+            guard let mac = storage.loadPairing(), let credential = storage.credential() else {
                 state = .unpaired
                 return
             }
@@ -534,13 +572,13 @@ final class CompanionLink {
                 reason = why
             case .found(let host, let port, let serviceName):
                 do {
-                    let status = try await fetchStatus(host: host, port: port, token: token)
+                    let status = try await fetchStatus(host: host, port: port, credential: credential)
                     let updated = CompanionReconnectPlanner.remember(
                         storage.loadPairing() ?? mac, host: host, port: port, serviceName: serviceName, status: status
                     )
                     if updated != storage.loadPairing() { storage.savePairing(updated) }
-                    await fetchUsage(host: host, port: port, token: token)
-                    try await stream(host: host, port: port, token: token) { failures = 0 }
+                    await fetchUsage(host: host, port: port, credential: credential)
+                    try await stream(host: host, port: port, credential: credential) { failures = 0 }
                     reason = "The Mac closed the connection."
                 } catch CompanionLinkError.unauthorized {
                     state = .revoked
@@ -641,8 +679,8 @@ final class CompanionLink {
 
     // MARK: Requests
 
-    private func fetchStatus(host: String, port: UInt16, token: String) async throws -> CompanionStatus {
-        let status = try await CompanionBridgeClient.status(host: host, port: port, token: token, session: session)
+    private func fetchStatus(host: String, port: UInt16, credential: CompanionCredential) async throws -> CompanionStatus {
+        let status = try await CompanionBridgeClient.status(host: host, port: port, credential: credential, session: session)
         capabilities = Set(status.capabilities)
         onStatus(status)
         return status
@@ -650,29 +688,29 @@ final class CompanionLink {
 
     /// Reads `/v1/usage` when the Mac offers it and someone listens. Best
     /// effort: the stream pushes the next change anyway.
-    private func fetchUsage(host: String, port: UInt16, token: String) async {
+    private func fetchUsage(host: String, port: UInt16, credential: CompanionCredential) async {
         guard let onUsage, capabilities.contains(CompanionWire.capabilityUsage),
-              let report = try? await CompanionBridgeClient.usage(host: host, port: port, token: token, session: session)
+              let report = try? await CompanionBridgeClient.usage(host: host, port: port, credential: credential, session: session)
         else { return }
         onUsage(report)
     }
 
     /// Re-reads `/v1/usage` on the current connection, if any.
     func refreshUsage() async {
-        guard let current, let token = storage.readToken() else { return }
-        await fetchUsage(host: current.host, port: current.port, token: token)
+        guard let current, let credential = storage.credential() else { return }
+        await fetchUsage(host: current.host, port: current.port, credential: credential)
     }
 
     /// Runs an action request on the current connection. Not connected is
     /// an error the caller shows; a `401` ends the pairing as everywhere else.
     func perform(
-        _ action: (_ host: String, _ port: UInt16, _ token: String, _ session: URLSession) async throws -> CompanionBridgeClient.ActionOutcome
+        _ action: (_ host: String, _ port: UInt16, _ credential: CompanionCredential, _ session: URLSession) async throws -> CompanionBridgeClient.ActionOutcome
     ) async throws -> CompanionBridgeClient.ActionOutcome {
-        guard let current, let token = storage.readToken() else {
+        guard let current, let credential = storage.credential() else {
             throw CompanionLinkError.message("Not connected to the Mac.")
         }
         do {
-            return try await action(current.host, current.port, token, session)
+            return try await action(current.host, current.port, credential, session)
         } catch CompanionLinkError.unauthorized {
             restart()
             throw CompanionLinkError.unauthorized
@@ -681,16 +719,16 @@ final class CompanionLink {
 
     /// Re-reads `/v1/status` on the current connection, if any.
     func refreshStatus() async {
-        guard let current, let token = storage.readToken() else { return }
-        _ = try? await fetchStatus(host: current.host, port: current.port, token: token)
+        guard let current, let credential = storage.credential() else { return }
+        _ = try? await fetchStatus(host: current.host, port: current.port, credential: credential)
     }
 
-    private func stream(host: String, port: UInt16, token: String, onOpen: () -> Void) async throws {
+    private func stream(host: String, port: UInt16, credential: CompanionCredential, onOpen: () -> Void) async throws {
         defer { stopPresence() }
         try await CompanionBridgeClient.streamEvents(
             host: host,
             port: port,
-            token: token,
+            credential: credential,
             client: clientKind,
             lastEventID: lastEventID,
             session: session,
@@ -707,7 +745,7 @@ final class CompanionLink {
                 if let id { lastEventID = id }
                 onEvent(event)
                 // Keep the snapshot honest: an answered request leaves the list.
-                _ = try? await fetchStatus(host: host, port: port, token: token)
+                _ = try? await fetchStatus(host: host, port: port, credential: credential)
             }
         )
     }
@@ -738,8 +776,8 @@ final class CompanionLink {
 
     private func sendPresence() async {
         guard capabilities.contains(CompanionWire.capabilityPresence),
-              let current, let token = storage.readToken(),
+              let current, let credential = storage.credential(),
               let report = presence() else { return }
-        await CompanionBridgeClient.sendPresence(report, host: current.host, port: current.port, token: token, session: session)
+        await CompanionBridgeClient.sendPresence(report, host: current.host, port: current.port, credential: credential, session: session)
     }
 }

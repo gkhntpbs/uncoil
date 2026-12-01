@@ -25,6 +25,46 @@ struct CompanionPendingApproval: Equatable, Sendable {
     var approvalID: String
     /// The decisions the agent offered, in its words (`accept`, `decline`, …).
     var decisions: [String]
+    /// What the agent asks to do, as the approval panel shows it (the tool
+    /// and its command). Only ever shown to a device that may answer, and
+    /// never with names hidden.
+    var summary: String? = nil
+}
+
+/// The line a watch shows in its Allow confirmation: what the request is
+/// for, as the Mac has it. One line, no control or format characters (a
+/// right-to-left override could make a command read as something else),
+/// whitespace collapsed, at most `maxLength` characters.
+enum CompanionApprovalSummary {
+    static let maxLength = 80
+
+    static func clean(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let refused: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator,
+                                                     .surrogate, .privateUse, .unassigned]
+        var scalars = String.UnicodeScalarView()
+        var lastWasSpace = true
+        for scalar in raw.unicodeScalars {
+            let category = scalar.properties.generalCategory
+            if refused.contains(category) || scalar.properties.isWhitespace {
+                if !lastWasSpace { scalars.append(" ") }
+                lastWasSpace = true
+                continue
+            }
+            scalars.append(scalar)
+            lastWasSpace = false
+        }
+        let line = String(scalars).trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return nil }
+        return line.count > maxLength ? String(line.prefix(maxLength - 1)) + "…" : line
+    }
+
+    /// The approval panel's own words: its title, and the detail (usually
+    /// the command) after it.
+    static func make(title: String, detail: String?) -> String? {
+        let parts = [title, detail ?? ""].compactMap(clean)
+        return parts.isEmpty ? nil : clean(parts.joined(separator: ": "))
+    }
 }
 
 /// The agent decision a device's answer stands for. A device can allow once
@@ -105,7 +145,11 @@ struct CompanionNonceLedger: Equatable {
 enum CompanionReplyOutcome: Equatable, Sendable {
     /// Handed to the session's input path.
     case sent
-    /// The session is not waiting for input right now.
+    /// Another reply to this session is still being delivered, or was
+    /// delivered and the session has not moved on yet.
+    case inFlight
+    /// The session is not waiting for input right now — or Uncoil cannot be
+    /// sure it is (see `CompanionReplyEligibility`).
     case notWaiting
     /// The session is not running.
     case notRunning
@@ -158,7 +202,9 @@ enum CompanionUsageRefreshPlanner {
 // MARK: - The routes
 
 extension CompanionBridge {
-    /// One per device and one overall every minute.
+    /// One per device every minute. There is no overall bound: the planner's
+    /// `minimumGap` already keeps any account from being read more than once
+    /// a minute, whoever asks.
     static let usageRefreshInterval: TimeInterval = 60
     /// Permission answers per device, and overall, per minute.
     static let permissionLimit = 10
@@ -178,8 +224,8 @@ extension CompanionBridge {
     }
 
     /// `/v1/status`'s attention list as this device may see it: permission
-    /// requests it may answer carry their handle, input sessions it may reply
-    /// to say so.
+    /// requests it may answer carry their handle (and, names allowed, what
+    /// the agent asks to do), input sessions it may reply to say so.
     func attention(for device: CompanionDevice, redact: Bool) -> [CompanionAttentionItem] {
         var items = attentionSnapshot(redact)
         if mayAnswerPermissions(device) {
@@ -192,6 +238,7 @@ extension CompanionBridge {
                         || CompanionDecisionMapping.providerDecision(.allow, offered: approval.decisions) != nil
                 else { continue }
                 items[index].requestID = permissionLedger.handle(for: approval)
+                if !redact { items[index].requestSummary = CompanionApprovalSummary.clean(approval.summary) }
             }
         }
         if maySendReplies(device), !actionSettings().quickReplyPresets.isEmpty {
@@ -217,31 +264,49 @@ extension CompanionBridge {
         audit(entry)
     }
 
+    /// A refusal goes to the audit log through `auditThrottle`: a device
+    /// knocking in a loop cannot grow the log without bound.
     private func refuse(
         _ status: Int, _ message: String, device: CompanionDevice, action: String, target: String?,
         code: String, argKeys: [String] = [], retryAfter: Int? = nil
     ) -> CompanionHTTPResponse {
-        record(CompanionAuditEntry(deviceID: device.id, action: action, target: target, decision: "deny",
-                                   errorCode: code, argKeys: argKeys))
+        let entry = CompanionAuditEntry(deviceID: device.id, action: action, target: target, decision: "deny",
+                                        errorCode: code, argKeys: argKeys)
+        for line in auditThrottle.admit(entry, now: clock()) { record(line) }
         var response = CompanionHTTPResponse.error(status, message)
         if let retryAfter { response.headers.append(("Retry-After", String(retryAfter))) }
         return response
     }
 
+    /// The device behind an action request — which must be signed. A bearer
+    /// token is refused here even when it is valid: it crossed the network
+    /// in the clear, and whoever saw it must not be able to act with it.
+    private func actingDevice(
+        _ request: CompanionHTTPRequest, action: String, target: String?, argKeys: [String] = []
+    ) -> (device: CompanionDevice?, refusal: CompanionHTTPResponse) {
+        let auth = authorize(request)
+        guard let device = auth.device else { return (nil, auth.failure) }
+        guard auth.signed else {
+            return (nil, refuse(403, "actions need a signed request; update Uncoil on this device",
+                                device: device, action: action, target: target,
+                                code: "signature_required", argKeys: argKeys))
+        }
+        return (device, auth.failure)
+    }
+
     /// `POST /v1/usage/refresh`.
     func usageRefreshRoute(_ request: CompanionHTTPRequest) -> CompanionHTTPResponse {
-        guard let device = authenticate(request) else { return .error(401, "unauthorized") }
+        let action = "usage.refresh"
+        let acting = actingDevice(request, action: action, target: nil)
+        guard let device = acting.device else { return acting.refusal }
         guard let refreshUsage else { return .error(404, "not found") }
         let now = clock()
         devices.touch(device.id, now: now)
-        let action = "usage.refresh"
-        if let wait = usageRefreshLimiter.wait(device.id.uuidString, now: now)
-            ?? usageRefreshGlobalLimiter.wait("*", now: now) {
+        if let wait = usageRefreshLimiter.wait(device.id.uuidString, now: now) {
             return refuse(429, "refreshed moments ago; wait a minute", device: device, action: action,
                           target: nil, code: "rate_limited", retryAfter: wait)
         }
         usageRefreshLimiter.hit(device.id.uuidString, now: now)
-        usageRefreshGlobalLimiter.hit("*", now: now)
         let count = refreshUsage()
         record(CompanionAuditEntry(deviceID: device.id, action: action, target: nil, decision: "allow",
                                    detail: "accounts=\(count)"))
@@ -250,12 +315,13 @@ extension CompanionBridge {
 
     /// `POST /v1/permissions/{requestID}`.
     func permissionRoute(_ request: CompanionHTTPRequest, handle: String) -> CompanionHTTPResponse {
-        guard let device = authenticate(request) else { return .error(401, "unauthorized") }
-        let now = clock()
-        devices.touch(device.id, now: now)
         let body = try? JSONDecoder().decode(CompanionPermissionAnswer.self, from: request.body)
         let action = body.map { "permission.\($0.decision.rawValue)" } ?? "permission.answer"
         let keys = ["decision", "nonce"]
+        let acting = actingDevice(request, action: action, target: nil, argKeys: keys)
+        guard let device = acting.device else { return acting.refusal }
+        let now = clock()
+        devices.touch(device.id, now: now)
         guard actionSettings().allowPermissionAnswers, answerApproval != nil else {
             return refuse(403, "answering permission requests from a device is off on the Mac",
                           device: device, action: action, target: nil, code: "feature_off", argKeys: keys)
@@ -301,12 +367,13 @@ extension CompanionBridge {
 
     /// `POST /v1/sessions/{sessionID}/reply`.
     func replyRoute(_ request: CompanionHTTPRequest, sessionID raw: String) -> CompanionHTTPResponse {
-        guard let device = authenticate(request) else { return .error(401, "unauthorized") }
-        let now = clock()
-        devices.touch(device.id, now: now)
         let action = "session.reply"
         let keys = ["nonce", "presetID"]
         let target = UUID(uuidString: raw)?.uuidString
+        let acting = actingDevice(request, action: action, target: target, argKeys: keys)
+        guard let device = acting.device else { return acting.refusal }
+        let now = clock()
+        devices.touch(device.id, now: now)
         guard actionSettings().allowQuickReplies, sendReply != nil else {
             return refuse(403, "quick replies from a device are off on the Mac", device: device, action: action,
                           target: target, code: "feature_off", argKeys: keys)
@@ -339,11 +406,14 @@ extension CompanionBridge {
             return refuse(404, "no such session", device: device, action: action, target: nil,
                           code: "unknown_session", argKeys: keys)
         }
-        switch sendReply(sessionID, text) {
+        switch sendReply(sessionID, text, device.id) {
         case .sent:
             record(CompanionAuditEntry(deviceID: device.id, action: action, target: target, decision: "allow",
                                        argKeys: keys, detail: "preset=\(preset.id)"))
             return .json(202, CompanionActionResponse(state: "sent"))
+        case .inFlight:
+            return refuse(409, "a reply to this session is already on its way", device: device, action: action,
+                          target: target, code: "reply_in_flight", argKeys: keys)
         case .notWaiting:
             return refuse(409, "the session is not waiting for input", device: device, action: action,
                           target: target, code: "not_waiting", argKeys: keys)
@@ -376,18 +446,41 @@ extension CompanionRateLimiter {
 /// be sent"; anything else is the reason it may not.
 ///
 /// Only a running session whose status is exactly *waiting for input*, with
-/// no permission request open and its input ready. A terminal agent showing a
-/// permission prompt must never get a reply: the Return that ends it would
-/// pick the prompt's default answer.
+/// no permission request open and its input ready — and only where that
+/// status can be trusted to mean a plain prompt:
+///
+/// - `permissionSignal`: the agent reports when it waits on a permission
+///   answer. One that never does (Antigravity) can show "waiting for input"
+///   while its own permission prompt is on screen, and the Return that ends a
+///   reply would pick that prompt's default answer.
+/// - `inputPrompt`: positive evidence the agent is at its plain input prompt
+///   (Claude Code's `idle_prompt` notification, or a structured session's own
+///   protocol), not a notification that merely mentions waiting.
+///
+/// A terminal agent showing a permission prompt must never get a reply.
 enum CompanionReplyEligibility {
     static func decide(
         running: Bool,
         status: AgentSessionStatus,
         hasPendingApproval: Bool,
-        ready: Bool
+        ready: Bool,
+        permissionSignal: Bool,
+        inputPrompt: Bool
     ) -> CompanionReplyOutcome {
         guard running else { return .notRunning }
-        guard status == .waitingForInput, !hasPendingApproval, ready else { return .notWaiting }
+        guard status == .waitingForInput, !hasPendingApproval, ready, permissionSignal, inputPrompt else {
+            return .notWaiting
+        }
         return .sent
+    }
+
+    /// Whether a session's "waiting for input" can be trusted not to hide a
+    /// permission prompt. A structured session asks Uncoil for permission, so
+    /// its approvals are visible; a terminal session only when its agent
+    /// reports through hooks *and* reports permission waits.
+    static func hasReliablePermissionSignal(_ provider: AgentProvider, structured: Bool) -> Bool {
+        if structured { return true }
+        let descriptor = provider.descriptor
+        return descriptor.statusSource == .hooks && descriptor.reportsPermissionWaits
     }
 }

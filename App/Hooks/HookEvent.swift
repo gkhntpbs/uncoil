@@ -38,6 +38,9 @@ struct HookEvent {
     let cwd: String?
     let toolName: String?
     let message: String?
+    /// Claude Code's `notification_type` on a `Notification` event
+    /// (`permission_prompt`, `idle_prompt`, …), when the build sends one.
+    let notificationType: String?
     let prompt: String?
     /// Reported by the agent when its payload carries it. Claude Code does not
     /// send these on every event and older builds send neither, so both stay
@@ -74,6 +77,7 @@ struct HookEvent {
         cwd = object["cwd"] as? String
         toolName = object["tool_name"] as? String
         message = object["message"] as? String
+        notificationType = object["notification_type"] as? String
         // `prompt` is Claude Code's name for it, `user_message` is Hermes'.
         // This is what names a session after the first thing asked of it, so a
         // provider whose key was not read here would keep "new session" forever.
@@ -101,11 +105,33 @@ struct HookEvent {
             ?? (object["tool"] as? [String: Any])?["name"] as? String
             ?? object["matcher"] as? String
         message = object["message"] as? String
+        notificationType = nil
         prompt = kind == .preInvocation ? object["lastUserInput"] as? String : nil
         model = object["modelName"] as? String
         permissionMode = nil
         agentID = nil
         fullyIdle = object["fullyIdle"] as? Bool
         transcriptPath = object["transcriptPath"] as? String
+    }
+}
+
+/// Whether a Claude Code `Notification` is positive evidence that the agent
+/// sits at its plain input prompt — the only state a reply from a device may
+/// be typed into.
+///
+/// The sidebar classifies notifications by the words in them ("permission",
+/// "waiting"), which is fine for showing attention and not enough for typing:
+/// any notification that happens to say "waiting" would pass. Here only the
+/// notification Claude Code sends when it is idle at its prompt counts — its
+/// `idle_prompt` type, or, from a build that sends no type, its exact
+/// message. Anything else is ambiguous, and ambiguous is no.
+enum ClaudeInputPromptEvidence {
+    static let idlePromptType = "idle_prompt"
+    static let idlePromptMessage = "claude is waiting for your input"
+
+    static func isPlainInputPrompt(message: String?, type: String?) -> Bool {
+        if let type { return type == idlePromptType }
+        guard let message else { return false }
+        return message.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == idlePromptMessage
     }
 }

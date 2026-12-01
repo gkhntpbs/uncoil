@@ -39,6 +39,9 @@ final class AppServices {
     private var activationObserver: NSObjectProtocol?
     private var companionObservation: AnyCancellable?
     private var companionUsageObservation: AnyCancellable?
+    private var companionReplyObservation: AnyCancellable?
+    /// Delivers device replies one per session, re-checked at each step.
+    private var companionReplies: CompanionReplyCoordinator?
 
     /// One notion of "seen", shared by the sidebar, the Attention Center, the
     /// Dock badge and the notification policy's visible-session filter.
@@ -202,8 +205,10 @@ final class AppServices {
     ///   through `respond(toApproval:)`, the call the approval panel uses. A
     ///   terminal session asks in its own interface, which nothing here types
     ///   into, so its requests are listed as "answer on the Mac";
-    /// - send a preset reply to a session waiting for input — through
-    ///   `TerminalRegistry.submitText`, the prompt bar's own path.
+    /// - send a preset reply to a session waiting for input — the prompt
+    ///   bar's own input path, one reply per session at a time, with the
+    ///   session's state checked again before the text and before Enter
+    ///   (`CompanionReplyCoordinator`).
     ///
     /// Every decision goes to the control plane's audit log, with the device.
     private func startCompanionActions(
@@ -239,7 +244,8 @@ final class AppServices {
             guard let sessionStore else { return [] }
             return sessionStore.codexApprovals.compactMap { id, request in
                 guard sessionStore.status(of: id) == .waitingForPermission, structuredControl(id) != nil else { return nil }
-                return CompanionPendingApproval(sessionID: id, approvalID: request.id, decisions: request.availableDecisions)
+                return CompanionPendingApproval(sessionID: id, approvalID: request.id, decisions: request.availableDecisions,
+                                                summary: CompanionApprovalSummary.make(title: request.title, detail: request.detail))
             }
         }
         bridge.answerApproval = { [weak sessionStore] approval, decision in
@@ -247,26 +253,87 @@ final class AppServices {
                   let control = structuredControl(approval.sessionID) else { return false }
             return control.respond(toApproval: approval.approvalID, decision: decision)
         }
-        let replyTarget: @MainActor (UUID) -> (record: SessionRecord, outcome: CompanionReplyOutcome)? = { [weak projectStore, weak sessionStore] id in
+        // Whether a reply may go to a session now — evaluated afresh on every
+        // call, which the coordinator makes when the request arrives, again
+        // right before the text is typed, and again right before Enter.
+        let eligibility: @MainActor (UUID) -> CompanionReplyOutcome = { [weak projectStore, weak sessionStore] id in
             guard let projectStore, let sessionStore,
-                  let record = projectStore.sessions.first(where: { $0.id == id }) else { return nil }
-            let running = registry.hasTerminal(for: id) || RuntimeClient.shared.isAlive(sid: id)
-            let outcome = CompanionReplyEligibility.decide(
+                  let record = projectStore.sessions.first(where: { $0.id == id }) else { return .unknownSession }
+            let structured = registry.isStructured(id)
+            // The process must be alive: a dead session's terminal can still
+            // be on screen as scrollback. (Agents are launched with `exec`, so
+            // the agent *is* the session's process; when it exits there is no
+            // shell left behind to type into.)
+            let running = !registry.isDead(id)
+                && (structured || registry.hasTerminal(for: id) || RuntimeClient.shared.isAlive(sid: id))
+            return CompanionReplyEligibility.decide(
                 running: running,
                 status: sessionStore.status(of: id),
                 hasPendingApproval: sessionStore.codexApprovals[id] != nil,
-                ready: running && registry.control(for: id, provider: record.provider).isReady
+                ready: running && registry.control(for: id, provider: record.provider).isReady,
+                permissionSignal: CompanionReplyEligibility.hasReliablePermissionSignal(record.provider, structured: structured),
+                inputPrompt: structured || sessionStore.isAtPlainInputPrompt(id)
             )
-            return (record, outcome)
         }
-        bridge.canReply = { id in replyTarget(id)?.outcome == .sent }
-        bridge.sendReply = { id, text in
-            guard let target = replyTarget(id) else { return .unknownSession }
-            guard target.outcome == .sent else { return target.outcome }
-            Task { @MainActor in
-                await registry.submitText(text, for: id, provider: target.record.provider, namesTheSession: false)
+        let replies = CompanionReplyCoordinator(
+            eligibility: eligibility,
+            status: { [weak sessionStore] id in sessionStore?.status(of: id) ?? .unknown },
+            steps: { [weak projectStore] id, text in
+                guard let record = projectStore?.sessions.first(where: { $0.id == id }) else { return nil }
+                let provider = record.provider
+                if registry.isStructured(id) {
+                    // A structured turn: no keystrokes, nothing for a prompt
+                    // to misread. The coordinator still re-checks first.
+                    return CompanionReplyDelivery.Steps(
+                        waitUntilReady: {},
+                        typeText: {},
+                        settle: {},
+                        pressEnter: {
+                            Task { @MainActor in
+                                await registry.submitText(text, for: id, provider: provider, namesTheSession: false)
+                            }
+                        }
+                    )
+                }
+                // The terminal path the prompt bar takes (`PTYAgentSessionControl.submit`),
+                // split so the state can be checked between its steps. The
+                // text is one sanitized line: nothing for bracketed paste.
+                let runtime = RuntimeClient.shared
+                let parts = RuntimeClient.submissionParts(text, provider: provider)
+                return CompanionReplyDelivery.Steps(
+                    waitUntilReady: { await runtime.waitUntilInputReady(sid: id, provider: provider) },
+                    typeText: { runtime.sendText(parts[0], sid: id) },
+                    settle: { try? await Task.sleep(nanoseconds: 300_000_000) },
+                    pressEnter: { runtime.sendText(parts[1], sid: id) }
+                )
             }
-            return .sent
+        )
+        replies.onAborted = { session, device, stage in
+            audit.record(
+                requestID: UUID().uuidString,
+                callerSessionID: nil,
+                capability: "companion",
+                action: "session.reply",
+                target: session.uuidString,
+                decision: "error",
+                errorCode: "aborted_state_changed",
+                argKeys: [],
+                deviceID: device.uuidString,
+                detail: "stage=\(stage)"
+            )
+        }
+        companionReplies = replies
+        companionReplyObservation = sessionStore.$statuses
+            .receive(on: DispatchQueue.main)
+            .sink { [weak replies] _ in
+                MainActor.assumeIsolated {
+                    guard let replies else { return }
+                    for id in replies.inFlightSessions { replies.statusChanged(id) }
+                }
+            }
+        bridge.canReply = { [weak replies] id in replies?.canReply(id) ?? false }
+        bridge.sendReply = { [weak replies] id, text, device in
+            replies?.send(id, text: text, device: device) ?? .unknownSession
         }
     }
 

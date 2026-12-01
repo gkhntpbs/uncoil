@@ -75,11 +75,23 @@ struct CompanionQuickReply: Codable, Equatable, Hashable, Identifiable, Sendable
         CompanionQuickReply(id: "stop", text: "stop"),
     ]
 
+    /// At most this many Unicode scalars: `maxLength` counts what a person
+    /// sees, and one visible character can carry any number of scalars.
+    static let maxScalars = 80
+    /// At most this many combining marks on one character. Real scripts
+    /// stack two or three; a pile of them is a rendering attack, not a reply.
+    static let maxMarksPerCharacter = 4
+
     /// The text as it may be sent, or nil: trimmed, one line, no control or
-    /// format characters, at most `maxLength` characters, not empty.
+    /// format characters, at most `maxLength` characters and `maxScalars`
+    /// scalars, no character buried under combining marks, not empty.
     static func sanitize(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, trimmed.count <= maxLength else { return nil }
+        guard !trimmed.isEmpty, trimmed.count <= maxLength, trimmed.unicodeScalars.count <= maxScalars else { return nil }
+        let marks: Set<Unicode.GeneralCategory> = [.nonspacingMark, .spacingMark, .enclosingMark]
+        guard !trimmed.contains(where: { character in
+            character.unicodeScalars.filter { marks.contains($0.properties.generalCategory) }.count > maxMarksPerCharacter
+        }) else { return nil }
         let refused: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator,
                                                      .surrogate, .privateUse, .unassigned]
         guard !trimmed.unicodeScalars.contains(where: { refused.contains($0.properties.generalCategory) }) else {

@@ -83,7 +83,7 @@ final class CompanionSimulatorHarnessTests: XCTestCase {
                 return true
             }
             bridge.canReply = { waiting.contains($0) && $0 != ids[4] && $0 != ids[5] }
-            bridge.sendReply = { id, text in
+            bridge.sendReply = { id, text, _ in
                 guard waiting.contains(id) else { return .notWaiting }
                 waiting.remove(id)
                 write("REPLY session=\(id.uuidString) text=\(text)")

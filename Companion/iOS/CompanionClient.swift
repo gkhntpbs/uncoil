@@ -147,7 +147,9 @@ final class CompanionClient: ObservableObject {
         let answer: CompanionPairResponse
         do {
             answer = try await CompanionBridgeClient.requestWatchToken(
-                host: found.host, port: found.port, token: token, deviceName: nil, session: session
+                host: found.host, port: found.port,
+                credential: CompanionCredential(deviceID: mac.deviceID, token: token),
+                deviceName: nil, session: session
             )
         } catch CompanionLinkError.unauthorized {
             state = .unauthorized

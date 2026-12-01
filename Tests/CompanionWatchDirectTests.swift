@@ -414,7 +414,8 @@ final class CompanionWatchLoopbackTests: XCTestCase {
         let phone = try await CompanionBridgeClient.pair(host: "127.0.0.1", port: port, code: try XCTUnwrap(bridge.pairing.code),
                                                          deviceName: "Phone", kind: .iphone, session: session)
         XCTAssertEqual(bridge.devices.devices.first?.kind, .iphone)
-        let watch = try await CompanionBridgeClient.requestWatchToken(host: "127.0.0.1", port: port, token: phone.token,
+        let watch = try await CompanionBridgeClient.requestWatchToken(host: "127.0.0.1", port: port,
+                credential: CompanionCredential(deviceID: phone.deviceID, token: phone.token),
                                                                       deviceName: nil, session: session)
         XCTAssertEqual(bridge.devices.devices.map(\.kind), [.iphone, .watch])
 
@@ -434,7 +435,8 @@ final class CompanionWatchLoopbackTests: XCTestCase {
         try await waitUntil { !received.isEmpty }
 
         do {
-            _ = try await CompanionBridgeClient.requestWatchToken(host: "127.0.0.1", port: port, token: watch.token,
+            _ = try await CompanionBridgeClient.requestWatchToken(host: "127.0.0.1", port: port,
+                credential: CompanionCredential(deviceID: watch.deviceID, token: watch.token),
                                                                   deviceName: nil, session: session)
             XCTFail("a watch token cannot ask for another")
         } catch CompanionLinkError.http(let status, _) {

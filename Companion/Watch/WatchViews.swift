@@ -42,12 +42,16 @@ struct WatchRootView: View {
             titleVisibility: .visible
         ) {
             Button("Allow") {
-                if let id = model.confirmAllow { Task { await model.answer(sessionID: id, decision: .allow) } }
+                if let target = model.confirmAllow { Task { await model.answer(target, decision: .allow) } }
                 model.confirmAllow = nil
             }
             Button("Cancel", role: .cancel) { model.confirmAllow = nil }
         } message: {
-            Text(model.confirmAllow.flatMap { model.pending($0) }.map(WatchPendingText.detail) ?? "The agent goes ahead once.")
+            if let target = model.confirmAllow {
+                Text(target.confirmation(session: model.pending(target.sessionID).map(WatchPendingText.detail) ?? "A session in Uncoil"))
+            } else {
+                Text("The agent goes ahead once.")
+            }
         }
         #if DEBUG
         .modifier(WatchAutomationEnvironment())
@@ -233,7 +237,9 @@ enum WatchPendingText {
 struct WatchPendingRow: View {
     @EnvironmentObject private var model: WatchModel
     let item: CompanionAttentionItem
-    @State private var confirm = false
+    /// The request Allow was tapped on, held from the tap: a status refresh
+    /// while the confirmation is up must not swap in another request.
+    @State private var confirming: CompanionPermissionTarget?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -264,29 +270,39 @@ struct WatchPendingRow: View {
                 .frame(width: 3)
                 .padding(.vertical, 6)
         }
-        .confirmationDialog("Allow this request?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Allow") { Task { await model.answer(sessionID: item.sessionID, decision: .allow) } }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog(
+            "Allow this request?",
+            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Allow") {
+                if let held = confirming { Task { await model.answer(held, decision: .allow) } }
+                confirming = nil
+            }
+            Button("Cancel", role: .cancel) { confirming = nil }
         } message: {
-            Text("\(WatchPendingText.detail(item)). The agent goes ahead once.")
+            Text(confirming?.confirmation(session: WatchPendingText.detail(item)) ?? "\(WatchPendingText.detail(item)). The agent goes ahead once.")
         }
     }
 
     private var busy: Bool { model.feedback[item.sessionID] == .working }
 
+    /// The request this row shows, bound to its handle now.
+    private var target: CompanionPermissionTarget? { CompanionPermissionTarget(item: item) }
+
     @ViewBuilder
     private var actions: some View {
         if item.kind == .permission {
-            if item.requestID != nil, model.offers(CompanionWire.capabilityPermissions) {
+            if let target, model.offers(CompanionWire.capabilityPermissions) {
                 HStack(spacing: 4) {
                     Button(role: .destructive) {
-                        Task { await model.answer(sessionID: item.sessionID, decision: .deny) }
+                        Task { await model.answer(target, decision: .deny) }
                     } label: {
                         Text("Deny").frame(maxWidth: .infinity)
                     }
                     .accessibilityIdentifier("watch.permission.deny")
                     Button {
-                        confirm = true
+                        confirming = target
                     } label: {
                         Text("Allow").frame(maxWidth: .infinity)
                     }

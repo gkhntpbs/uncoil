@@ -111,9 +111,10 @@ final class CompanionBridge: ObservableObject {
     var answerApproval: ((CompanionPendingApproval, String) -> Bool)?
     /// Whether a preset reply could go to this session now.
     var canReply: (UUID) -> Bool = { _ in false }
-    /// Sends a preset's text to a session through the app's own input path.
-    /// Nil leaves the feature unavailable.
-    var sendReply: ((UUID, String) -> CompanionReplyOutcome)?
+    /// Sends a preset's text to a session through the app's own input path,
+    /// on behalf of a device (for the audit log of a delivery that was
+    /// called off). Nil leaves the feature unavailable.
+    var sendReply: ((_ sessionID: UUID, _ text: String, _ deviceID: UUID) -> CompanionReplyOutcome)?
     /// Where action decisions are written (the app's audit log).
     var audit: (CompanionAuditEntry) -> Void = { _ in }
     lazy var macName: String = Host.current().localizedName ?? "Mac"
@@ -132,14 +133,23 @@ final class CompanionBridge: ObservableObject {
     /// 128 bits or more, but nobody gets to guess at line rate either.
     private var pairPollMissLimiter = CompanionRateLimiter(limit: 30, window: 60)
     private var pairRequestTimers: [UUID: Timer] = [:]
+    /// Per device only: the planner's `minimumGap` already bounds how often
+    /// any account is read, so an overall limit would only let one device
+    /// lock the others out.
     var usageRefreshLimiter = CompanionRateLimiter(limit: 1, window: usageRefreshInterval)
-    var usageRefreshGlobalLimiter = CompanionRateLimiter(limit: 1, window: usageRefreshInterval)
     var permissionLimiter = CompanionRateLimiter(limit: permissionLimit, window: 60)
     var permissionGlobalLimiter = CompanionRateLimiter(limit: permissionGlobalLimit, window: 60)
     var replyLimiter = CompanionRateLimiter(limit: replyLimit, window: 60)
     var replyGlobalLimiter = CompanionRateLimiter(limit: replyGlobalLimit, window: 60)
     var permissionLedger = CompanionPermissionLedger()
     var nonceLedger = CompanionNonceLedger()
+    /// Nonces of signed requests (`CompanionRequestAuth.swift`).
+    var signatureNonces = CompanionSignatureNonceLedger()
+    /// Bounds how many refusals per device reach the audit log.
+    var auditThrottle = CompanionAuditThrottle()
+    /// Every byte a connection received, before parsing — for the loopback
+    /// test that proves a token never crosses the network. Nil in the app.
+    var rawRequestTap: ((Data) -> Void)?
     private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String)] = [:]
     private var ring: [(seq: Int, frame: String)] = []
     private var sequence = 0
@@ -293,7 +303,8 @@ final class CompanionBridge: ObservableObject {
         case ("POST", CompanionWire.pairPath):
             return .respond(pair(request, remote: remote))
         case ("GET", CompanionWire.statusPath):
-            guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
+            let auth = authorize(request)
+            guard let device = auth.device else { return .respond(auth.failure) }
             devices.touch(device.id, now: clock())
             let redact = redactDetails()
             let granted = capabilities(for: device)
@@ -309,12 +320,14 @@ final class CompanionBridge: ObservableObject {
                     ? actionSettings().quickReplyPresets : nil
             )))
         case ("GET", CompanionWire.usagePath):
-            guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
+            let auth = authorize(request)
+            guard let device = auth.device else { return .respond(auth.failure) }
             guard let usageReport else { return .respond(.error(404, "not found")) }
             devices.touch(device.id, now: clock())
             return .respond(.json(200, usageReport(redactDetails())))
         case ("GET", CompanionWire.eventsPath):
-            guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
+            let auth = authorize(request)
+            guard let device = auth.device else { return .respond(auth.failure) }
             let kind = Self.clientKind(request.header(CompanionWire.clientHeader))
             // The stream this one replaces does not count: after a network
             // change the phone's old stream is often still half-open here.
@@ -325,7 +338,8 @@ final class CompanionBridge: ObservableObject {
             devices.touch(device.id, now: clock())
             return .stream(deviceID: device.id, lastEventID: request.header("last-event-id"), client: kind)
         case ("POST", CompanionWire.presencePath):
-            guard let device = authenticate(request) else { return .respond(.error(401, "unauthorized")) }
+            let auth = authorize(request)
+            guard let device = auth.device else { return .respond(auth.failure) }
             guard let body = try? CompanionWire.makeDecoder().decode(CompanionPresence.self, from: request.body) else {
                 return .respond(.error(400, "expected {\"watchPaired\", \"watchAppInstalled\", \"watchReachable\", \"appState\"}"))
             }
@@ -410,7 +424,8 @@ final class CompanionBridge: ObservableObject {
     /// and asking again replaces the watch that iPhone asked for before. The
     /// new device is a watch of its own in the list, revoked on its own.
     private func watchToken(_ request: CompanionHTTPRequest) -> CompanionHTTPResponse {
-        guard let parent = authenticate(request) else { return .error(401, "unauthorized") }
+        let auth = authorize(request)
+        guard let parent = auth.device else { return auth.failure }
         guard parent.kind == .iphone else { return .error(403, "only a paired iPhone can ask for a watch token") }
         let now = clock()
         guard watchTokenLimiter.allow(parent.id.uuidString, now: now) else {
@@ -596,10 +611,6 @@ final class CompanionBridge: ObservableObject {
         }
     }
 
-    func authenticate(_ request: CompanionHTTPRequest) -> CompanionDevice? {
-        guard let token = request.bearerToken else { return nil }
-        return devices.authenticate(token: token)
-    }
 
     private func pair(_ request: CompanionHTTPRequest, remote: String) -> CompanionHTTPResponse {
         let now = clock()

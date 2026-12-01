@@ -117,7 +117,14 @@ extension SessionStore {
                     prefs: prefs
                 )
             } else if message.localizedCaseInsensitiveContains("waiting") {
-                setStatus(.waitingForInput, detail: message, for: sessionID)
+                if setStatus(.waitingForInput, detail: message, for: sessionID) {
+                    // What the sidebar shows is unchanged; whether a reply
+                    // from a device may be typed here needs more than a word.
+                    setInputPromptEvidence(
+                        ClaudeInputPromptEvidence.isPlainInputPrompt(message: event.message, type: event.notificationType),
+                        for: sessionID
+                    )
+                }
                 notify(
                     .input,
                     title: project.name,

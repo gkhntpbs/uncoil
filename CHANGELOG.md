@@ -26,7 +26,7 @@ the Edge builds at `/edge/`, straight from the signed feed.
   with its progress and how long ago the newest figures were read. The Mac
   reads only the accounts its own refresh policy allows now — an account whose
   sign-in was refused, or that keeps failing, waits as it would anyway — at
-  most once a minute.
+  most once a minute per device.
 - Answer permission requests from the Apple Watch: Allow (confirmed first) or
   Deny on a request, on the watch and on its notification. Off by default:
   turn on "Allow the watch to answer permission requests" in Settings ›
@@ -212,6 +212,41 @@ the Edge builds at `/edge/`, straight from the signed feed.
   time with the rows.
 - Uncoil Auto's agents no longer mark their rows while a conversation is
   driving them, unless "Mark sessions Uncoil Auto is driving" is on.
+
+### Security
+
+- The watch, the iPhone app and its background delivery no longer send their
+  pairing token over the network. Every request is signed instead (HMAC-SHA256
+  over the method, path, time, a single-use nonce and the body, with a key
+  derived from the token), so someone reading the Wi-Fi traffic cannot act as
+  the device. Answering a permission request, sending a quick reply and
+  refreshing usage from a device now require a signed request; an older app
+  that still sends its token can keep reading, but cannot act until it is
+  updated. Devices that are already paired keep working without pairing
+  again — but a token is still handed over in the clear once, when a device
+  pairs, so pair on a network you trust. Update Uncoil on the Mac and on the
+  devices together: an updated watch or iPhone does not connect to an older
+  Mac.
+- Quick replies from the watch can no longer land on a permission prompt. A
+  reply used to be checked once, when it arrived, and typed seconds later; a
+  second reply, or a turn started at the Mac in the meantime, could put a
+  permission prompt on screen whose default (allow) the reply's Return would
+  pick. Now a session takes one reply at a time, and the Mac checks the
+  session again right before typing and right before Return, calling the
+  reply off (and noting it in the audit log) if anything changed. Replies are
+  only offered where "waiting for input" can be trusted: agents that report
+  permission waits (not Antigravity), at Claude Code's own idle prompt, with
+  the agent still running.
+- Allow and Deny on the watch answer exactly the request they were shown for.
+  They used to answer whatever that session had pending at the moment of the
+  tap, which after an answer at the Mac could be a request never shown on the
+  watch; that now says "No longer waiting". The Allow confirmation shows what
+  the agent asks to do (the tool and command, shortened) when the Mac has it
+  and names are not hidden.
+- A device that keeps sending refused requests can no longer grow the audit
+  log without bound: ten refusals a minute per device are written, the rest
+  counted in one line. Quick-reply presets are also bounded in Unicode
+  scalars and refuse stacks of combining marks.
 
 ### Fixed
 

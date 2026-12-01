@@ -270,6 +270,11 @@ struct CompanionAttentionItem: Codable, Equatable, Sendable {
     /// A session waiting for input that this device may send a preset reply
     /// to. Absent (or false) otherwise.
     var canReply: Bool? = nil
+    /// With `requestID` only: what the agent asks to do, as the Mac's
+    /// approval panel has it (the tool and its command), one sanitized line
+    /// of at most 80 characters. Absent when the Mac has no such text or
+    /// hides names.
+    var requestSummary: String? = nil
 }
 
 /// `GET /v1/status` body.

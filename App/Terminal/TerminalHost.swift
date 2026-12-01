@@ -36,6 +36,12 @@ final class TerminalRegistry {
         terminals[recordID] != nil
     }
 
+    /// Whether the session's process ended. Its terminal may still be kept as
+    /// a scrollback snapshot (`hasTerminal`), but nothing reads its input.
+    func isDead(_ recordID: UUID) -> Bool {
+        deadSessions.contains(recordID)
+    }
+
     func markDead(_ recordID: UUID) {
         deadSessions.insert(recordID)
         CodexThreadTracker.shared.stop(recordID)

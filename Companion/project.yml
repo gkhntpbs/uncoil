@@ -3,7 +3,7 @@
 # A project of its own, next to the Mac app's rather than inside it: the root
 # project.yml is the single source of the Mac app's version, and the release
 # scripts read it. The two share the wire contract and the client in
-# ../Shared/ (CompanionProtocol, CompanionReconnect, CompanionLink), which the
+# ../Shared/ (CompanionProtocol, CompanionReconnect, CompanionLink, CompanionSigning), which the
 # Mac's unit suite runs against the real bridge.
 #
 # The Apple Watch app connects to the Mac itself (URLSession over Wi-Fi); the
@@ -57,6 +57,7 @@ targets:
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
       - path: ../Shared/CompanionLink.swift
+      - path: ../Shared/CompanionSigning.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
     dependencies:
@@ -104,6 +105,7 @@ targets:
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
       - path: ../Shared/CompanionLink.swift
+      - path: ../Shared/CompanionSigning.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion.push
@@ -126,6 +128,7 @@ targets:
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
       - path: ../Shared/CompanionLink.swift
+      - path: ../Shared/CompanionSigning.swift
       # Find Mac: the subnet scan and pairing by approval.
       - path: ../Shared/CompanionScan.swift
       - path: ../Shared/CompanionAutoPair.swift

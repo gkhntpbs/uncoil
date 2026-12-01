@@ -1368,12 +1368,32 @@ final class SessionStore: ObservableObject {
         // on every event.
         let previous = self.status(of: recordID)
         if statuses[recordID] != status {
+            plainInputPrompt.remove(recordID)
             statuses[recordID] = status
             recordStatusOccurrence(status, previous: previous, for: recordID)
             recomputeAttentionBudget()
         }
         if details[recordID] != detail { details[recordID] = detail }
         return true
+    }
+
+    /// Sessions whose "waiting for input" came with positive evidence of a
+    /// plain input prompt (`ClaudeInputPromptEvidence`). Any status change
+    /// clears it; only a reply from a device reads it.
+    private(set) var plainInputPrompt: Set<UUID> = []
+
+    /// Records whether the current "waiting for input" is a plain prompt.
+    /// Ignored for any other status.
+    func setInputPromptEvidence(_ confirmed: Bool, for recordID: UUID) {
+        guard confirmed, status(of: recordID) == .waitingForInput else {
+            plainInputPrompt.remove(recordID)
+            return
+        }
+        plainInputPrompt.insert(recordID)
+    }
+
+    func isAtPlainInputPrompt(_ recordID: UUID) -> Bool {
+        status(of: recordID) == .waitingForInput && plainInputPrompt.contains(recordID)
     }
 
     func setCodexAuthentication(_ state: CodexAuthenticationState, for recordID: UUID) {

@@ -60,8 +60,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     /// What became of the last answer or reply, per session.
     @Published private(set) var feedback: [String: CompanionActionFeedback] = [:]
     /// A permission request whose notification's Allow was tapped: the app
-    /// opened, and asks once more before allowing.
-    @Published var confirmAllow: String?
+    /// opened, and asks once more before allowing — that request, by its
+    /// handle, never whatever is pending in the session by then.
+    @Published var confirmAllow: CompanionPermissionTarget?
     @Published private(set) var isActive = true
     /// The Mac's attention snapshot, as last read. Kept while disconnected
     /// and shown dimmed: the last known state, not the current one.
@@ -200,8 +201,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         startRefreshTicker()
         Task {
             do {
-                let outcome = try await link.perform { host, port, token, session in
-                    try await CompanionBridgeClient.refreshUsage(host: host, port: port, token: token, session: session)
+                let outcome = try await link.perform { host, port, credential, session in
+                    try await CompanionBridgeClient.refreshUsage(host: host, port: port, credential: credential, session: session)
                 }
                 usageRefresh.answered(outcome, now: Date())
             } catch {
@@ -227,21 +228,18 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         status?.attention.first { $0.sessionID == sessionID }
     }
 
-    /// Allows or denies a permission request. The request is looked up in
-    /// a fresh `/v1/status` first, so an answer never goes to a request that
-    /// was already answered at the Mac.
-    func answer(sessionID: String, decision: CompanionPermissionDecision) async {
+    /// Allows or denies exactly the request that was shown, by the handle
+    /// it was shown with. If that request was answered at the Mac or
+    /// withdrawn, the Mac says so (404) and nothing is answered — even when
+    /// the same session has asked something new since.
+    func answer(_ target: CompanionPermissionTarget, decision: CompanionPermissionDecision) async {
+        let sessionID = target.sessionID
         feedback[sessionID] = .working
-        await link.refreshStatus()
-        guard let requestID = pending(sessionID)?.requestID else {
-            feedback[sessionID] = .failed(pending(sessionID)?.kind == .permission
-                ? "Answer this one on the Mac" : "No longer waiting — answered or withdrawn")
-            return
-        }
         do {
-            let outcome = try await link.perform { host, port, token, session in
+            let outcome = try await link.perform { host, port, credential, session in
                 try await CompanionBridgeClient.answerPermission(
-                    requestID: requestID, decision: decision, host: host, port: port, token: token, session: session)
+                    requestID: target.requestID, decision: decision, host: host, port: port,
+                    credential: credential, session: session)
             }
             feedback[sessionID] = .permission(outcome, decision: decision)
             if case .accepted = outcome { WKInterfaceDevice.current().play(.success) }
@@ -255,9 +253,10 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     func reply(sessionID: String, preset: CompanionQuickReplyPreset) async {
         feedback[sessionID] = .working
         do {
-            let outcome = try await link.perform { host, port, token, session in
+            let outcome = try await link.perform { host, port, credential, session in
                 try await CompanionBridgeClient.sendReply(
-                    sessionID: sessionID, presetID: preset.id, host: host, port: port, token: token, session: session)
+                    sessionID: sessionID, presetID: preset.id, host: host, port: port,
+                    credential: credential, session: session)
             }
             feedback[sessionID] = .reply(outcome, text: preset.text)
             if case .accepted = outcome { WKInterfaceDevice.current().play(.success) }
@@ -380,7 +379,19 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         if events.count > WatchDefaults.maxEvents { events.removeLast(events.count - WatchDefaults.maxEvents) }
         WatchDefaults.saveEvents(events)
         playHaptic(for: event.kind)
-        postNotification(event)
+        guard event.kind == .permission, let sessionID = event.sessionID else {
+            return postNotification(event, target: nil)
+        }
+        // Bound at display time: the handle the Mac lists for this session
+        // right after the event, carried by the notification itself.
+        Task { [weak self] in
+            guard let self else { return }
+            await self.link.refreshStatus()
+            let target = self.offers(CompanionWire.capabilityPermissions)
+                ? self.pending(sessionID).flatMap(CompanionPermissionTarget.init(item:))
+                : nil
+            self.postNotification(event, target: target)
+        }
     }
 
     /// One haptic per burst: a reconnect that replays several missed events
@@ -400,16 +411,21 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
 
     /// A local notification from the watch itself, so an event is seen even
     /// when the app went inactive with the wrist down.
-    private func postNotification(_ event: CompanionEvent) {
+    private func postNotification(_ event: CompanionEvent, target: CompanionPermissionTarget?) {
         let content = UNMutableNotificationContent()
         content.title = event.kind.headline
         content.body = event.detailLine
         content.sound = .default
         content.threadIdentifier = event.projectName ?? "uncoil"
-        if let sessionID = event.sessionID { content.userInfo = [Self.sessionKey: sessionID] }
-        // Allow and Deny on the notification only when the Mac lets this
-        // watch answer; the Mac checks again when an answer comes.
-        if event.kind == .permission, offers(CompanionWire.capabilityPermissions) {
+        if let target {
+            content.userInfo = target.userInfo
+        } else if let sessionID = event.sessionID {
+            content.userInfo = [CompanionPermissionTarget.sessionKey: sessionID]
+        }
+        // Allow and Deny on the notification only for a request this watch
+        // may answer, bound to its handle; the Mac checks again when an
+        // answer comes.
+        if target != nil {
             content.categoryIdentifier = Self.permissionCategory.identifier
         }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: event.id, content: content, trigger: nil))
@@ -429,7 +445,6 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         }
     }
 
-    static let sessionKey = "sessionID"
     static let allowAction = "uncoil.allow"
     static let denyAction = "uncoil.deny"
 
@@ -449,16 +464,16 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let action = response.actionIdentifier
-        let sessionID = response.notification.request.content.userInfo[Self.sessionKey] as? String
+        let target = CompanionPermissionTarget(userInfo: response.notification.request.content.userInfo)
         Task { @MainActor in
             defer { completionHandler() }
-            guard let sessionID else { return }
+            guard let target else { return }
             switch action {
             case Self.denyAction:
                 if self.connection != .connected { self.link.wakeOrRefresh() }
-                await self.answer(sessionID: sessionID, decision: .deny)
+                await self.answer(target, decision: .deny)
             case Self.allowAction:
-                self.confirmAllow = sessionID
+                self.confirmAllow = target
             default:
                 break
             }

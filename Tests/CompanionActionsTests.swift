@@ -168,6 +168,18 @@ final class CompanionQuickReplyPresetTests: XCTestCase {
         XCTAssertEqual(CompanionQuickReply.sanitize("devam et"), "devam et")
     }
 
+    /// H3: forty visible characters can hide hundreds of scalars.
+    func testSanitizeBoundsScalarsAndCombiningMarks() {
+        let zalgo = "o" + String(repeating: "\u{0301}", count: 30)
+        XCTAssertEqual(zalgo.count, 1, "one visible character")
+        XCTAssertNil(CompanionQuickReply.sanitize(zalgo), "a combining-mark flood is refused")
+        XCTAssertNil(CompanionQuickReply.sanitize("yes" + String(repeating: "e\u{0301}\u{0302}", count: 30)),
+                     "more than \(CompanionQuickReply.maxScalars) scalars within \(CompanionQuickReply.maxLength) characters")
+        XCTAssertNotNil(CompanionQuickReply.sanitize("de\u{0301}ja\u{0300} vu"), "ordinary accents pass")
+        XCTAssertNotNil(CompanionQuickReply.sanitize("नमस्ते"), "a script that uses marks passes")
+        XCTAssertNotNil(CompanionQuickReply.sanitize("tamam, devam"))
+    }
+
     func testDefaultsAndLenientDecoding() throws {
         XCTAssertEqual(CompanionSettings().quickReplies.map(\.text), ["continue", "yes", "no", "stop"])
         XCTAssertFalse(CompanionSettings().allowPermissionAnswers, "off by default")
@@ -199,14 +211,33 @@ final class CompanionQuickReplyPresetTests: XCTestCase {
     }
 
     func testReplyEligibility() {
-        XCTAssertEqual(CompanionReplyEligibility.decide(running: true, status: .waitingForInput, hasPendingApproval: false, ready: true), .sent)
-        XCTAssertEqual(CompanionReplyEligibility.decide(running: false, status: .waitingForInput, hasPendingApproval: false, ready: true), .notRunning)
-        XCTAssertEqual(CompanionReplyEligibility.decide(running: true, status: .waitingForPermission, hasPendingApproval: false, ready: true),
-                       .notWaiting, "a terminal's permission prompt must never get a Return")
-        XCTAssertEqual(CompanionReplyEligibility.decide(running: true, status: .idle, hasPendingApproval: false, ready: true), .notWaiting)
-        XCTAssertEqual(CompanionReplyEligibility.decide(running: true, status: .running, hasPendingApproval: false, ready: true), .notWaiting)
-        XCTAssertEqual(CompanionReplyEligibility.decide(running: true, status: .waitingForInput, hasPendingApproval: true, ready: true), .notWaiting)
-        XCTAssertEqual(CompanionReplyEligibility.decide(running: true, status: .waitingForInput, hasPendingApproval: false, ready: false), .notWaiting)
+        func decide(running: Bool = true, status: AgentSessionStatus = .waitingForInput, approval: Bool = false,
+                    ready: Bool = true, signal: Bool = true, prompt: Bool = true) -> CompanionReplyOutcome {
+            CompanionReplyEligibility.decide(running: running, status: status, hasPendingApproval: approval,
+                                             ready: ready, permissionSignal: signal, inputPrompt: prompt)
+        }
+        XCTAssertEqual(decide(), .sent)
+        XCTAssertEqual(decide(running: false), .notRunning)
+        XCTAssertEqual(decide(status: .waitingForPermission), .notWaiting, "a terminal's permission prompt must never get a Return")
+        XCTAssertEqual(decide(status: .idle), .notWaiting)
+        XCTAssertEqual(decide(status: .running), .notWaiting)
+        XCTAssertEqual(decide(approval: true), .notWaiting)
+        XCTAssertEqual(decide(ready: false), .notWaiting)
+        XCTAssertEqual(decide(signal: false), .notWaiting, "no permission signal: waiting for input may hide a prompt")
+        XCTAssertEqual(decide(prompt: false), .notWaiting, "no positive evidence of a plain input prompt")
+    }
+
+    /// F1: Antigravity never reports a permission wait, so its "waiting for
+    /// input" can hide one; terminal sessions without hooks report nothing.
+    func testOnlyAgentsWithAPermissionSignalMayGetReplies() {
+        XCTAssertTrue(CompanionReplyEligibility.hasReliablePermissionSignal(.claude, structured: false))
+        XCTAssertFalse(CompanionReplyEligibility.hasReliablePermissionSignal(.antigravity, structured: false))
+        for provider in [AgentProvider.gemini, .opencode, .grok, .hermes, .cursor, .terminal] {
+            XCTAssertFalse(CompanionReplyEligibility.hasReliablePermissionSignal(provider, structured: false), "\(provider)")
+        }
+        XCTAssertTrue(CompanionReplyEligibility.hasReliablePermissionSignal(.codex, structured: true),
+                      "a structured session asks Uncoil itself")
+        XCTAssertTrue(CompanionReplyEligibility.hasReliablePermissionSignal(.uncoil, structured: true))
     }
 
     func testDecisionMappingNeverAllowsForTheSession() {
@@ -268,7 +299,7 @@ final class CompanionActionRouteTests: XCTestCase {
             return true
         }
         bridge.canReply = { [unowned self] id in id == inputSession }
-        bridge.sendReply = { [unowned self] id, text in
+        bridge.sendReply = { [unowned self] id, text, _ in
             if replyOutcome == .sent { replies.append((id, text)) }
             return replyOutcome
         }
@@ -284,10 +315,24 @@ final class CompanionActionRouteTests: XCTestCase {
         return (bridge.devices.devices.first { $0.id == device.id }!, token)
     }
 
-    private func post(_ bridge: CompanionBridge, _ path: String, token: String?, body: Any?) -> CompanionHTTPResponse {
+    /// Sends a request signed as the device whose token it is — what every
+    /// current client does — or, with `bearer`, the way older clients did.
+    private func post(_ bridge: CompanionBridge, _ path: String, token: String?, body: Any?,
+                      bearer: Bool = false) -> CompanionHTTPResponse {
         var headers: [String: String] = [:]
-        if let token { headers["authorization"] = "Bearer \(token)" }
         let data = body.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        if let token {
+            if bearer {
+                headers["authorization"] = "Bearer \(token)"
+            } else {
+                let id = bridge.devices.devices.first { $0.tokenHash == CompanionSecurity.hash(token: token) }?.id
+                    ?? UUID()
+                let signed = CompanionSigning.headers(
+                    credential: CompanionCredential(deviceID: id.uuidString, token: token),
+                    method: "POST", path: path, body: data, now: now)
+                for (name, value) in signed { headers[name.lowercased()] = value }
+            }
+        }
         guard case .respond(let response) = bridge.route(
             CompanionHTTPRequest(method: "POST", path: path, headers: headers, body: data), remote: "10.0.0.5"
         ) else { XCTFail("expected a response"); return CompanionHTTPResponse(status: 0) }
@@ -324,7 +369,9 @@ final class CompanionActionRouteTests: XCTestCase {
         XCTAssertEqual(refreshes, 1)
     }
 
-    func testUsageRefreshIsLimitedPerDeviceAndOverall() throws {
+    /// F5: one device's refresh does not lock the others out; the
+    /// planner's minimum gap is what bounds the provider reads.
+    func testUsageRefreshIsLimitedPerDeviceOnly() throws {
         let bridge = makeBridge()
         bridge.refreshUsage = { [unowned self] in refreshes += 1; return 1 }
         let (_, first) = try device(bridge)
@@ -334,12 +381,13 @@ final class CompanionActionRouteTests: XCTestCase {
         let limited = post(bridge, "/v1/usage/refresh", token: first, body: [:])
         XCTAssertEqual(limited.status, 429)
         XCTAssertEqual(limited.headers.first { $0.0 == "Retry-After" }?.1, "40")
-        XCTAssertEqual(post(bridge, "/v1/usage/refresh", token: second, body: [:]).status, 429, "the global bound too")
-        XCTAssertEqual(refreshes, 1)
-        now = t0.addingTimeInterval(61)
-        XCTAssertEqual(post(bridge, "/v1/usage/refresh", token: second, body: [:]).status, 202)
+        XCTAssertEqual(post(bridge, "/v1/usage/refresh", token: second, body: [:]).status, 202,
+                       "another device is not starved by the first")
         XCTAssertEqual(refreshes, 2)
-        XCTAssertEqual(audit.map(\.decision), ["allow", "deny", "deny", "allow"])
+        now = t0.addingTimeInterval(61)
+        XCTAssertEqual(post(bridge, "/v1/usage/refresh", token: first, body: [:]).status, 202)
+        XCTAssertEqual(refreshes, 3)
+        XCTAssertEqual(audit.map(\.decision), ["allow", "deny", "allow", "allow"])
     }
 
     // Permissions: gating
@@ -469,7 +517,13 @@ final class CompanionActionRouteTests: XCTestCase {
             XCTAssertEqual(answer(bridge, token: token, handle: ghost).status, 404)
         }
         XCTAssertEqual(answer(bridge, token: token, handle: ghost).status, 429)
-        XCTAssertEqual(audit.last?.errorCode, "rate_limited")
+        // Ten refusals already written this minute: the eleventh is counted,
+        // not written (`CompanionAuditThrottle`), and summarised later.
+        XCTAssertEqual(audit.count, CompanionAuditThrottle.perMinute)
+        XCTAssertEqual(audit.last?.errorCode, "not_pending")
+        now = t0.addingTimeInterval(61)
+        XCTAssertEqual(answer(bridge, token: token, handle: ghost).status, 404)
+        XCTAssertEqual(audit.suffix(2).map(\.detail), ["suppressed=1", nil])
     }
 
     // Quick replies
@@ -559,6 +613,234 @@ final class CompanionActionRouteTests: XCTestCase {
         XCTAssertEqual(reply(bridge, token: token, session: inputSession, preset: "yes").status, 401)
         XCTAssertTrue(answered.isEmpty && replies.isEmpty)
     }
+
+    // Request signing (F3)
+
+    private func signedRequest(_ method: String, _ path: String, deviceID: UUID, token: String, body: Data = Data(),
+                               at time: Date? = nil, nonce: String = CompanionNonce.make(),
+                               edit: (inout String, inout String, inout Data) -> Void = { _, _, _ in }) -> CompanionHTTPRequest {
+        var headers: [String: String] = [:]
+        for (name, value) in CompanionSigning.headers(credential: CompanionCredential(deviceID: deviceID.uuidString, token: token),
+                                                      method: method, path: path, body: body, now: time ?? now, nonce: nonce) {
+            headers[name.lowercased()] = value
+        }
+        var sentPath = path
+        var sentMethod = method
+        var sentBody = body
+        edit(&sentMethod, &sentPath, &sentBody)
+        return CompanionHTTPRequest(method: sentMethod, path: sentPath, headers: headers, body: sentBody)
+    }
+
+    private func respond(_ bridge: CompanionBridge, _ request: CompanionHTTPRequest) -> CompanionHTTPResponse {
+        switch bridge.route(request, remote: "10.0.0.5") {
+        case .respond(let response): return response
+        case .stream: return CompanionHTTPResponse(status: 200)
+        }
+    }
+
+    func testASignedReadAndASignedActionAreAccepted() throws {
+        let bridge = makeBridge()
+        bridge.refreshUsage = { [unowned self] in refreshes += 1; return 1 }
+        let (dev, token) = try device(bridge)
+        XCTAssertEqual(respond(bridge, signedRequest("GET", "/v1/status", deviceID: dev.id, token: token)).status, 200)
+        guard case .stream(let streamDevice, _, _) = bridge.route(
+            signedRequest("GET", "/v1/events", deviceID: dev.id, token: token), remote: "10.0.0.5"
+        ) else { return XCTFail("a signed stream request opens the stream") }
+        XCTAssertEqual(streamDevice, dev.id)
+        XCTAssertEqual(respond(bridge, signedRequest("POST", "/v1/usage/refresh", deviceID: dev.id, token: token,
+                                                     body: Data("{}".utf8))).status, 202)
+        XCTAssertEqual(refreshes, 1)
+    }
+
+    func testABadSignatureIsRefused() throws {
+        let bridge = makeBridge()
+        let (dev, token) = try device(bridge)
+        var request = signedRequest("GET", "/v1/status", deviceID: dev.id, token: token)
+        var signature = try XCTUnwrap(request.headers["x-uncoil-signature"])
+        signature = String(signature.dropLast()) + (signature.hasSuffix("A") ? "B" : "A")
+        request.headers["x-uncoil-signature"] = signature
+        XCTAssertEqual(respond(bridge, request).status, 401)
+        // Signed with a token that is not this device's.
+        XCTAssertEqual(respond(bridge, signedRequest("GET", "/v1/status", deviceID: dev.id,
+                                                     token: CompanionSecurity.newToken())).status, 401)
+        request.headers["x-uncoil-signature"] = "not base64url!"
+        XCTAssertEqual(respond(bridge, request).status, 401)
+    }
+
+    func testASignatureNamingAnotherDeviceIsRefused() throws {
+        let bridge = makeBridge()
+        let (first, firstToken) = try device(bridge)
+        let (second, _) = try device(bridge)
+        XCTAssertEqual(respond(bridge, signedRequest("GET", "/v1/status", deviceID: second.id, token: firstToken)).status, 401,
+                       "device A's key under device B's id")
+        XCTAssertEqual(respond(bridge, signedRequest("GET", "/v1/status", deviceID: UUID(), token: firstToken)).status, 401,
+                       "an id the Mac never issued")
+        XCTAssertEqual(respond(bridge, signedRequest("GET", "/v1/status", deviceID: first.id, token: firstToken)).status, 200)
+    }
+
+    func testATimestampOutsideTheWindowIsRefusedAsClockSkew() throws {
+        let bridge = makeBridge()
+        let (dev, token) = try device(bridge)
+        for offset in [-(CompanionSigning.window + 1), CompanionSigning.window + 1, -3600] {
+            let response = respond(bridge, signedRequest("GET", "/v1/status", deviceID: dev.id, token: token,
+                                                         at: now.addingTimeInterval(offset)))
+            XCTAssertEqual(response.status, 401, "offset \(offset)")
+            XCTAssertEqual(response.headers.first { $0.0 == CompanionSigning.authErrorHeader }?.1, CompanionSigning.clockSkewError,
+                           "so the device says 'check the time', not 'unpaired'")
+        }
+        for offset in [-CompanionSigning.window, CompanionSigning.window - 1, 0] {
+            XCTAssertEqual(respond(bridge, signedRequest("GET", "/v1/status", deviceID: dev.id, token: token,
+                                                         at: now.addingTimeInterval(offset))).status, 200, "offset \(offset)")
+        }
+    }
+
+    func testAReplayedSignedRequestIsRefused() throws {
+        settings.allowPermissionAnswers = true
+        let bridge = makeBridge()
+        bridge.refreshUsage = { [unowned self] in refreshes += 1; return 1 }
+        let (dev, token) = try device(bridge, permissions: true)
+        let request = signedRequest("POST", "/v1/usage/refresh", deviceID: dev.id, token: token, body: Data("{}".utf8))
+        XCTAssertEqual(respond(bridge, request).status, 202)
+        now = now.addingTimeInterval(CompanionSigning.window + 1)
+        XCTAssertEqual(respond(bridge, request).status, 401, "replayed later: outside the window")
+        now = now.addingTimeInterval(-(CompanionSigning.window + 1))
+        XCTAssertEqual(respond(bridge, request).status, 409, "replayed at once: the nonce is spent")
+        XCTAssertEqual(refreshes, 1)
+        let read = signedRequest("GET", "/v1/status", deviceID: dev.id, token: token)
+        XCTAssertEqual(respond(bridge, read).status, 200)
+        XCTAssertEqual(respond(bridge, read).status, 409, "reads are single-use too")
+    }
+
+    func testATamperedBodyOrPathIsRefused() throws {
+        settings.allowPermissionAnswers = true
+        settings.allowQuickReplies = true
+        let bridge = makeBridge()
+        let (dev, token) = try device(bridge, permissions: true, replies: true)
+        let handle = try XCTUnwrap(try status(bridge, token: token).attention.first?.requestID)
+        let deny = try JSONEncoder().encode(CompanionPermissionAnswer(decision: .deny, nonce: CompanionNonce.make()))
+        let allow = try JSONEncoder().encode(CompanionPermissionAnswer(decision: .allow, nonce: CompanionNonce.make()))
+        XCTAssertEqual(respond(bridge, signedRequest("POST", "/v1/permissions/\(handle)", deviceID: dev.id, token: token,
+                                                     body: deny) { _, _, body in body = allow }).status, 401,
+                       "deny signed, allow sent")
+        let reply = try JSONEncoder().encode(CompanionQuickReplyRequest(presetID: "yes", nonce: CompanionNonce.make()))
+        XCTAssertEqual(respond(bridge, signedRequest("POST", "/v1/sessions/\(inputSession.uuidString)/reply", deviceID: dev.id,
+                                                     token: token, body: reply) { _, path, _ in
+            path = "/v1/sessions/\(self.permissionSession.uuidString)/reply"
+        }).status, 401, "signed for one session, sent to another")
+        XCTAssertEqual(respond(bridge, signedRequest("GET", "/v1/status", deviceID: dev.id, token: token) { method, _, _ in
+            method = "POST"
+        }).status, 405, "the method is checked by the route before it could matter")
+        XCTAssertTrue(answered.isEmpty)
+        XCTAssertTrue(replies.isEmpty)
+        XCTAssertEqual(respond(bridge, signedRequest("POST", "/v1/permissions/\(handle)", deviceID: dev.id, token: token,
+                                                     body: deny)).status, 200)
+        XCTAssertEqual(answered.map(\.1), ["decline"])
+    }
+
+    func testBearerTokensCannotActButOldClientsStillRead() throws {
+        settings.allowPermissionAnswers = true
+        settings.allowQuickReplies = true
+        let bridge = makeBridge()
+        bridge.refreshUsage = { [unowned self] in refreshes += 1; return 1 }
+        let (dev, token) = try device(bridge, permissions: true, replies: true)
+        let snapshot = try status(bridge, token: token)
+        XCTAssertTrue(snapshot.capabilities.contains("permissions"), "an old client still reads with its bearer token")
+        let handle = try XCTUnwrap(snapshot.attention.first?.requestID)
+        XCTAssertEqual(post(bridge, "/v1/usage/refresh", token: token, body: [:], bearer: true).status, 403)
+        XCTAssertEqual(post(bridge, "/v1/permissions/\(handle)", token: token,
+                            body: ["decision": "allow", "nonce": CompanionNonce.make()], bearer: true).status, 403)
+        XCTAssertEqual(post(bridge, "/v1/sessions/\(inputSession.uuidString)/reply", token: token,
+                            body: ["presetID": "yes", "nonce": CompanionNonce.make()], bearer: true).status, 403)
+        XCTAssertEqual(refreshes, 0)
+        XCTAssertTrue(answered.isEmpty && replies.isEmpty)
+        XCTAssertEqual(audit.map(\.errorCode), ["signature_required", "signature_required", "signature_required"])
+        XCTAssertEqual(Set(audit.map(\.deviceID)), [dev.id])
+        // A request carrying both a token and a signature is not a client of ours.
+        var both = signedRequest("GET", "/v1/status", deviceID: dev.id, token: token)
+        both.headers["authorization"] = "Bearer \(token)"
+        XCTAssertEqual(respond(bridge, both).status, 401)
+    }
+
+    func testTheMacVerifiesWithTheHashItAlreadyStores() throws {
+        // A device paired before signing existed: only its token hash on disk.
+        let bridge = makeBridge()
+        let (dev, token) = try device(bridge)
+        XCTAssertEqual(dev.tokenHash, CompanionSecurity.hash(token: token))
+        let fromHash = try XCTUnwrap(CompanionSigning.key(tokenHashHex: dev.tokenHash))
+        XCTAssertEqual(fromHash.withUnsafeBytes { Data($0) }, CompanionSigning.key(token: token).withUnsafeBytes { Data($0) },
+                       "the device's key and the Mac's are the same, without re-pairing")
+        XCTAssertNil(CompanionSigning.key(tokenHashHex: "zz"))
+    }
+
+    // Audit volume (F4)
+
+    func testRefusalsAreAuditedAtMostTenPerMinutePerDevice() throws {
+        let bridge = makeBridge() // answering is off: every attempt is refused
+        let (dev, token) = try device(bridge, permissions: true)
+        let (other, otherToken) = try device(bridge, permissions: true)
+        let ghost = CompanionSecurity.base64URL(CompanionSecurity.randomBytes(16))
+        for _ in 0..<30 { XCTAssertEqual(answer(bridge, token: token, handle: ghost).status, 403) }
+        XCTAssertEqual(audit.count, CompanionAuditThrottle.perMinute, "the rest are counted, not written")
+        XCTAssertEqual(answer(bridge, token: otherToken, handle: ghost).status, 403)
+        XCTAssertEqual(audit.last?.deviceID, other.id, "one device's flood does not mute another")
+        now = t0.addingTimeInterval(61)
+        audit = []
+        XCTAssertEqual(answer(bridge, token: token, handle: ghost).status, 403)
+        XCTAssertEqual(audit.count, 2)
+        XCTAssertEqual(audit.first?.action, "audit.suppressed")
+        XCTAssertEqual(audit.first?.detail, "suppressed=20")
+        XCTAssertEqual(audit.first?.deviceID, dev.id)
+        XCTAssertEqual(audit.last?.errorCode, "feature_off")
+    }
+
+    // What the watch is shown (F2)
+
+    func testTheRequestSummaryGoesOnlyWithTheHandleAndNeverWithNamesHidden() throws {
+        settings.allowPermissionAnswers = true
+        let bridge = makeBridge()
+        pending[0].summary = "Run command: rm -rf build\u{202E}gpj.exe\nand more"
+        let (_, token) = try device(bridge, permissions: true)
+        let item = try XCTUnwrap(try status(bridge, token: token).attention.first { $0.sessionID == permissionSession.uuidString })
+        XCTAssertNotNil(item.requestID)
+        XCTAssertEqual(item.requestSummary, "Run command: rm -rf build gpj.exe and more",
+                       "one line, no direction overrides")
+        bridge.redactDetails = { true }
+        let hidden = try XCTUnwrap(try status(bridge, token: token).attention.first { $0.sessionID == permissionSession.uuidString })
+        XCTAssertNotNil(hidden.requestID)
+        XCTAssertNil(hidden.requestSummary)
+        bridge.redactDetails = { false }
+        let (_, plain) = try device(bridge)
+        let ungranted = try XCTUnwrap(try status(bridge, token: plain).attention.first { $0.sessionID == permissionSession.uuidString })
+        XCTAssertNil(ungranted.requestID)
+        XCTAssertNil(ungranted.requestSummary, "a device that may not answer is not told what is asked")
+    }
+
+    /// F2: the watch answers the request it showed; a new request in the
+    /// same session is not answered by the old handle.
+    func testAnAnswerBoundToAnOldRequestNeverReachesTheNewOne() throws {
+        settings.allowPermissionAnswers = true
+        let bridge = makeBridge()
+        let (_, token) = try device(bridge, permissions: true)
+        let shown = try XCTUnwrap(CompanionPermissionTarget(item: try XCTUnwrap(
+            try status(bridge, token: token).attention.first { $0.sessionID == permissionSession.uuidString })))
+        pending = [CompanionPendingApproval(sessionID: permissionSession, approvalID: "item-9-1", decisions: ["accept", "decline"])]
+        _ = try status(bridge, token: token) // the new request is listed (with a new handle)
+        XCTAssertEqual(answer(bridge, token: token, handle: shown.requestID).status, 404)
+        XCTAssertTrue(answered.isEmpty, "the new request was never shown, so it is not allowed")
+        XCTAssertEqual(CompanionActionFeedback.permission(.refused(status: 404, message: "", retryAfter: nil), decision: .allow),
+                       .failed("No longer waiting — answered or withdrawn"))
+    }
+
+    // Quick replies in flight (F1)
+
+    func testAReplyInFlightRefusesTheNext() throws {
+        settings.allowQuickReplies = true
+        let bridge = makeBridge()
+        let (_, token) = try device(bridge, replies: true)
+        replyOutcome = .inFlight
+        XCTAssertEqual(reply(bridge, token: token, session: inputSession, preset: "yes").status, 409)
+        XCTAssertEqual(audit.last?.errorCode, "reply_in_flight")
+    }
 }
 
 // MARK: - The audit log
@@ -610,15 +892,21 @@ final class CompanionActionsLoopbackTests: XCTestCase {
         }
     }
 
-    func testTheWatchClientRefreshesAnswersAndReplies() async throws {
+    /// The watch's own client against the real listener: it pairs, streams,
+    /// refreshes, answers and replies — and the bytes the Mac receives never
+    /// contain its token, nor any `Authorization` header (F3).
+    func testTheWatchClientRefreshesAnswersAndRepliesWithoutSendingItsToken() async throws {
         let session = UUID()
         let input = UUID()
-        var pending = [CompanionPendingApproval(sessionID: session, approvalID: "a1", decisions: ["accept", "decline"])]
+        var pending = [CompanionPendingApproval(sessionID: session, approvalID: "a1", decisions: ["accept", "decline"],
+                                                summary: "Bash: swift test")]
         var answered: [String] = []
         var sent: [String] = []
         var refreshed = 0
+        var wire = Data()
         let bridge = CompanionBridge(devices: CompanionDeviceStore(directory: nil))
         bridge.macName = "Loopback"
+        bridge.rawRequestTap = { wire.append($0) }
         bridge.attentionSnapshot = { _ in
             [CompanionAttentionItem(sessionID: session.uuidString, kind: .permission),
              CompanionAttentionItem(sessionID: input.uuidString, kind: .input)]
@@ -633,7 +921,7 @@ final class CompanionActionsLoopbackTests: XCTestCase {
             return true
         }
         bridge.canReply = { $0 == input }
-        bridge.sendReply = { _, text in sent.append(text); return .sent }
+        bridge.sendReply = { _, text, _ in sent.append(text); return .sent }
         bridge.start(ports: [0], loopbackOnly: true, advertise: false)
         defer { bridge.stop() }
         for _ in 0..<150 where bridge.port == nil {
@@ -641,55 +929,75 @@ final class CompanionActionsLoopbackTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let port = try XCTUnwrap(bridge.port)
-        let (device, token) = try XCTUnwrap(bridge.devices.register(name: "Wrist", kind: .watch, now: Date()))
-        bridge.devices.setGrants(device.id, answerPermissions: true, quickReplies: true)
 
         let urlSession = URLSession(configuration: .ephemeral)
         defer { urlSession.invalidateAndCancel() }
+        // Pair with the code, as the watch does from its keypad.
+        bridge.openPairing()
+        let paired = try await CompanionBridgeClient.pair(host: "127.0.0.1", port: port, code: try XCTUnwrap(bridge.pairing.code),
+                                                          deviceName: "Wrist", kind: .watch, session: urlSession)
+        let deviceID = try XCTUnwrap(UUID(uuidString: paired.deviceID))
+        bridge.devices.setGrants(deviceID, answerPermissions: true, quickReplies: true)
+
         let store = ActionsMemoryStorage()
-        store.token = token
-        store.pairing = CompanionPairedMac(macID: bridge.macID, deviceID: device.id.uuidString, macName: "Loopback",
+        store.token = paired.token
+        store.pairing = CompanionPairedMac(macID: bridge.macID, deviceID: paired.deviceID, macName: "Loopback",
                                            lastHost: "127.0.0.1", lastPort: port, localHostName: nil)
         let link = CompanionLink(clientKind: CompanionWire.clientWatch, storage: store.storage,
                                  session: urlSession, portRange: port...port)
         var status: CompanionStatus?
+        var events: [CompanionEvent] = []
         link.onStatus = { status = $0 }
+        link.onEvent = { events.append($0) }
         link.start()
         defer { link.stop() }
         try await waitUntil { link.isConnected && status != nil }
         XCTAssertTrue(status!.capabilities.contains("permissions"))
         XCTAssertTrue(status!.capabilities.contains("quickReplies"))
         XCTAssertTrue(status!.capabilities.contains("usageRefresh"))
+        bridge.publishTest()
+        try await waitUntil { !events.isEmpty }
 
-        let refresh = try await link.perform { host, port, token, session in
-            try await CompanionBridgeClient.refreshUsage(host: host, port: port, token: token, session: session)
+        let refresh = try await link.perform { host, port, credential, session in
+            try await CompanionBridgeClient.refreshUsage(host: host, port: port, credential: credential, session: session)
         }
         XCTAssertEqual(refresh, .accepted(CompanionActionResponse(state: "refreshing", accounts: 2)))
-        let again = try await link.perform { host, port, token, session in
-            try await CompanionBridgeClient.refreshUsage(host: host, port: port, token: token, session: session)
+        let again = try await link.perform { host, port, credential, session in
+            try await CompanionBridgeClient.refreshUsage(host: host, port: port, credential: credential, session: session)
         }
         guard case .refused(429, _, let retryAfter) = again else { return XCTFail("expected 429, got \(again)") }
         XCTAssertNotNil(retryAfter)
         XCTAssertEqual(refreshed, 1)
 
-        let requestID = try XCTUnwrap(status?.attention.first { $0.kind == .permission }?.requestID)
-        let answer = try await link.perform { host, port, token, session in
-            try await CompanionBridgeClient.answerPermission(requestID: requestID, decision: .allow,
-                                                             host: host, port: port, token: token, session: session)
+        let item = try XCTUnwrap(status?.attention.first { $0.kind == .permission })
+        XCTAssertEqual(item.requestSummary, "Bash: swift test")
+        let target = try XCTUnwrap(CompanionPermissionTarget(item: item))
+        let answer = try await link.perform { host, port, credential, session in
+            try await CompanionBridgeClient.answerPermission(requestID: target.requestID, decision: .allow,
+                                                             host: host, port: port, credential: credential, session: session)
         }
         XCTAssertEqual(answer, .accepted(CompanionActionResponse(state: "answered", decision: .allow)))
         XCTAssertEqual(answered, ["accept"])
-        let twice = try await link.perform { host, port, token, session in
-            try await CompanionBridgeClient.answerPermission(requestID: requestID, decision: .allow,
-                                                             host: host, port: port, token: token, session: session)
+        let twice = try await link.perform { host, port, credential, session in
+            try await CompanionBridgeClient.answerPermission(requestID: target.requestID, decision: .allow,
+                                                             host: host, port: port, credential: credential, session: session)
         }
         guard case .refused(404, _, _) = twice else { return XCTFail("a handle answers once, got \(twice)") }
 
-        let reply = try await link.perform { host, port, token, session in
+        let reply = try await link.perform { host, port, credential, session in
             try await CompanionBridgeClient.sendReply(sessionID: input.uuidString, presetID: "continue",
-                                                      host: host, port: port, token: token, session: session)
+                                                      host: host, port: port, credential: credential, session: session)
         }
         XCTAssertEqual(reply, .accepted(CompanionActionResponse(state: "sent")))
         XCTAssertEqual(sent, ["continue"])
+
+        // What crossed the network, as the Mac received it.
+        let text = String(decoding: wire, as: UTF8.self)
+        XCTAssertGreaterThan(text.components(separatedBy: "X-Uncoil-Signature:").count - 1, 5,
+                             "status, usage, stream, refresh, answers and the reply were all signed")
+        XCTAssertFalse(text.contains(paired.token), "the token never crosses the network")
+        XCTAssertNil(wire.range(of: Data(paired.token.utf8)))
+        XCTAssertFalse(text.lowercased().contains("authorization:"), "no bearer header at all")
+        XCTAssertFalse(text.contains(CompanionSecurity.hash(token: paired.token)), "nor its stored hash")
     }
 }

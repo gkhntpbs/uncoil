@@ -113,7 +113,7 @@ or **(c)** the address typed on the watch (Settings on the Mac and the popover
 show it: an IPv4 address, the `.local` name, and the port). After that it finds
 the Mac again the same way the iPhone does, minus Bonjour: the last address,
 the Mac's `.local` name, then the rest of the port range, each identified by the
-`X-Uncoil-Mac-ID` header before the token is sent.
+`X-Uncoil-Mac-ID` header before any signed request is sent.
 
 ### Staying open: Return to App
 
@@ -220,22 +220,27 @@ older Mac the Limits section says to update Uncoil there.
 | Route | Auth | What it does |
 |---|---|---|
 | `POST /v1/pair` `{code, deviceName, deviceKind?}` | — | Exchanges the code shown on the Mac for a bearer token, plus the Mac's `macID` and `localHostName`. `deviceKind` is `watch` from the watch app; absent (every older iPhone app) means `iphone`. |
-| `GET /v1/status` | Bearer | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, `capabilities`, and `doneSessionIDs` — sessions whose finished turn nobody has looked at on the Mac (absent from an older Mac). |
-| `GET /v1/usage` | Bearer | `{generatedAt, accounts: [...]}` — every account's usage the Mac has read (see Usage below). `404` from a bridge without the usage store. Only offered when `capabilities` lists `usage`. |
-| `GET /v1/events` | Bearer | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app`, `pushProvider` or `watch` says which client it is. |
-| `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Bearer | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`, or `pushProvider` from the Local Push extension); the watch reports `watchDirect` (on screen), `inactive` or `background`, with no watch fields. `204` on success. |
+| `GET /v1/status` | Signed (or Bearer from an older client) | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, `capabilities`, and `doneSessionIDs` — sessions whose finished turn nobody has looked at on the Mac (absent from an older Mac). |
+| `GET /v1/usage` | Signed (or Bearer from an older client) | `{generatedAt, accounts: [...]}` — every account's usage the Mac has read (see Usage below). `404` from a bridge without the usage store. Only offered when `capabilities` lists `usage`. |
+| `GET /v1/events` | Signed (or Bearer from an older client) | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app`, `pushProvider` or `watch` says which client it is. |
+| `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Signed (or Bearer from an older client) | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`, or `pushProvider` from the Local Push extension); the watch reports `watchDirect` (on screen), `inactive` or `background`, with no watch fields. `204` on success. |
 | `GET /v1/hello` | — | `{service: "uncoil", macID, macName, v, pairing: "approval"}` — who is listening, for Find Mac's scan. Nothing in it is a secret: the id is in a header of every response and the name in Bonjour. |
 | `POST /v1/pair/request` `{deviceName, deviceKind, requestID, publicNonce}` | — | Asks to pair; the Mac shows the request and waits for Allow or Deny. `202` with `{state: "pending", confirmationCode, expiresAt}`; the same request again is `200` with its state. `400` for an id under 128 bits, `429` over the rate limits, `503` with four requests already waiting. |
 | `GET /v1/pair/request/{requestID}` | the request id | `{state}`: `pending`, `approved` (with `pairing`, the same answer as `/v1/pair` — once), `consumed` (collected already), `denied`, `expired`, `failed` (the device list is full). `404` for an id the Mac does not know. |
-| `POST /v1/usage/refresh` | Bearer | Re-reads every account's usage within the usage store's policy (see Usage). `202` at once with `{state: "refreshing", accounts}`; the figures arrive as the next `usage` event. `429` with `Retry-After` more than once a minute per device or overall. Only offered when `capabilities` lists `usageRefresh`. |
-| `POST /v1/permissions/{requestID}` `{decision: allow\|deny, nonce}` | Bearer + switch + device grant | Answers one pending permission request (see Actions from the watch). `200` `{state: "answered", decision}`; `403` switch or grant off; `404` no such pending request; `409` nonce already used, or the agent does not offer that answer; `410` it stopped waiting; `429` rate limit. |
-| `POST /v1/sessions/{sessionID}/reply` `{presetID, nonce}` | Bearer + switch + device grant | Sends one of the Mac's preset replies to a session waiting for input. `202` `{state: "sent"}`; `403`, `404` (no such preset or session), `409` (not waiting, not running, nonce reused), `429`. |
-| `POST /v1/devices/watch-token` `{deviceName?}` | Bearer (an iPhone) | A paired iPhone asks for a token for its Apple Watch, which the iPhone hands over WatchConnectivity, so the watch pairs without a code. Answers like `/v1/pair`. Only an iPhone's token may ask (`403` for a watch's); asking again replaces that iPhone's previous watch (its token stops working, its stream is closed); 5 a minute per iPhone. |
+| `POST /v1/usage/refresh` | Signed only | Re-reads every account's usage within the usage store's policy (see Usage). `202` at once with `{state: "refreshing", accounts}`; the figures arrive as the next `usage` event. `429` with `Retry-After` more than once a minute per device; `403` for a bearer token. Only offered when `capabilities` lists `usageRefresh`. |
+| `POST /v1/permissions/{requestID}` `{decision: allow\|deny, nonce}` | Signed only + switch + device grant | Answers one pending permission request (see Actions from the watch). `200` `{state: "answered", decision}`; `403` switch or grant off, or a bearer token; `404` no such pending request; `409` nonce already used, or the agent does not offer that answer; `410` it stopped waiting; `429` rate limit. |
+| `POST /v1/sessions/{sessionID}/reply` `{presetID, nonce}` | Signed only + switch + device grant | Sends one of the Mac's preset replies to a session waiting for input. `202` `{state: "sent"}`; `403` (also for a bearer token), `404` (no such preset or session), `409` (not waiting, not running, a reply to it already on its way, nonce reused), `429`. |
+| `POST /v1/devices/watch-token` `{deviceName?}` | Signed or Bearer (an iPhone) | A paired iPhone asks for a token for its Apple Watch, which the iPhone hands over WatchConnectivity, so the watch pairs without a code. Answers like `/v1/pair`. Only an iPhone's token may ask (`403` for a watch's); asking again replaces that iPhone's previous watch (its token stops working, its stream is closed); 5 a minute per iPhone. |
 
 Every response — a `401` included — carries the Mac's id in an
 `X-Uncoil-Mac-ID` header, and the Bonjour TXT record carries it as `id`. The id
 is not a secret and grants nothing; it lets a phone recognise its Mac before it
-sends the token.
+sends a signed request.
+
+"Signed" is the request signing described under **Request signing** in the
+security model below: current clients never put their token on the wire.
+"Bearer" is `Authorization: Bearer <token>`, what clients built before signing
+send; it is still accepted for the routes that only read.
 
 The Mac keeps **one stream per device and client**: a second `app` stream from
 the same iPhone replaces the first (which is closed), and the app and the
@@ -267,7 +272,9 @@ the Mac who just signed in again — and it is not "user initiated", so a
 provider's interactive route is never started. The answer says how many
 accounts are being read (zero when none may be); the figures follow as the
 next `usage` event, throttled like every other. One refresh a minute per
-device and one a minute overall. Each account is
+device; there is no overall limit, which would only let one device lock the
+others out — the one-minute gap per account above already bounds how often a
+provider is read, whoever asks. Each account is
 `{id, provider, providerName, accountName?, plan?, windows, limitReached,
 stale, updatedAt, unavailable?, bestEffort}`; each window
 `{kind: session|weekly|other, title, usedPercent, resetsAt?, resetNote?}`, at
@@ -349,6 +356,19 @@ carries the actions only when the Mac lists `permissions`. The result stays
 on screen: Allowed, Denied, or why not ("No longer waiting — answered or
 withdrawn").
 
+**The watch answers the request it showed, never "whatever is pending
+now".** Each row and each notification is bound to the request's handle at
+the moment it is shown (a notification carries it in its `userInfo`, read
+from `/v1/status` right after the event), and the answer posts exactly that
+handle. If the request was answered at the Mac or withdrawn — even if the
+same session has asked something new since — the handle is gone and the
+watch says "No longer waiting". For a device that may answer, `/v1/status`
+also carries `requestSummary`: what the agent asks to do as the approval panel
+has it (the tool and its command), one line of at most 80 characters with
+control and format characters removed. The Allow confirmation shows it. It is
+never sent with **Hide project and session names** on, and never to a device
+that may not answer.
+
 ### Quick replies
 
 A device may send a reply only by naming one of the presets defined on the
@@ -358,46 +378,78 @@ device sends the preset's id; the text is the Mac's and nothing a device
 sends is ever typed. It goes only to a running session whose status is
 exactly *waiting for input*, with no permission request open — a terminal
 showing a permission prompt never gets one, since the Return at the end of a
-reply would choose the prompt's default — and through
-`TerminalRegistry.submitText`, the prompt bar's own path (the provider's own
-Enter, waiting until the terminal takes input; a structured session gets a
-turn). On the watch: **Reply** on a session waiting for input opens the
-presets.
+reply would choose the prompt's default — and through the prompt bar's own
+input path (the provider's own Enter, waiting until the terminal takes input;
+a structured session gets a turn). On the watch: **Reply** on a session
+waiting for input opens the presets.
+
+A preset is also bounded in Unicode scalars (80) and refused if any character
+carries more than four combining marks, so forty visible characters cannot
+hide a flood.
+
+**What "waiting for input" has to mean before anything is typed**
+(`CompanionReplyEligibility`, `CompanionReplyCoordinator`):
+
+- **A reliable permission signal.** Only sessions that report when they wait
+  on a permission answer: structured sessions (they ask Uncoil), and terminal
+  sessions whose agent reports through hooks *including* permission waits —
+  today Claude Code. Antigravity never reports a permission wait, so its
+  "waiting" could hide a prompt; agents with no hooks report nothing. Those
+  sessions are never offered replies (`canReply` is absent in `/v1/status`).
+- **Positive evidence of a plain prompt.** For a terminal Claude Code
+  session, the status must come from Claude Code's `idle_prompt` notification
+  (or, from a build that sends no type, its exact "Claude is waiting for your
+  input" message). A notification that merely contains "waiting" still shows
+  in the sidebar as before, but is not enough to type into.
+- **A live process.** The session's process must be alive. Agents are
+  launched with `exec`, so the agent is the session's process; when it exits
+  the session is marked ended, and there is no shell left behind that a reply
+  could run in.
+- **One reply at a time, re-checked at every step.** A session with a reply
+  on its way — or delivered, until the session leaves *waiting for input*, or
+  60 seconds — refuses the next (`409`, `reply_in_flight`). The delivery
+  checks the session again right before the text is typed (after waiting up to
+  12 s for the terminal's input) and again right before Enter; if it is no
+  longer eligible — a turn started at the Mac, a permission prompt appeared —
+  it stops there, and the audit log gets `aborted_state_changed` with the
+  stage.
 
 ### Security of the write routes
 
 - **Two keys, both off by default.** The Settings switch and the device's own
-  grant; a revoked device's token stops working at once. The capability is
-  only advertised while both are on, and the Mac checks both again on every
+  grant; a revoked device's key stops working at once. The capability is only
+  advertised while both are on, and the Mac checks both again on every
   request — a device that cached an old status gets `403`.
-- **Authenticated like everything else**: the pairing's bearer token, compared
-  against stored SHA-256 hashes in constant time.
+- **Signed requests only.** An action must be signed (see **Request
+  signing** below); a bearer token is refused with `403` and
+  `signature_required` in the audit log, even when it is valid — it crossed
+  the network in the clear, and whoever saw it must not be able to act with
+  it.
 - **Single use, pending only.** A permission request is named by a random
   128-bit handle of the Mac's own, issued in `/v1/status` and never the
   agent's id. It lives exactly as long as the request: answered here, at the
   Mac or withdrawn by the agent, the handle is gone, and a request naming it
   gets `404`. A handle is spent by the first answer whatever happens next.
-- **Replay-protected.** Every action carries a fresh nonce (at least 128
-  bits); the Mac remembers the nonces of the last 15 minutes per device and
-  refuses one it has seen (`409`), so a retried or replayed request never
-  acts twice.
+- **Replay-protected, twice.** The signature's nonce is single-use, and every
+  action body also carries a fresh nonce (at least 128 bits) the Mac
+  remembers for 15 minutes per device (`409` for one it has seen), so a
+  retried or replayed request never acts twice.
 - **Rate limited.** Answers: 10 a minute per device, 20 overall. Replies: 6
-  a minute per device, 12 overall. Usage refresh: one a minute per device and
-  one overall.
-- **Audited.** Every attempt — carried out, refused, or failed — is a line in
+  a minute per device, 12 overall. Usage refresh: one a minute per device.
+- **Audited, within bounds.** Every action carried out or failed is a line in
   the control plane's audit log (`<data>/audit/<date>.jsonl`) with
   `capability: companion`, the action (`permission.allow`,
   `permission.deny`, `session.reply`, `usage.refresh`), the session, the
-  decision, the reason it was refused, and `device_id`. Values are never
-  logged: no nonce, no handle; a reply is recorded by its preset id.
+  decision, the reason, and `device_id`. Refusals are written too, the first
+  ten per device per minute; the rest of that minute are counted and written
+  as one `audit.suppressed` line (`suppressed=N`) ahead of that device's next
+  refusal, so a device knocking in a loop cannot grow the log without bound.
+  Values are never logged: no nonce, no handle, no signature; a reply is
+  recorded by its preset id.
 - **Narrow.** No route takes text, a command, a path or a decision the agent
   did not offer. Nothing reaches `control.sock`, an MCP tool, a shell or a
   PTY directly: an answer goes through `respond(toApproval:)`, a reply through
   the prompt bar's input path.
-- **Same transport caveat as the rest of v1**: plain HTTP on the local
-  network. Someone who can read the Wi-Fi traffic can read a token, and with
-  it act as that device while its grants are on. Turn the actions on only on
-  networks you trust, and only for the devices that need them.
 
 ## Connection status
 
@@ -484,9 +536,9 @@ reconnecting (`CompanionReconnectPlanner.plan`) tries, in order:
 3. the Mac's `.local` name on that port;
 4. the rest of the port range on those two hosts, all at once.
 
-Each candidate is first asked `GET /v1/status` **without** the token; the
+Each candidate is first asked `GET /v1/status` **unsigned**; the
 `X-Uncoil-Mac-ID` of the answer decides whether it is the paired Mac. Only then
-is the token sent. A connection that works is remembered as the new last
+are signed requests sent (the token itself never is). A connection that works is remembered as the new last
 address.
 
 **Only a `401` from the paired Mac ends a pairing** — that Mac revoked this
@@ -737,13 +789,82 @@ connection at once.
 - **Off by default.** Nothing listens until the bridge is turned on, and it
   never starts under a test run or a UI-test launch.
 - **Plain HTTP on the local network.** v1 has no TLS and no payload encryption.
-  The token protects who can read the stream; anyone who can watch your Wi-Fi
-  traffic can see the events, and with them project and session names unless
-  you turn on **Hide project and session names**. Use it on networks you trust.
+  Anyone who can watch your Wi-Fi traffic can see the events and the
+  snapshots, and with them project and session names unless you turn on
+  **Hide project and session names**. Use it on networks you trust.
+
+### Request signing
+
+Current clients — the watch app, the iPhone app and its Local Push extension
+— never send their token. Every request carries four headers instead:
+
+| Header | Value |
+|---|---|
+| `X-Uncoil-Device` | the device id the Mac issued at pairing |
+| `X-Uncoil-Timestamp` | Unix seconds, from the device's own clock |
+| `X-Uncoil-Nonce` | 24 random bytes, base64url |
+| `X-Uncoil-Signature` | base64url `HMAC-SHA256(key, canonical)` |
+
+```
+key       = HKDF-SHA256(ikm: SHA256(token), salt: "uncoil-companion",
+                        info: "uncoil-companion-request-signing-v1", 32 bytes)
+canonical = METHOD "\n" PATH "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA256(body))
+```
+
+The Mac recomputes the HMAC with the key derived from the SHA-256 of the
+token it stored at pairing and compares in constant time (an unknown device id
+costs the same work, under a throwaway key); then checks the timestamp is
+within ±120 seconds of its clock and that the nonce has not been used by that
+device in the last 4½ minutes (a device that signs more than 512 requests in
+that time is told to slow down; a live nonce is never forgotten to make room).
+Method, path, time, nonce and body are all covered: a request signed for one
+session, one decision or one route is refused if anything in it changes.
+A timestamp outside the window is answered `401` with
+`X-Uncoil-Auth-Error: clock_skew`, which the device reports as "check the
+time" rather than "unpaired"; a replayed nonce is `409`. The device signs with
+its own clock, never one a response told it: a device that adopted a time
+from the network could be made to sign a request dated in the future for
+someone to send later.
+
+**Migration.** The key is derived from SHA-256(token) — exactly what the Mac
+has always stored — so every device paired before signing existed signs with
+its existing token, and the Mac verifies it, **without pairing again** and
+without the token crossing the network again. Older clients that still send
+`Authorization: Bearer` keep reading (`/v1/status`, `/v1/usage`,
+`/v1/events`, `/v1/presence`, and an older iPhone asking for a watch token),
+but their actions are refused until the app on that device is updated.
+Updated clients only sign; they do not fall back to a bearer token for a Mac
+that does not understand signatures (an older Uncoil answers them `401`),
+because a fallback is exactly what someone posing as the Mac would ask for.
+Update the Mac and the devices together.
+
+**What signing does not cover**, and stays a reason to use the bridge only on
+networks you trust:
+
+- **Pairing hands the token over in the clear, once.** The answer to
+  `/v1/pair`, to an allowed `/v1/pair/request/{id}` and to
+  `/v1/devices/watch-token` carries the new token as plain HTTP. Someone
+  recording the network at that moment can derive the device's key and act
+  as it while its grants are on. Pair on a network you trust; revoke and pair
+  again if you are not sure. The same is true of every token that was sent
+  as a bearer header before signing — including a device that has not been
+  updated yet, which keeps sending its token on every read.
+- **Responses are not signed or encrypted.** Someone who can read the
+  traffic reads the snapshots and events; someone who can change it (an
+  active attacker on the network) can show a device a false snapshot or drop
+  its requests. Signing stops them from acting as the device, not from
+  lying to it.
+- **The device file is now verification material.** `companion-devices.json`
+  (owner-only, `0600`) holds SHA-256(token) per device, and that is enough to
+  derive the signing key. Anything that can read your files as you can sign
+  as your devices — though such a program could already do far more.
+- **Timing.** A signed request is good for its two-minute window; one
+  delayed in transit (not replayed) within it is still accepted, once.
 - **A narrower surface than the control plane.** The bridge never reaches
   `control.sock`, a PTY or an MCP tool. It reaches a session only through
   the two actions above, each off until switched on and granted per device.
-  Requests without a valid token get `401`. The parser refuses anything outside its subset (no chunked
+  Requests without a valid signature (or, for the read routes, token) get
+  `401`. The parser refuses anything outside its subset (no chunked
   bodies, 8 KB of headers, 64 KB of body, 12 connections, 2 streams per device).
 - **Delivery to the iPhone is best-effort, and off by default.** iOS suspends an app soon
   after it leaves the screen, and a suspended app's connection carries nothing.

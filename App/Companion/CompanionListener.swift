@@ -182,6 +182,7 @@ final class CompanionConnection: CompanionStreamClient {
     }
 
     private func consume(_ data: Data) {
+        bridge?.rawRequestTap?(data)
         buffer.append(data)
         switch CompanionHTTPParser.parse(buffer) {
         case .incomplete:

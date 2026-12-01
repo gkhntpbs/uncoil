@@ -124,6 +124,31 @@ final class HookReducerTests: XCTestCase {
         )
     }
 
+    /// H2: the sidebar still reads "waiting" from the words, but a reply
+    /// from a device needs Claude Code's own idle-prompt notification.
+    func testOnlyAnIdlePromptNotificationIsEvidenceOfAPlainPrompt() {
+        send(["hook_event_name": "Notification", "cwd": "/tmp/demo",
+              "message": "Claude is waiting for your input", "notification_type": "idle_prompt"])
+        XCTAssertEqual(sessions.status(of: record.id), .waitingForInput)
+        XCTAssertTrue(sessions.isAtPlainInputPrompt(record.id))
+
+        send(["hook_event_name": "Notification", "cwd": "/tmp/demo", "message": "Waiting for the dialog to close"])
+        XCTAssertEqual(sessions.status(of: record.id), .waitingForInput, "attention unchanged")
+        XCTAssertFalse(sessions.isAtPlainInputPrompt(record.id), "ambiguous: not a prompt to type into")
+
+        send(["hook_event_name": "Notification", "cwd": "/tmp/demo", "message": "Claude is waiting for your input"])
+        XCTAssertTrue(sessions.isAtPlainInputPrompt(record.id), "an older build without the type: the exact message")
+
+        send(["hook_event_name": "UserPromptSubmit", "cwd": "/tmp/demo", "prompt": "go"])
+        XCTAssertFalse(sessions.isAtPlainInputPrompt(record.id), "any status change clears it")
+        sessions.setStatus(.waitingForInput, for: record.id)
+        XCTAssertFalse(sessions.isAtPlainInputPrompt(record.id), "a status without the notification is not evidence")
+
+        send(["hook_event_name": "Notification", "cwd": "/tmp/demo",
+              "message": "Claude is waiting for your input", "notification_type": "elicitation_dialog"])
+        XCTAssertFalse(sessions.isAtPlainInputPrompt(record.id))
+    }
+
     func testPermissionNotificationSetsAttentionState() {
         send([
             "hook_event_name": "Notification",

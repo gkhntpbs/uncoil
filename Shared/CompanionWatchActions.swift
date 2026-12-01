@@ -146,3 +146,65 @@ enum CompanionActionFeedback: Equatable {
         }
     }
 }
+
+/// One permission request as the watch shows it — bound to the Mac's handle
+/// for that request at the moment it is shown.
+///
+/// The watch answers exactly the request it showed. It never looks up
+/// "whatever is pending in that session now": if the request it showed was
+/// answered at the Mac and the agent asked something else since, the old
+/// handle is gone and the answer comes back "No longer waiting", instead of
+/// landing on a request the user never saw.
+struct CompanionPermissionTarget: Equatable, Identifiable, Sendable {
+    var sessionID: String
+    /// The Mac's random handle (`CompanionAttentionItem.requestID`).
+    var requestID: String
+    /// What the agent asks to do, when the Mac sent it.
+    var summary: String?
+
+    var id: String { requestID }
+
+    /// Notification `userInfo` keys.
+    static let sessionKey = "sessionID"
+    static let requestKey = "requestID"
+    static let summaryKey = "requestSummary"
+
+    init(sessionID: String, requestID: String, summary: String? = nil) {
+        self.sessionID = sessionID
+        self.requestID = requestID
+        self.summary = summary
+    }
+
+    /// The request an attention row shows, if this watch may answer it.
+    init?(item: CompanionAttentionItem) {
+        guard item.kind == .permission, let requestID = item.requestID, !requestID.isEmpty else { return nil }
+        self.init(sessionID: item.sessionID, requestID: requestID, summary: item.requestSummary)
+    }
+
+    /// What a notification carries, so its Allow and Deny answer this
+    /// request and no other.
+    var userInfo: [String: String] {
+        var info = [Self.sessionKey: sessionID, Self.requestKey: requestID]
+        if let summary { info[Self.summaryKey] = summary }
+        return info
+    }
+
+    /// The request a notification was posted for; nil for one that names no
+    /// request (posted before this version, or for a watch that may not
+    /// answer).
+    init?(userInfo: [AnyHashable: Any]) {
+        guard let sessionID = userInfo[Self.sessionKey] as? String,
+              let requestID = userInfo[Self.requestKey] as? String, !requestID.isEmpty
+        else { return nil }
+        self.init(sessionID: sessionID, requestID: requestID, summary: userInfo[Self.summaryKey] as? String)
+    }
+
+    /// The Allow confirmation's text: which session, what it asks to do if
+    /// the Mac said, and what Allow means.
+    func confirmation(session detail: String) -> String {
+        if let summary, !summary.isEmpty {
+            return "\(detail)\n\(summary)\nThe agent goes ahead once."
+        }
+        return "\(detail). The agent goes ahead once."
+    }
+}
