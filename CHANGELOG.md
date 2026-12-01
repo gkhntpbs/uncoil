@@ -22,6 +22,18 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- The Apple Watch app has a new home: three pages the Digital Crown flips
+  through. The overview shows how many sessions want permission, a reply, or
+  have finished a turn you have not looked at, a ring pair per account with
+  how much of its five-hour and weekly limits is left, and the latest event;
+  the next pages list the events and every limit with its reset time. The
+  big title is gone: the Uncoil mark, the Mac's name and a connection dot sit
+  in the clock's row, and the dot only gains a word when something is wrong.
+  The screens dim for Always On and fit every size from 40 to 49 mm. Usage
+  needs this version of Uncoil on the Mac as well: the bridge now answers
+  `GET /v1/usage` and pushes changes to the watch, throttled — account names
+  and plans only, never emails, and none of that with Hide project and
+  session names on.
 - Pair the Apple Watch without typing anything. On the watch, **Find Mac**
   scans the Wi-Fi network for Uncoil (the watch has no Bonjour, so it asks
   its neighbours over HTTP; Macs are listed within a second or two), and

@@ -72,6 +72,7 @@ enum WatchDefaults {
     private static let eventsKey = "watch.recentEvents"
     private static let endpointKey = "watch.handoffEndpoint"
     private static let tipKey = "watch.returnToAppTipShown"
+    private static let usageKey = "watch.usage"
     static let maxEvents = 50
 
     static func loadEvents() -> [CompanionEvent] {
@@ -94,6 +95,16 @@ enum WatchDefaults {
         bare?.token = nil
         bare?.deviceID = nil
         UserDefaults.standard.set(bare.flatMap { try? JSONEncoder().encode($0) }, forKey: endpointKey)
+    }
+
+    /// The last usage report, shown on launch until the Mac sends a new one.
+    static func loadUsage() -> CompanionUsageReport? {
+        guard let data = UserDefaults.standard.data(forKey: usageKey) else { return nil }
+        return try? CompanionWire.makeDecoder().decode(CompanionUsageReport.self, from: data)
+    }
+
+    static func saveUsage(_ report: CompanionUsageReport?) {
+        UserDefaults.standard.set(report.flatMap { try? CompanionWire.makeEncoder().encode($0) }, forKey: usageKey)
     }
 
     static var tipShown: Bool {

@@ -161,6 +161,23 @@ enum CompanionBridgeClient {
         return try CompanionWire.makeDecoder().decode(CompanionStatus.self, from: data)
     }
 
+    /// `GET /v1/usage` with the token. Only for a Mac that lists
+    /// `capabilityUsage`.
+    static func usage(host: String, port: UInt16, token: String, session: URLSession) async throws -> CompanionUsageReport {
+        guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
+        var request = URLRequest(url: base.appendingPathComponent(String(CompanionWire.usagePath.dropFirst())))
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 10
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch CompanionReconnectPlanner.outcome(status: code) {
+        case .revoked: throw CompanionLinkError.unauthorized
+        case .retry: throw CompanionLinkError.http(code, nil)
+        case .connected: break
+        }
+        return try CompanionWire.makeDecoder().decode(CompanionUsageReport.self, from: data)
+    }
+
     /// `POST /v1/presence`. Best effort: a lost report is replaced by the next.
     static func sendPresence(
         _ report: CompanionPresence,
@@ -192,6 +209,7 @@ enum CompanionBridgeClient {
         session: URLSession,
         onOpen: () async -> Void,
         onActivity: () -> Void = {},
+        onUsage: (CompanionUsageReport) async -> Void = { _ in },
         onEvent: (CompanionEvent, String?) async -> Void
     ) async throws {
         guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
@@ -227,6 +245,12 @@ enum CompanionBridgeClient {
             let text = String(decoding: line, as: UTF8.self)
             line.removeAll(keepingCapacity: true)
             guard let message = parser.feed(line: text) else { continue }
+            if message.event == CompanionSSE.usageEventName {
+                if let report = try? CompanionWire.makeDecoder().decode(CompanionUsageReport.self, from: Data(message.data.utf8)) {
+                    await onUsage(report)
+                }
+                continue
+            }
             guard message.event == nil || message.event == CompanionSSE.eventName,
                   let event = try? CompanionWire.makeDecoder().decode(CompanionEvent.self, from: Data(message.data.utf8))
             else { continue }
@@ -305,6 +329,9 @@ final class CompanionLink {
     var onState: (State) -> Void = { _ in }
     var onEvent: (CompanionEvent) -> Void = { _ in }
     var onStatus: (CompanionStatus) -> Void = { _ in }
+    /// A usage report, read on connect and pushed when it changes. Only from
+    /// a Mac that lists `capabilityUsage`, and only for a link that set this.
+    var onUsage: ((CompanionUsageReport) -> Void)?
     /// The presence report to send; `nil` sends none.
     var presence: () -> CompanionPresence? = { nil }
     /// After this much silence on an open stream (the Mac sends a heartbeat
@@ -433,6 +460,7 @@ final class CompanionLink {
                         storage.loadPairing() ?? mac, host: host, port: port, serviceName: serviceName, status: status
                     )
                     if updated != storage.loadPairing() { storage.savePairing(updated) }
+                    await fetchUsage(host: host, port: port, token: token)
                     try await stream(host: host, port: port, token: token) { failures = 0 }
                     reason = "The Mac closed the connection."
                 } catch CompanionLinkError.unauthorized {
@@ -541,6 +569,21 @@ final class CompanionLink {
         return status
     }
 
+    /// Reads `/v1/usage` when the Mac offers it and someone listens. Best
+    /// effort: the stream pushes the next change anyway.
+    private func fetchUsage(host: String, port: UInt16, token: String) async {
+        guard let onUsage, capabilities.contains(CompanionWire.capabilityUsage),
+              let report = try? await CompanionBridgeClient.usage(host: host, port: port, token: token, session: session)
+        else { return }
+        onUsage(report)
+    }
+
+    /// Re-reads `/v1/usage` on the current connection, if any.
+    func refreshUsage() async {
+        guard let current, let token = storage.readToken() else { return }
+        await fetchUsage(host: current.host, port: current.port, token: token)
+    }
+
     /// Re-reads `/v1/status` on the current connection, if any.
     func refreshStatus() async {
         guard let current, let token = storage.readToken() else { return }
@@ -564,6 +607,7 @@ final class CompanionLink {
                 startPresence()
             },
             onActivity: { lastActivity = Date() },
+            onUsage: { report in onUsage?(report) },
             onEvent: { event, id in
                 if let id { lastEventID = id }
                 onEvent(event)

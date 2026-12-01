@@ -63,7 +63,9 @@ NotificationPolicy ─► CompanionSink ─► CompanionBridge ◄─ HTTP/SSE (
   `Companion/project.yml`: the `UncoilCompanion` iOS 17 app, which embeds the
   `UncoilCompanionWatch` watchOS 10 app and, in an entitled build, the
   `UncoilCompanionPush` Local Push extension. `Companion/Watch/` is the watch
-  app (`WatchModel`, its own pairing and Keychain token, the keypad).
+  app (`WatchModel`, its own pairing and Keychain token, the keypad, the
+  three-page home in `WatchHome.swift`, and `WatchTheme`, the Mac palette
+  transcribed by hand).
   `Companion/Common/` is iPhone-only (Bonjour, the path monitor, the App Group
   stores) and is not compiled into the watch.
 
@@ -140,6 +142,48 @@ The watch reports its own presence (`appState: watchDirect` while it is on
 screen, `inactive`/`background` with the wrist down), and the Mac shows it as
 **Watch connected directly** (or **… (screen off)**).
 
+### The watch's screens
+
+Once paired, the watch app is three vertical pages the Digital Crown flips
+through (`TabView` with the `verticalPage` style, watchOS 10's own pattern for
+a glanceable app, as in Weather or Activity):
+
+1. **Overview** — the screen Return to App keeps up, laid out to be read at a
+   glance and to fit a 40 mm screen with one row of accounts before any
+   scrolling:
+   - **Attention tiles**: *Approve* (permission requests waiting), *Reply*
+     (sessions waiting for a message) and *Done* (finished turns nobody has
+     looked at on the Mac yet), from `/v1/status`; a session in *Done* is
+     not counted again under *Reply*. Sessions waiting on a background
+     command get one small line under the tiles when there are any. The
+     counts are re-read every 30 s while the app is on screen (answering a
+     request on the Mac sends no event) and dimmed while disconnected.
+   - **Limits**: one ring pair per account — the outer ring is the five-hour
+     window, the inner one the week, both coloured by what is left (green,
+     amber at 40% or less, red at 15% or less, the Mac chip's bands), and the
+     number is what is left of whichever binds first. A clock badge marks
+     figures that are no longer being refreshed, a red badge an account the
+     provider refuses; an account with no figures is a dashed ring.
+   - The **latest event**, one line; tapping it opens the events page.
+2. **Events** — the last 50, newest first.
+3. **Limits** — every account and window with a bar, the percentage left and
+   the reset ("in 2h 14m", or the provider's own words), the plan, and
+   "Not refreshed · 18m ago" for stale figures.
+
+The header sits in the clock's row: the Uncoil mark, the Mac's name, and the
+connection dot — green, or amber/red with a word (*Offline*, *Connecting*,
+*Revoked*) only when not connected. Tapping it shows the connection, a
+Reconnect button and Settings. The header is kept narrow on purpose: wider,
+and watchOS drops the clock from that row, which an app that stays on screen
+cannot afford.
+
+**Always On.** With the wrist down (`isLuminanceReduced`) the pages lose the
+violet gradient and the panel fills, colours drop to about half, nothing
+animates, and times step once a minute — the counts and percentages stay.
+
+Usage on the watch needs a Mac that lists the `usage` capability; with an
+older Mac the Limits section says to update Uncoil there.
+
 ### Limits
 
 - **Same Wi-Fi as the Mac.** The watch reaches the Mac's private address over
@@ -162,7 +206,8 @@ screen, `inactive`/`background` with the wrist down), and the Mac shows it as
 | Route | Auth | What it does |
 |---|---|---|
 | `POST /v1/pair` `{code, deviceName, deviceKind?}` | — | Exchanges the code shown on the Mac for a bearer token, plus the Mac's `macID` and `localHostName`. `deviceKind` is `watch` from the watch app; absent (every older iPhone app) means `iphone`. |
-| `GET /v1/status` | Bearer | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, and `capabilities`. |
+| `GET /v1/status` | Bearer | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, `capabilities`, and `doneSessionIDs` — sessions whose finished turn nobody has looked at on the Mac (absent from an older Mac). |
+| `GET /v1/usage` | Bearer | `{generatedAt, accounts: [...]}` — every account's usage the Mac has read (see Usage below). `404` from a bridge without the usage store. Only offered when `capabilities` lists `usage`. |
 | `GET /v1/events` | Bearer | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app`, `pushProvider` or `watch` says which client it is. |
 | `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Bearer | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`, or `pushProvider` from the Local Push extension); the watch reports `watchDirect` (on screen), `inactive` or `background`, with no watch fields. `204` on success. |
 | `GET /v1/hello` | — | `{service: "uncoil", macID, macName, v, pairing: "approval"}` — who is listening, for Find Mac's scan. Nothing in it is a secret: the id is in a header of every response and the name in Bonjour. |
@@ -188,6 +233,31 @@ Event body: `{id, ts, kind, projectName?, sessionTitle?, sessionID}`, where
 names** on, `projectName` and `sessionTitle` are omitted. No command text, no
 transcript and no tool input is ever sent.
 
+### Usage
+
+`GET /v1/usage` and the stream's `usage` event carry the same body, built by
+`CompanionUsageMapper` from the usage store — the figures the Mac already has,
+read-only: nothing here refreshes an account. Each account is
+`{id, provider, providerName, accountName?, plan?, windows, limitReached,
+stale, updatedAt, unavailable?, bestEffort}`; each window
+`{kind: session|weekly|other, title, usedPercent, resetsAt?, resetNote?}`, at
+most four per account. `unavailable` is a code (`notSignedIn`, `signInAgain`,
+`noLimits`, `notReported`, `unreadable`, `needsApproval`), never the
+provider's text.
+
+What is never sent: the email or organisation from the account's identity,
+refresh errors, the source a figure came from, tokens, or paths. An account
+is named by its name in Uncoil's account list, and only when its provider has
+more than one. With **Hide project and session names** on, account names and
+plans are left out too.
+
+The `usage` event is pushed when the report changes: identical figures are
+not resent, and changes are sent at most once every 20 s (a burst of refreshes
+collapses into the latest report). It carries **no SSE id** — it is state, not
+an event, so it never moves `Last-Event-ID` and is never replayed — and it is
+not sent to the iPhone's Local Push extension. A client that does not know the
+event name skips the frame, so older iPhone and watch apps are unaffected.
+
 Paired devices have a **kind**, `iphone` or `watch`, stored in
 `companion-devices.json` with lenient decoding: a device saved before kinds
 existed, or with a kind this build does not know, is an iPhone. A watch the
@@ -195,7 +265,7 @@ iPhone asked a token for also records that iPhone (`parentID`), which is how a
 second request replaces the first. Revoking either is independent.
 
 The seam for a later stage is `capabilities` in `/v1/status`: the Mac lists
-`events`, `status`, `presence`, `watchToken` and `approvalPairing`. Answering a request from the wrist will be a new route
+`events`, `status`, `presence`, `watchToken`, `approvalPairing` and `usage`. Answering a request from the wrist will be a new route
 behind its own switch on the Mac, and a new capability a client checks for.
 
 ## Connection status
@@ -435,9 +505,18 @@ bridge from the test suite: `CompanionSimulatorHarnessTests` (skipped unless
 `TEST_RUNNER_UNCOIL_SIM_HARNESS_DIR` names a folder) listens on 7860–7869 on
 every interface with an in-memory device list, logs to `harness.log` in that
 folder, and is driven by creating files there — `approve`, `deny`, `publish`
-(a test event), `stop`. Debug builds of the watch app accept
-`-uncoil-find-mac` (open Find Mac on launch) and `-uncoil-pick-mac <name>`
-(pick that Mac once the scan ends); release builds contain neither.
+(a test event), `events` (a burst of every kind, with long names), `usage`
+(change the usage figures and push them), `offline` / `online` (stop and
+restart the listener), `stop`. With `TEST_RUNNER_UNCOIL_SIM_HARNESS_FIXTURE=1`
+it also answers `/v1/status` and `/v1/usage` with fixture data: sessions in
+every attention state, and accounts at 0% and 100%, stale, refused,
+unavailable, best effort and with long names. Debug builds of the watch app
+accept `-uncoil-find-mac` (open Find Mac on launch), `-uncoil-pick-mac <name>`
+(pick that Mac once the scan ends), `-uncoil-no-notification-prompt`,
+`-uncoil-page events|usage` (the page to open on),
+`-uncoil-luminance-reduced` (the Always-On look, which the simulator cannot
+produce) and `-uncoil-dynamic-type <size>` (e.g. `accessibility2`); release
+builds contain none of them.
 
 **Other Options** on the first screen keeps the earlier ways: **Enter
 Address** and **Enter Code** (the six-digit code), and the iPhone's **Send to

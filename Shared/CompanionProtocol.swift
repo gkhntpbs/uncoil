@@ -36,6 +36,11 @@ enum CompanionWire {
     /// typing a pairing code. Only offered by a Mac whose `/v1/status` lists
     /// `capabilityWatchToken`.
     static let watchTokenPath = "/v1/devices/watch-token"
+    /// `GET`, authenticated: how much of each account's limits is left
+    /// (`CompanionUsageReport`). Only offered by a Mac whose `/v1/status`
+    /// lists `capabilityUsage`; the same report is pushed on the event
+    /// stream as a `usage` event whenever it changes.
+    static let usagePath = "/v1/usage"
 
     /// The pairing code is six decimal digits.
     static let pairingCodeLength = 6
@@ -47,6 +52,8 @@ enum CompanionWire {
     static let capabilityPresence = "presence"
     /// The Mac accepts `POST /v1/devices/watch-token`.
     static let capabilityWatchToken = "watchToken"
+    /// The Mac answers `GET /v1/usage` and pushes `usage` events.
+    static let capabilityUsage = "usage"
 
     /// Response header carrying the Mac's stable id (`CompanionStatus.macID`)
     /// on every bridge response, `401` included — so a phone can tell its Mac
@@ -247,6 +254,11 @@ struct CompanionStatus: Codable, Equatable, Sendable {
     var macID: String? = nil
     /// The Mac's Bonjour host name, e.g. `Studio.local`.
     var localHostName: String? = nil
+    /// Sessions whose finished turn nobody has looked at yet on the Mac.
+    /// Such a session is usually also in `attention` as waiting for input;
+    /// a client that counts "done" apart from "input" subtracts these ids.
+    /// Absent from a Mac that predates it.
+    var doneSessionIDs: [String]? = nil
 }
 
 /// The phone's own app, as iOS reports it, in a presence report.
@@ -345,6 +357,11 @@ struct CompanionErrorBody: Codable, Equatable, Sendable {
 enum CompanionSSE {
     /// The event name used for companion events.
     static let eventName = "attention"
+    /// The event name of a usage report (`CompanionUsageReport`). Sent
+    /// without an id: it is state, not an event, so it never moves a
+    /// client's `Last-Event-ID` and is never replayed. A client that does not
+    /// know the name skips the frame.
+    static let usageEventName = "usage"
 
     /// One SSE frame. Every line of `data` becomes its own `data:` line, so a
     /// payload with a newline cannot end the frame early or inject a field.
@@ -419,4 +436,170 @@ enum CompanionSSE {
             return nil
         }
     }
+}
+
+// MARK: - Usage
+
+/// Which of an account's limits a window is.
+enum CompanionUsageWindowKind: String, Codable, CaseIterable, Sendable {
+    /// The short window: a five-hour session block.
+    case session
+    /// The long window: a week.
+    case weekly
+    /// Anything else: a model-scoped weekly limit, a per-model quota.
+    case other
+
+    init(from decoder: Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(String.self)
+        self = raw.flatMap(CompanionUsageWindowKind.init(rawValue:)) ?? .other
+    }
+}
+
+/// One limit of one account, in `GET /v1/usage`.
+struct CompanionUsageWindow: Codable, Equatable, Sendable {
+    var kind: CompanionUsageWindowKind
+    /// The provider's own name for it, e.g. "Weekly limit · Opus".
+    var title: String
+    /// 0–100. The remainder is derived, never sent twice.
+    var usedPercent: Double
+    var resetsAt: Date?
+    /// The provider's words when it gave no instant ("Resets 3:00pm").
+    var resetNote: String?
+
+    init(kind: CompanionUsageWindowKind, title: String, usedPercent: Double, resetsAt: Date? = nil, resetNote: String? = nil) {
+        self.kind = kind
+        self.title = title
+        self.usedPercent = min(100, max(0, usedPercent.isNaN ? 100 : usedPercent))
+        self.resetsAt = resetsAt
+        self.resetNote = resetNote
+    }
+
+    var remainingPercent: Double { 100 - usedPercent }
+}
+
+/// Why an account has no figures. Codes, so each end words them itself;
+/// one this build does not know reads as `.unreadable`.
+enum CompanionUsageUnavailable: String, Codable, CaseIterable, Sendable {
+    case notSignedIn
+    case signInAgain
+    case noLimits
+    case notReported
+    case unreadable
+    case needsApproval
+
+    init(from decoder: Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(String.self)
+        self = raw.flatMap(CompanionUsageUnavailable.init(rawValue:)) ?? .unreadable
+    }
+
+    /// A few words, for the watch.
+    var shortText: String {
+        switch self {
+        case .notSignedIn: "Not signed in"
+        case .signInAgain: "Sign in again"
+        case .noLimits: "No limits on this plan"
+        case .notReported: "Not reported"
+        case .unreadable: "Could not be read"
+        case .needsApproval: "Needs approval on the Mac"
+        }
+    }
+}
+
+/// One account of one provider, in `GET /v1/usage`.
+///
+/// No email, no organisation, no token, no path: an account is named by the
+/// name it has in Uncoil's own account list, and not even that when the Mac's
+/// "Redact details" setting is on.
+struct CompanionUsageAccount: Codable, Equatable, Identifiable, Sendable {
+    /// Opaque and stable across reports, so a list can follow a row.
+    var id: String
+    /// `claude`, `codex`, `antigravity`, `gemini`, … — an unknown one is
+    /// shown by `providerName`.
+    var provider: String
+    /// "Claude", "Codex".
+    var providerName: String
+    /// The account's name in Uncoil. Absent for the provider's only account,
+    /// and whenever names are redacted.
+    var accountName: String?
+    /// The plan, e.g. "Max". Absent when redacted or not reported.
+    var plan: String?
+    /// Session first, then weekly, then the rest.
+    var windows: [CompanionUsageWindow]
+    /// The provider refuses the account whatever the windows say.
+    var limitReached: Bool
+    /// The last refresh failed; these are the previous figures.
+    var stale: Bool
+    /// When the figures were read.
+    var updatedAt: Date
+    var unavailable: CompanionUsageUnavailable?
+    /// Read off a CLI's screen rather than from an API.
+    var bestEffort: Bool
+
+    init(
+        id: String,
+        provider: String,
+        providerName: String,
+        accountName: String? = nil,
+        plan: String? = nil,
+        windows: [CompanionUsageWindow],
+        limitReached: Bool = false,
+        stale: Bool = false,
+        updatedAt: Date,
+        unavailable: CompanionUsageUnavailable? = nil,
+        bestEffort: Bool = false
+    ) {
+        self.id = id
+        self.provider = provider
+        self.providerName = providerName
+        self.accountName = accountName
+        self.plan = plan
+        self.windows = windows
+        self.limitReached = limitReached
+        self.stale = stale
+        self.updatedAt = updatedAt
+        self.unavailable = unavailable
+        self.bestEffort = bestEffort
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, provider, providerName, accountName, plan, windows, limitReached, stale, updatedAt, unavailable, bestEffort
+    }
+
+    /// Lenient where a newer Mac might differ: a missing flag is false, an
+    /// unreadable window list is empty.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        provider = try c.decode(String.self, forKey: .provider)
+        providerName = (try? c.decodeIfPresent(String.self, forKey: .providerName)) ?? provider
+        accountName = (try? c.decodeIfPresent(String.self, forKey: .accountName)) ?? nil
+        plan = (try? c.decodeIfPresent(String.self, forKey: .plan)) ?? nil
+        windows = (try? c.decodeIfPresent([CompanionUsageWindow].self, forKey: .windows)) ?? []
+        limitReached = (try? c.decodeIfPresent(Bool.self, forKey: .limitReached)) ?? false
+        stale = (try? c.decodeIfPresent(Bool.self, forKey: .stale)) ?? false
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        unavailable = (try? c.decodeIfPresent(CompanionUsageUnavailable.self, forKey: .unavailable)) ?? nil
+        bestEffort = (try? c.decodeIfPresent(Bool.self, forKey: .bestEffort)) ?? false
+    }
+
+    /// The window that binds first — what a single gauge shows.
+    var tightestWindow: CompanionUsageWindow? {
+        windows.min { $0.remainingPercent < $1.remainingPercent }
+    }
+
+    func window(_ kind: CompanionUsageWindowKind) -> CompanionUsageWindow? {
+        windows.first { $0.kind == kind }
+    }
+
+    /// "Claude", or "Claude · Work" when there is an account name.
+    var displayName: String {
+        guard let accountName, !accountName.isEmpty else { return providerName }
+        return "\(providerName) · \(accountName)"
+    }
+}
+
+/// `GET /v1/usage` body, and the data of a `usage` event.
+struct CompanionUsageReport: Codable, Equatable, Sendable {
+    var generatedAt: Date
+    var accounts: [CompanionUsageAccount]
 }

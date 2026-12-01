@@ -30,6 +30,7 @@ final class AppServices {
     private(set) var projectStore: ProjectStore!
     private(set) var sessionStore: SessionStore!
     private(set) var settings: SettingsStore!
+    private(set) var usage: UsageStore?
 
     private init() {}
 
@@ -37,6 +38,7 @@ final class AppServices {
     private var dockBadge: DockBadge?
     private var activationObserver: NSObjectProtocol?
     private var companionObservation: AnyCancellable?
+    private var companionUsageObservation: AnyCancellable?
 
     /// One notion of "seen", shared by the sidebar, the Attention Center, the
     /// Dock badge and the notification policy's visible-session filter.
@@ -103,6 +105,12 @@ final class AppServices {
                 redact: redact
             )
         }
+        bridge.unseenDoneSessions = { [weak sessionStore] in
+            sessionStore.map { CompanionEventMapper.unseenDone($0.attentionLedger) } ?? []
+        }
+        if let usage {
+            startCompanionUsage(bridge: bridge, usage: usage, settings: settings)
+        }
         sessionStore.companionDelivering = { bridge.isDelivering }
         bridge.onPairRequest = { CompanionPairNotifications.post($0) }
         bridge.onPairRequestResolved = { CompanionPairNotifications.remove($0) }
@@ -129,6 +137,39 @@ final class AppServices {
         )
     }
 
+    /// Usage on the watch: `GET /v1/usage` reads the usage store, and every
+    /// change to it (or to redaction) is pushed, throttled by the bridge.
+    /// Read-only — nothing here refreshes an account; the figures are what
+    /// the Mac already has.
+    private func startCompanionUsage(bridge: CompanionBridge, usage: UsageStore, settings: SettingsStore) {
+        bridge.usageReport = { [weak usage, weak settings] redact in
+            CompanionUsageMapper.report(
+                entries: usage?.entries ?? [:],
+                canonical: { key in
+                    guard key.accountID == nil,
+                          let profile = settings?.accounts(for: key.provider).first(where: { $0.directoryName == nil })
+                    else { return key }
+                    return UsageKey(provider: key.provider, accountID: profile.id)
+                },
+                accountName: { key in
+                    // Named only when the provider has more than one account:
+                    // "Claude · Default" beside nothing else says nothing.
+                    guard let settings, settings.accounts(for: key.provider).count > 1 else { return nil }
+                    return settings.account(id: key.accountID)?.displayName
+                },
+                redact: redact,
+                now: Date()
+            )
+        }
+        companionUsageObservation = usage.$entries
+            .map { _ in () }
+            .merge(with: settings.$companion.map(\.redactDetails).removeDuplicates().map { _ in () })
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { _ in
+                MainActor.assumeIsolated { bridge.usageChanged() }
+            }
+    }
+
     /// Feeds settings what the lifecycle decisions need and settings cannot
     /// see: which providers the session records run, and which migrations the
     /// ledger says were applied. Read-only; nothing migrates here.
@@ -147,13 +188,15 @@ final class AppServices {
     func startIfNeeded(
         projectStore: ProjectStore,
         sessionStore: SessionStore,
-        settings: SettingsStore
+        settings: SettingsStore,
+        usage: UsageStore? = nil
     ) {
         guard !hasStarted else { return }
         hasStarted = true
         self.projectStore = projectStore
         self.sessionStore = sessionStore
         self.settings = settings
+        self.usage = usage
         startServices()
     }
 

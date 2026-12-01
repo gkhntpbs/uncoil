@@ -368,7 +368,8 @@ struct MainWindow: View {
                 AppServices.shared.startIfNeeded(
                     projectStore: projectStore,
                     sessionStore: sessionStore,
-                    settings: settings
+                    settings: settings,
+                    usage: usage
                 )
                 adoptWindowIdentity()
                 applyLaunchRoute()

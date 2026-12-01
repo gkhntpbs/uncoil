@@ -27,117 +27,98 @@ struct WatchRootView: View {
                 }
             } else {
                 NavigationStack {
-                    WatchEventsView()
+                    WatchHomeView()
                 }
                 .onAppear { pairPath = [] }
             }
         }
+        .tint(WatchTheme.highlight)
         .sheet(isPresented: $model.showTip) {
             WatchReturnTipView { model.dismissTip() }
         }
+        #if DEBUG
+        .modifier(WatchAutomationEnvironment())
+        #endif
     }
 }
 
 // MARK: - Events
 
-struct WatchEventsView: View {
+/// The second page: what happened, newest first.
+struct WatchEventsPage: View {
     @EnvironmentObject private var model: WatchModel
-
-    private var dotColor: Color {
-        switch model.connection {
-        case .connected: .green
-        case .revoked: .red
-        default: .orange
-        }
-    }
+    @Environment(\.isLuminanceReduced) private var dimmed
 
     var body: some View {
-        List {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Circle().fill(dotColor).frame(width: 8, height: 8)
-                    Text(model.stateText)
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(2)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 5) {
+                Text("Recent")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(WatchTheme.textDim)
+                    .textCase(.uppercase)
+                    .accessibilityAddTraits(.isHeader)
+                if model.events.isEmpty {
+                    Text("No events yet. They arrive while Uncoil is open on the watch.")
+                        .font(.footnote)
+                        .foregroundStyle(WatchTheme.textDim)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(model.paired?.macName ?? "Mac")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if case .waiting(_, let reason) = model.connection {
-                    Text(reason)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-            }
-            .listRowBackground(Color.clear)
-            .accessibilityElement(children: .combine)
-
-            if model.connection == .revoked {
-                Text("The Mac revoked this watch.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Button("Pair Again") { model.unpair() }
-            } else if model.connection != .connected {
-                Button {
-                    model.reconnect()
-                } label: {
-                    Label("Reconnect", systemImage: "arrow.clockwise")
+                TimelineView(.everyMinute) { context in
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(model.events) { event in
+                            WatchEventRow(event: event, now: context.date, dimmed: dimmed)
+                        }
+                    }
                 }
             }
-
-            if model.events.isEmpty {
-                Text("No notifications yet.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(model.events) { event in
-                WatchEventRow(event: event)
-            }
-
-            NavigationLink {
-                WatchSettingsView()
-            } label: {
-                Label("Settings", systemImage: "gearshape")
-            }
+            .padding(.leading, 2)
+            .padding(.trailing, 8)
         }
-        .navigationTitle("Uncoil")
+        .containerBackground(WatchTheme.pageBackground(dimmed: dimmed), for: .tabView)
     }
 }
 
 struct WatchEventRow: View {
     let event: CompanionEvent
+    var now = Date()
+    var dimmed = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: event.kind.symbolName)
-                .foregroundStyle(Self.color(event.kind))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.kind.headline)
-                    .font(.headline)
-                    .lineLimit(2)
-                Text(event.detailLine)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: event.kind.symbolName)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Text(event.ts, style: .relative)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WatchTheme.color(for: event.kind).opacity(dimmed ? 0.6 : 1))
+                Text(WatchTheme.shortHeadline(event.kind))
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                Text(event.ts > now.addingTimeInterval(-45) ? "now" : WatchTime.duration(now.timeIntervalSince(event.ts)))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(WatchTheme.textDim)
+                    .lineLimit(1)
+                    .fixedSize()
             }
+            Text(event.detailLine)
+                .font(.caption2)
+                .foregroundStyle(dimmed ? WatchTheme.textDim : WatchTheme.text.opacity(0.8))
+                .lineLimit(2)
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    static func color(_ kind: CompanionEventKind) -> Color {
-        switch kind {
-        case .permission: .orange
-        case .input: .blue
-        case .turnDone: .green
-        case .backgroundWait: .purple
-        case .problem: .red
-        case .test, .unknown: .gray
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(dimmed ? Color.clear : WatchTheme.panel.opacity(0.85))
+        )
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(WatchTheme.color(for: event.kind).opacity(dimmed ? 0.4 : 0.9))
+                .frame(width: 3)
+                .padding(.vertical, 6)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(event.kind.headline), \(event.detailLine), \(WatchTime.ago(event.ts, now: now))")
     }
 }
 
@@ -155,6 +136,11 @@ struct WatchSettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
+            }
+            if case .waiting(_, let reason) = model.connection {
+                Text(reason)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             NavigationLink("Stay Open Tip") {
                 ScrollView { WatchReturnTipText() }

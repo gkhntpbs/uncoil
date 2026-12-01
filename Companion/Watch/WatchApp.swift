@@ -55,15 +55,27 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     /// The one-time Return to App tip.
     @Published var showTip = false
     @Published private(set) var isActive = true
+    /// The Mac's attention snapshot, as last read. Kept while disconnected
+    /// and shown dimmed: the last known state, not the current one.
+    @Published private(set) var status: CompanionStatus?
+    /// Every account's usage, as the Mac last reported it. Kept across
+    /// launches, so the figures are on screen before the link is back.
+    @Published private(set) var usage: CompanionUsageReport?
 
     private let link = CompanionLink(clientKind: CompanionWire.clientWatch, storage: .watch)
     private let session = CompanionBridgeClient.makeSession()
     private var lastHaptic: Date?
     private var appState: CompanionAppState = .watchDirect
+    private var statusRefresh: Task<Void, Never>?
+    /// How often the attention counts are re-read while the app is on screen.
+    /// Answering a request on the Mac sends no event, so without this the
+    /// counts would only move with the next one.
+    static let statusRefreshInterval: TimeInterval = 30
 
     override init() {
         events = WatchDefaults.loadEvents()
         endpoint = WatchDefaults.loadEndpoint()
+        usage = WatchDefaults.loadUsage()
         super.init()
         if let mac = WatchPairingStore.load(), WatchTokenStore.read() != nil {
             paired = mac
@@ -71,7 +83,14 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         }
         link.onState = { [weak self] state in self?.linkStateChanged(state) }
         link.onEvent = { [weak self] event in self?.receive(event) }
-        link.onStatus = { [weak self] _ in self?.paired = WatchPairingStore.load() ?? self?.paired }
+        link.onStatus = { [weak self] status in
+            self?.status = status
+            self?.paired = WatchPairingStore.load() ?? self?.paired
+        }
+        link.onUsage = { [weak self] report in
+            self?.usage = report
+            WatchDefaults.saveUsage(report)
+        }
         link.presence = { [weak self] in
             CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil,
                               appState: self?.appState ?? .watchDirect)
@@ -92,16 +111,37 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             isActive = true
             appState = .watchDirect
             if paired != nil, connection != .revoked { link.wakeOrRefresh() }
+            startStatusRefresh()
         case .inactive:
             isActive = false
             appState = .inactive
+            // Return to App keeps an inactive app on screen, wrist down:
+            // the counts there should still move, so keep refreshing.
         case .background:
             isActive = false
             appState = .background
+            statusRefresh?.cancel()
+            statusRefresh = nil
         @unknown default:
             break
         }
         link.reportPresence()
+    }
+
+    private func startStatusRefresh() {
+        guard statusRefresh == nil else { return }
+        statusRefresh = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(Self.statusRefreshInterval * 1_000_000_000))
+                guard let self, !Task.isCancelled else { return }
+                if self.connection == .connected { await self.link.refreshStatus() }
+            }
+        }
+    }
+
+    /// What the attention tiles count, from the Mac's snapshot.
+    var attention: WatchAttentionSummary? {
+        status.map(WatchAttentionSummary.init)
     }
 
     /// The Reconnect button: start over now.
@@ -195,7 +235,13 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         WatchPairingStore.save(mac)
         paired = mac
         connection = .searching
-        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        #if DEBUG
+        // Simulator automation: no system prompt over the screenshots.
+        let ask = !ProcessInfo.processInfo.arguments.contains("-uncoil-no-notification-prompt")
+        #else
+        let ask = true
+        #endif
+        if ask { Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) } }
         link.start()
     }
 
@@ -212,6 +258,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         WatchPairingStore.delete()
         paired = nil
         connection = .unpaired
+        status = nil
+        usage = nil
+        WatchDefaults.saveUsage(nil)
     }
 
     func clearEvents() {
@@ -306,14 +355,57 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
 
     // MARK: Text
 
+    /// The one word the header shows next to the status dot; nil when all is
+    /// well, so a healthy screen spends no space on it.
+    var stateWord: String? {
+        switch connection {
+        case .connected: nil
+        case .unpaired: "Unpaired"
+        case .paused: "Paused"
+        case .searching: "Connecting"
+        case .waiting: "Offline"
+        case .revoked: "Revoked"
+        }
+    }
+
     var stateText: String {
         switch connection {
         case .unpaired: "Not paired"
         case .paused: "Paused"
         case .searching: "Reconnecting…"
         case .connected: "Connected"
-        case .waiting(let seconds, _): "Reconnecting… next try in \(seconds) s"
+        case .waiting(let seconds, _): "Offline. Next try in \(seconds) s"
         case .revoked: "Pairing revoked on the Mac"
         }
     }
+}
+
+/// The attention tiles' counts, from `/v1/status`.
+///
+/// Three disjoint groups: a permission request waiting, a finished turn
+/// nobody has looked at on the Mac yet ("done"), and the rest of the sessions
+/// waiting for a message ("input"). A Mac that predates the done list leaves
+/// `done` nil and every waiting session under input.
+struct WatchAttentionSummary: Equatable {
+    var permission: Int
+    var input: Int
+    var done: Int?
+    var background: Int
+
+    init(permission: Int, input: Int, done: Int?, background: Int) {
+        self.permission = permission
+        self.input = input
+        self.done = done
+        self.background = background
+    }
+
+    init(_ status: CompanionStatus) {
+        let done = Set(status.doneSessionIDs ?? [])
+        permission = status.attention.filter { $0.kind == .permission }.count
+        input = status.attention.filter { $0.kind == .input && !done.contains($0.sessionID) }.count
+        background = status.attention.filter { $0.kind == .backgroundWait }.count
+        self.done = status.doneSessionIDs.map { _ in done.count }
+    }
+
+    var total: Int { permission + input + (done ?? 0) }
 }
