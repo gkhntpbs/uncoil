@@ -2,23 +2,35 @@
 
 Uncoil can send its agent notifications — "waiting for permission", "waiting
 for input", "turn done", "waiting on a background command", "something went
-wrong" — to an iPhone, and through it to an Apple Watch. Version 1 is
-notifications only: nothing on the phone or the watch can answer a request or
-change anything on the Mac.
+wrong" — to an Apple Watch. Version 1 is notifications only: nothing on the
+watch or the phone can answer a request or change anything on the Mac.
+
+**The watch connects to the Mac itself.** The first design relayed everything
+through the iPhone app, and iOS suspends an app as soon as the phone locks or
+another app comes to the front — so the watch went quiet exactly when it was
+needed. Now the watch app holds the Mac's event stream on its own, over Wi-Fi,
+while it is open on the wrist. The iPhone app is the watch app's installer and
+an optional setup helper; it is not needed at run time, and its own
+notifications are opt-in.
 
 The shape is borrowed from [claude-watch](https://github.com/shobhit99/claude-watch)
-(a bridge on the Mac, Bonjour discovery, HTTP with Server-Sent Events, a
-six-digit pairing code). No code is taken from it, and there is no separate
-bridge process: the bridge is part of Uncoil.
+(a bridge on the Mac that the watch reaches directly, HTTP with Server-Sent
+Events, a six-digit pairing code). No code is taken from it, and there is no
+separate bridge process: the bridge is part of Uncoil.
 
 ## Architecture
 
 ```
-Uncoil (Mac)                                     iPhone                    Watch
-────────────────────────────────────────────     ──────────────────────    ─────────────
-NotificationPolicy ─► CompanionSink ─► CompanionBridge ◄─ HTTP/SSE ─► CompanionClient ─WCSession─► WatchModel
-  (per-event channel     (map, redact)   (pairing, devices,    (LAN)     (local notifications,       (recent list,
-   "Watch/iPhone")                        streams, NWListener)            recent list, reconnect)      haptic)
+Uncoil (Mac)                                              Apple Watch
+─────────────────────────────────────────────────         ────────────────────────────
+NotificationPolicy ─► CompanionSink ─► CompanionBridge ◄─ HTTP/SSE (Wi-Fi) ─► WatchModel + CompanionLink
+  (per-event channel     (map, redact)  (pairing, devices,                     (haptic, list, local
+   "Watch/iPhone")                       streams, NWListener)                   notification, reconnect)
+                                              ▲                                     ▲
+                                              │ HTTP (optional)                     │ WatchConnectivity
+                                              └──────────────── iPhone app ─────────┘ (address, or a token
+                                                 (installer, setup helper,             of the watch's own)
+                                                  opt-in iPhone notifications)
 ```
 
 - **`App/Companion/`** (Mac). `CompanionBridge` decides every request and owns
@@ -29,26 +41,114 @@ NotificationPolicy ─► CompanionSink ─► CompanionBridge ◄─ HTTP/SSE �
   got in Settings. `CompanionSink` is one more `NotificationSink`, so the same
   per-event channel switches that decide banners decide what leaves the Mac.
 - **`Shared/CompanionProtocol.swift`**. The wire types, the constants and the
-  SSE framing, compiled into the Mac app and both companion targets so the two
-  ends cannot drift apart.
-- **`Shared/CompanionReconnect.swift`**. How a paired phone finds its Mac
-  again — what to try, in what order, and what an answer means. Pure, compiled
-  into the Mac app (so the unit suite covers it) and into the phone targets.
+  SSE framing.
+- **`Shared/CompanionReconnect.swift`**. How a paired device finds its Mac
+  again — what to try, in what order, and what an answer means. Pure.
+- **`Shared/CompanionLink.swift`**. The client: every request a device sends
+  (`CompanionBridgeClient`) and the loop that finds the Mac and holds the
+  stream (`CompanionLink`). Foundation and URLSession only, so the same source
+  runs on the watch, on the iPhone and in its Local Push extension — and in the
+  Mac's unit suite, which runs it against the real bridge on loopback (pair →
+  stream → event → presence → revoke). Bonjour and the network-path monitor are
+  plugged in from outside on the iPhone (`CompanionLinkDiscovery`,
+  `CompanionNetworkMonitoring`) and simply absent on the watch.
 - **`Companion/`** (iPhone and Watch). A separate XcodeGen project,
   `Companion/project.yml`: the `UncoilCompanion` iOS 17 app, which embeds the
   `UncoilCompanionWatch` watchOS 10 app and, in an entitled build, the
-  `UncoilCompanionPush` Local Push extension. `Companion/Common/` is compiled
-  into both the app and the extension: `MacLink` (find the Mac, hold the
-  stream), `MacLocator` (Bonjour and probing), and the App Group stores.
+  `UncoilCompanionPush` Local Push extension. `Companion/Watch/` is the watch
+  app (`WatchModel`, its own pairing and Keychain token, the keypad).
+  `Companion/Common/` is iPhone-only (Bonjour, the path monitor, the App Group
+  stores) and is not compiled into the watch.
+
+## The watch, connected directly
+
+### What watchOS allows
+
+Checked against the watchOS 27.2 SDK in Xcode 27.2 and Apple's
+[TN3135: Low-level networking on watchOS](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos):
+
+- **`URLSession` HTTP is allowed for every app** — TN3135's "high-level
+  networking". That is all the watch uses: `data(for:)` for pairing, the probe,
+  status and presence, and `bytes(for:)` for the event stream. (TN3135 counts
+  `URLSessionStreamTask` and `URLSessionWebSocketTask` as low-level; neither is
+  used.)
+- **Bonjour is not available to an ordinary watch app.** The SDK headers mark
+  `NSNetServiceBrowser` and `NSNetService` `API_UNAVAILABLE(watchos)`
+  (`Foundation.framework/Headers/NSNetServices.h`). `NWBrowser` *compiles* for
+  watchOS 6+ (`Network.framework/Headers/browser.h`, `API_AVAILABLE(...,
+  watchos(6.0))`), but TN3135 lists `NWBrowser` and `NetService` as low-level
+  networking, which watchOS blocks outside an active audio-streaming session, a
+  CallKit call, or a tvOS application-service listener.
+- **`NWConnection` and `NWPathMonitor` are blocked the same way**: per TN3135,
+  a normal app's `NWConnection` stays in `.waiting` with `ENETDOWN`, and an
+  `NWPathMonitor` stays `.unsatisfied`. So the watch cannot watch the network
+  path either; it reconnects when a request fails, when the app comes to the
+  front, and on its backoff timer.
+
+So the watch learns where the Mac is from **(a)** the iPhone app, which can
+browse Bonjour and hands the address over WatchConnectivity ("Send to Watch"),
+or **(b)** the address typed on the watch (Settings on the Mac and the popover
+show it: an IPv4 address, the `.local` name, and the port). After that it finds
+the Mac again the same way the iPhone does, minus Bonjour: the last address,
+the Mac's `.local` name, then the rest of the port range, each identified by the
+`X-Uncoil-Mac-ID` header before the token is sent.
+
+### Staying open: Return to App
+
+The watch receives events **while the Uncoil watch app is open**. With the
+wrist down, watchOS may suspend it, and a suspended app's connection carries
+nothing. To keep it in front:
+
+> On the watch: **Settings › General › Return to Clock › Uncoil › Return to
+> App** (on).
+
+The watch app shows this once, after its first connection, and keeps it under
+**Settings › Stay Open Tip**. When the app comes back to the front it
+reconnects at once — a stream silent for longer than the heartbeat allows is
+dropped and reopened — and the Mac replays the events of its current run that
+the watch missed (`Last-Event-ID`, up to 50). A burst of replayed events plays
+one haptic, not one each.
+
+Each event:
+
+1. plays a haptic (`WKInterfaceDevice.play`: `.notification` for permission,
+   input, problems and the test; `.success` for a finished turn;
+   `.directionUp` for a background wait);
+2. goes to the top of the watch's list (the last 50 are kept);
+3. is posted as a local notification from the watch app, so it is seen even if
+   the app went inactive. While the app is on screen the notification only goes
+   to Notification Center (the haptic and the list already said it).
+
+The watch reports its own presence (`appState: watchDirect` while it is on
+screen, `inactive`/`background` with the wrist down), and the Mac shows it as
+**Watch connected directly** (or **… (screen off)**).
+
+### Limits
+
+- **Same Wi-Fi as the Mac.** The watch reaches the Mac's private address over
+  the local network; networks that isolate clients (guest and many office
+  networks) block it.
+- **Routing through the iPhone is unverified.** When its iPhone is nearby,
+  watchOS may send the watch's traffic through the phone over Bluetooth rather
+  than its own Wi-Fi. Whether a request to a local address works on that path
+  has not been verified; if the watch only connects with the iPhone away (or
+  only with it near), that is why. TN3135 recommends testing both, with the
+  iPhone's Wi-Fi and Bluetooth turned off in Settings (not Control Center).
+- **Not in the background.** Delivery is while the app is open (or just
+  lowered). Nothing here keeps it running with another app in front.
+- The `.local` name is resolved by the system's URL loading; whether watchOS
+  resolves `.local` names on every network has not been verified, so the IPv4
+  address is the one to type.
 
 ### Routes
 
 | Route | Auth | What it does |
 |---|---|---|
-| `POST /v1/pair` `{code, deviceName}` | — | Exchanges the code shown on the Mac for a bearer token, plus the Mac's `macID` and `localHostName`. |
+| `POST /v1/pair` `{code, deviceName, deviceKind?}` | — | Exchanges the code shown on the Mac for a bearer token, plus the Mac's `macID` and `localHostName`. `deviceKind` is `watch` from the watch app; absent (every older iPhone app) means `iphone`. |
 | `GET /v1/status` | Bearer | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, and `capabilities`. |
-| `GET /v1/events` | Bearer | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app` or `pushProvider` says which client on the phone it is. |
-| `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Bearer | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`, or `pushProvider` from the Local Push extension). `204` on success. |
+| `GET /v1/events` | Bearer | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app`, `pushProvider` or `watch` says which client it is. |
+| `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Bearer | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`, or `pushProvider` from the Local Push extension); the watch reports `watchDirect` (on screen), `inactive` or `background`, with no watch fields. `204` on success. |
+| `POST /v1/devices/watch-token` `{deviceName?}` | Bearer (an iPhone) | A paired iPhone asks for a token for its Apple Watch, which the iPhone hands over WatchConnectivity, so the watch pairs without a code. Answers like `/v1/pair`. Only an iPhone's token may ask (`403` for a watch's); asking again replaces that iPhone's previous watch (its token stops working, its stream is closed); 5 a minute per iPhone. |
 
 Every response — a `401` included — carries the Mac's id in an
 `X-Uncoil-Mac-ID` header, and the Bonjour TXT record carries it as `id`. The id
@@ -68,13 +168,19 @@ Event body: `{id, ts, kind, projectName?, sessionTitle?, sessionID}`, where
 names** on, `projectName` and `sessionTitle` are omitted. No command text, no
 transcript and no tool input is ever sent.
 
+Paired devices have a **kind**, `iphone` or `watch`, stored in
+`companion-devices.json` with lenient decoding: a device saved before kinds
+existed, or with a kind this build does not know, is an iPhone. A watch the
+iPhone asked a token for also records that iPhone (`parentID`), which is how a
+second request replaces the first. Revoking either is independent.
+
 The seam for a later stage is `capabilities` in `/v1/status`: the Mac lists
-`events`, `status` and `presence`. Answering a request from the wrist will be a new route
+`events`, `status`, `presence` and `watchToken`. Answering a request from the wrist will be a new route
 behind its own switch on the Mac, and a new capability a client checks for.
 
 ## Connection status
 
-Uncoil shows whether the iPhone and the watch are reachable in three places,
+Uncoil shows whether the watch (and an iPhone) are connected in three places,
 all read from one model (`CompanionConnectionSummary` in
 `App/Companion/CompanionConnectionStatus.swift`):
 
@@ -109,8 +215,9 @@ or red.
 | on | starting, or not started in a test launch | — | yellow |
 | on | running | none paired | yellow — pairing needed |
 | on | running | paired, none with a live event stream | yellow |
+| on | running | a watch connected directly | green |
 | on | running | at least one connected iPhone whose watch is fine | green |
-| on | running | every connected iPhone reports a watch without the Uncoil app | yellow |
+| on | running | no watch connected directly, and every connected iPhone reports a watch without the Uncoil app | yellow |
 
 A connected iPhone's watch is *fine* when the phone reports it reachable,
 installed but not reachable (the normal state of a watch app that is not open on
@@ -119,7 +226,9 @@ paired, or when there is no fresh report. Only "watch paired, app not
 installed" degrades. Red is kept for the bridge itself failing; a device that
 has not been seen for a long time is yellow, never red.
 
-Per device, the rows say **iPhone connected** (a live event stream),
+A watch paired on its own is one row with one line: **Watch connected
+directly**, **Watch connected directly (screen off)**, **Watch last seen …** or
+**Watch never connected**. Per iPhone, the rows say **iPhone connected** (a live event stream),
 **iPhone connected, background delivery on** (the Local Push extension holds a
 stream), **iPhone last seen …**, or **iPhone never connected**, and **Watch reachable**, **Watch
 not reachable**, **Watch app not installed**, **No watch paired**, or **Watch
@@ -127,7 +236,8 @@ status unknown**. A disconnected iPhone's last report says nothing about its
 watch now, so its watch reads unknown.
 
 To see each state without devices, launch a UI-testing build with
-`-companion-fixture green|yellow|red` (no socket is opened):
+`-companion-fixture green|yellow|red` (no socket is opened). Green seeds a
+watch connected directly; yellow an iPhone whose watch lacks the app:
 
 ```bash
 ".build-cache/DerivedData/Build/Products/Debug/Uncoil.app/Contents/MacOS/Uncoil" \
@@ -178,7 +288,8 @@ pairing again.
 
 ## Background delivery (Local Push)
 
-iOS suspends an app soon after it leaves the screen. To keep notifications
+This is the iPhone's own, opt-in path ("Also notify on iPhone") and is
+unchanged; the watch does not need it. iOS suspends an app soon after it leaves the screen. To keep notifications
 coming while the iPhone is locked or the app is closed, the iPhone app uses
 Apple's [Local Push Connectivity](https://developer.apple.com/documentation/networkextension/local-push-connectivity):
 
@@ -267,15 +378,35 @@ profiles once the team has the entitlement.
 
 ## Pairing
 
-1. On the Mac: **Settings › Watch & iPhone**, turn on **Companion bridge**, then
-   **Show pairing code**.
-2. On the iPhone: open Uncoil Companion, pick the Mac from the list (or enter
-   its address and the port shown on the Mac), and type the six digits. You
-   pair once: the phone finds the Mac again after a network change or a
-   restart on its own (see Reconnection).
-3. The Mac answers with a 256-bit random token. The phone keeps it in its
-   Keychain; the Mac keeps only its SHA-256, in `companion-devices.json` in
-   Uncoil's data folder (owner-only permissions).
+On the Mac: **Settings › Watch & iPhone**, turn on **Companion bridge**, then
+**Show pairing code**. The page (and the status popover) also shows the
+address and port to give the watch.
+
+**The watch, with a code** (no iPhone pairing needed):
+
+1. Give the watch the Mac's address — either in the iPhone app (**Send to
+   Watch** next to the Mac it found, or type the address there), or on the
+   watch under **Enter Address** (the IPv4 address shown on the Mac, and the
+   port from the picker).
+2. On the watch, **Enter Code** and type the six digits on the keypad.
+3. The watch gets a token of its own and appears on the Mac as a separate
+   device, kind watch.
+
+**The watch, without a code** (the iPhone paired first): in the iPhone app,
+pair the iPhone (optional section **This iPhone**), then tap **Pair Watch
+Without a Code**. The iPhone asks the Mac for the watch's token
+(`POST /v1/devices/watch-token`) and sends it with the address over
+WatchConnectivity; the watch connects as soon as it receives it.
+
+**The iPhone** pairs the same way it always did (pick the Mac or enter its
+address, type the code). It then only helps set up the watch unless **Also
+notify on iPhone** is on.
+
+Either way, the Mac answers with a 256-bit random token. The device keeps it
+in its Keychain (the watch in its own); the Mac keeps only its SHA-256, in
+`companion-devices.json` in Uncoil's data folder (owner-only permissions).
+You pair once: the device finds the Mac again after a network change or a
+restart on its own (see Reconnection).
 
 A code is valid for five minutes and five wrong guesses. A used-up code is
 replaced by a new one on screen; after three codes the window closes until
@@ -298,7 +429,7 @@ connection at once.
   `control.sock`, a session, a PTY or an MCP tool. Requests without a valid
   token get `401`. The parser refuses anything outside its subset (no chunked
   bodies, 8 KB of headers, 64 KB of body, 12 connections, 2 streams per device).
-- **Delivery without Local Push is best-effort.** iOS suspends an app soon
+- **Delivery to the iPhone is best-effort, and off by default.** iOS suspends an app soon
   after it leaves the screen, and a suspended app's connection carries nothing.
   Without background delivery, notifications arrive while the iPhone app is
   open or was just in use. With it, they also arrive while the phone is locked,
@@ -306,9 +437,11 @@ connection at once.
   notification, and iOS mirrors those to the watch when the phone is locked and
   the watch is on your wrist. Delivery away from those networks would need push
   notifications through a relay, which is a later stage.
-- The watch app does not connect to the Mac itself; it shows what the iPhone
-  relays over WatchConnectivity, plays a haptic when an event arrives while it
-  is open, and keeps the last 50 events.
+- The watch app connects to the Mac itself, over the same plain HTTP, while
+  it is open. Its token travels from the iPhone only over WatchConnectivity
+  (end-to-end encrypted between a phone and its paired watch), as a message or
+  a user-info transfer — never in the persisted application context, which
+  carries only the address. A watch token cannot mint further tokens.
 
 ## Building and installing on your own devices
 
@@ -337,8 +470,11 @@ open UncoilCompanion.xcodeproj
    the Watch app on the iPhone, find Uncoil under **Available Apps**, and tap
    **Install** — or run the **UncoilCompanionWatch** scheme with the watch as
    the destination (Developer Mode must be on on the watch as well).
-4. Open Uncoil Companion, allow **Local Network** and **Notifications** when
-   asked, and pair as described above.
+4. Open Uncoil on the watch, allow **Notifications** when asked after
+   pairing, and pair as described above. Then set **Return to App** for Uncoil
+   on the watch (see above). The iPhone app asks for **Local Network** to find
+   the Mac; it asks for **Notifications** only if you turn on **Also notify on
+   iPhone**.
 
 The default build carries the App Group `group.com.gokhantopbas.uncoil.companion`
 on the app and the extension; automatic signing registers it for your team.
@@ -380,6 +516,15 @@ xcodebuild -project UncoilCompanion.xcodeproj -scheme UncoilCompanionWatch \
 - **Background delivery never turns Active.** The iPhone must be on one of the
   listed networks (the name must match exactly, including case), and the build
   must carry the Local Push entitlement — the screen says so when it does not.
-- **Nothing arrives.** Check that the event's **Watch/iPhone** channel is on in
-  Settings › Attention, use **Send test notification**, and keep the iPhone app
-  open.
+- **Nothing arrives on the watch.** Check that the event's **Watch/iPhone**
+  channel is on in Settings › Attention, keep Uncoil open on the watch (Return
+  to App), and use **Send test notification**. The Mac's device row should say
+  **Watch connected directly**.
+- **The watch says "Reconnecting…" and never connects.** It must be on the
+  same Wi-Fi as the Mac. Check the address on the watch (Settings in the watch
+  app) against the one the Mac shows; type the IPv4 address rather than the
+  `.local` name. If it only fails with the iPhone nearby (or only away), see
+  "Routing through the iPhone is unverified" above. **Reconnect** tries at
+  once.
+- **"Pairing revoked on the Mac" on the watch.** The watch was revoked, or the
+  iPhone asked for a new watch token. Tap **Pair Again**.

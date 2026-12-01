@@ -1,6 +1,226 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "For the watch: address %@ · port %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat için: adres %1$@ · port %2$@"
+          }
+        }
+      }
+    },
+    "Listens on the local network so a paired Apple Watch — connected to this Mac directly — receives Uncoil's notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerel ağı dinler; böylece bu Mac'e doğrudan bağlanan eşleştirilmiş Apple Watch, Uncoil'in bildirimlerini alır."
+          }
+        }
+      }
+    },
+    "Needs a running bridge and a paired device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışan bir köprü ve eşleştirilmiş bir cihaz gerekir."
+          }
+        }
+      }
+    },
+    "No device paired yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz eşleştirilmiş cihaz yok"
+          }
+        }
+      }
+    },
+    "No paired device is connected. The watch reconnects when Uncoil is open on it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirilmiş hiçbir cihaz bağlı değil. Saat, üzerinde Uncoil açıkken yeniden bağlanır."
+          }
+        }
+      }
+    },
+    "Open Uncoil on the watch, enter this Mac's address and port (or send them from the iPhone app with “Send to Watch”), and type the code on the watch. A code lasts five minutes and a few wrong tries; after that a new one replaces it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatte Uncoil'i açın, bu Mac'in adresini ve portunu girin (ya da iPhone uygulamasından “Send to Watch” ile gönderin) ve kodu saatte yazın. Kod beş dakika ve birkaç yanlış deneme boyunca geçerlidir; sonra yerine yenisi gelir."
+          }
+        }
+      }
+    },
+    "Revoking a device drops its connection at once; it has to be paired again to receive anything. A watch connected directly is a device of its own. For an iPhone, its watch's state is what the iPhone app reports while it is connected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir cihazın erişimini kaldırmak bağlantısını hemen keser; bir şey alabilmesi için yeniden eşleştirilmesi gerekir. Doğrudan bağlanan bir saat kendi başına bir cihazdır. iPhone için saatin durumu, iPhone uygulamasının bağlıyken bildirdiği durumdur."
+          }
+        }
+      }
+    },
+    "Sent. It appears on every connected device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderildi. Bağlı her cihazda görünür."
+          }
+        }
+      }
+    },
+    "Show a pairing code, then enter it in Uncoil on the watch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir eşleştirme kodu gösterin, sonra saatteki Uncoil'e girin."
+          }
+        }
+      }
+    },
+    "The bridge is running, but no watch or iPhone is paired yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köprü çalışıyor, ancak henüz eşleştirilmiş saat veya iPhone yok."
+          }
+        }
+      }
+    },
+    "The watch is connected to this Mac directly and receives Uncoil's notifications while its app is open." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat bu Mac'e doğrudan bağlı ve uygulaması açıkken Uncoil'in bildirimlerini alıyor."
+          }
+        }
+      }
+    },
+    "Waiting for a device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz bekleniyor"
+          }
+        }
+      }
+    },
+    "Watch & iPhone: no device connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch & iPhone: bağlı cihaz yok"
+          }
+        }
+      }
+    },
+    "Watch connected directly (screen off)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat doğrudan bağlı (ekran kapalı)"
+          }
+        }
+      }
+    },
+    "Watch connected directly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat doğrudan bağlı"
+          }
+        }
+      }
+    },
+    "Watch connected directly, iPhone connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat doğrudan bağlı, iPhone bağlı"
+          }
+        }
+      }
+    },
+    "Watch last seen %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat son görülme: %@"
+          }
+        }
+      }
+    },
+    "Watch never connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat hiç bağlanmadı"
+          }
+        }
+      }
+    },
+    "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. The watch receives them while Uncoil is open on it; set Settings › General › Return to Clock › Uncoil › Return to App on the watch so it stays open. The iPhone receives them only if “Also notify on iPhone” is on in its app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hangi olayların bir cihaza ulaşacağı, Settings › Attention'daki Watch/iPhone kanalıyla olay başına seçilir. Saat, üzerinde Uncoil açıkken alır; açık kalması için saatte Settings › General › Return to Clock › Uncoil › Return to App ayarını açın. iPhone yalnızca uygulamasında “Also notify on iPhone” açıksa alır."
+          }
+        }
+      }
+    },
+    "%lld watches connected directly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld saat doğrudan bağlı"
+          }
+        }
+      }
+    },
     "Uncoil's notifications reach the connected iPhone, and a paired watch through it." : {
       "extractionState" : "manual",
       "localizations" : {

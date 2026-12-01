@@ -205,7 +205,7 @@ final class CompanionPopoverHeadlineTests: XCTestCase {
         XCTAssertEqual(make(.running(port: 7860), [a, b], [a.id, b.id]).explanation,
                        "2 iPhones are connected and receive Uncoil's notifications.")
         XCTAssertEqual(make(.running(port: 7860), [a], [a.id], [a.id: report(installed: false)]).title, "Watch app missing")
-        XCTAssertEqual(make(.running(port: 7860), [a, b]).title, "Waiting for iPhone")
+        XCTAssertEqual(make(.running(port: 7860), [a, b]).title, "Waiting for a device")
         XCTAssertEqual(make(.running(port: 7860), []).title, "Pairing needed")
         XCTAssertEqual(make(.starting, [a]).title, "Starting")
         let failed = make(.failed("port taken"), [a])
@@ -223,7 +223,8 @@ final class CompanionPopoverHeadlineTests: XCTestCase {
             let summary = try XCTUnwrap(bridge.connectionSummary(enabled: true))
             XCTAssertEqual(summary.health, health)
             XCTAssertEqual(CompanionPopoverHeadline(summary).title, expected[health])
-            XCTAssertEqual(summary.devices.map(\.name), ["Demo iPhone", "Spare iPhone"])
+            XCTAssertEqual(summary.devices.map(\.name), ["Demo Apple Watch", "Demo iPhone", "Spare iPhone"])
+            XCTAssertEqual(summary.devices.map(\.kind), [.watch, .iphone, .iphone])
             XCTAssertEqual(bridge.port != nil, health != .failed, "the address shows only while listening")
         }
     }

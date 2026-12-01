@@ -1,0 +1,103 @@
+import Foundation
+import Security
+
+// What the watch keeps: its own pairing with the Mac (in its defaults), its
+// own token (in its own Keychain — never in defaults, never logged), the recent
+// events, and the address the iPhone last handed over. The watch has no App
+// Group with the iPhone; it does not need one, because it connects itself.
+
+enum WatchPairingStore {
+    private static let key = "watch.pairedMac"
+
+    static func load() -> CompanionPairedMac? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(CompanionPairedMac.self, from: data)
+    }
+
+    static func save(_ mac: CompanionPairedMac) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(mac), forKey: key)
+    }
+
+    static func delete() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+}
+
+enum WatchTokenStore {
+    private static let service = "com.gokhantopbas.uncoil.companion.watch.token"
+    private static let account = "bridge"
+
+    private static var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+    }
+
+    static func save(_ token: String) {
+        delete()
+        var item = query
+        item[kSecValueData as String] = Data(token.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func read() -> String? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func delete() {
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+extension CompanionLinkStorage {
+    /// The watch's own pairing and token.
+    static let watch = CompanionLinkStorage(
+        loadPairing: { WatchPairingStore.load() },
+        savePairing: { WatchPairingStore.save($0) },
+        readToken: { WatchTokenStore.read() }
+    )
+}
+
+/// Small flags and lists in the watch's defaults.
+enum WatchDefaults {
+    private static let eventsKey = "watch.recentEvents"
+    private static let endpointKey = "watch.handoffEndpoint"
+    private static let tipKey = "watch.returnToAppTipShown"
+    static let maxEvents = 50
+
+    static func loadEvents() -> [CompanionEvent] {
+        guard let data = UserDefaults.standard.data(forKey: eventsKey) else { return [] }
+        return (try? CompanionWire.makeDecoder().decode([CompanionEvent].self, from: data)) ?? []
+    }
+
+    static func saveEvents(_ events: [CompanionEvent]) {
+        UserDefaults.standard.set(try? CompanionWire.makeEncoder().encode(events), forKey: eventsKey)
+    }
+
+    /// The Mac address the iPhone sent last, to prefill the pairing screen.
+    static func loadEndpoint() -> CompanionWatchHandoff? {
+        guard let data = UserDefaults.standard.data(forKey: endpointKey) else { return nil }
+        return try? JSONDecoder().decode(CompanionWatchHandoff.self, from: data)
+    }
+
+    static func saveEndpoint(_ endpoint: CompanionWatchHandoff?) {
+        var bare = endpoint
+        bare?.token = nil
+        bare?.deviceID = nil
+        UserDefaults.standard.set(bare.flatMap { try? JSONEncoder().encode($0) }, forKey: endpointKey)
+    }
+
+    static var tipShown: Bool {
+        get { UserDefaults.standard.bool(forKey: tipKey) }
+        set { UserDefaults.standard.set(newValue, forKey: tipKey) }
+    }
+}

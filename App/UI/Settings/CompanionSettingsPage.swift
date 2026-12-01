@@ -28,7 +28,7 @@ struct CompanionSettingsPage: View {
                 )) {
                     SettingsLabel(
                         title: String(localized: "Companion bridge"),
-                        detail: String(localized: "Listens on the local network so a paired iPhone, and the Apple Watch through it, receive Uncoil's notifications.")
+                        detail: String(localized: "Listens on the local network so a paired Apple Watch — connected to this Mac directly — receives Uncoil's notifications.")
                     )
                 }
                 .settingsID("companion.enabled")
@@ -60,7 +60,7 @@ struct CompanionSettingsPage: View {
                 }
                 .settingsID("companion.redact")
                 SettingsActionRow(
-                    note: testSent ? String(localized: "Sent. It appears on the iPhone if the Uncoil Companion app is open.") : nil,
+                    note: testSent ? String(localized: "Sent. It appears on every connected device.") : nil,
                     noteLevel: .ok
                 ) {
                     Button(String(localized: "Send test notification")) {
@@ -73,7 +73,7 @@ struct CompanionSettingsPage: View {
             } header: {
                 Text("Delivery")
             } footer: {
-                SettingsNote(String(localized: "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. Without background delivery, notifications arrive while the iPhone app is open or was just in use. With background delivery turned on in the iPhone app (Local Push, on the Wi-Fi networks listed there), they also arrive while the iPhone is locked. The watch shows what the iPhone receives."))
+                SettingsNote(String(localized: "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. The watch receives them while Uncoil is open on it; set Settings › General › Return to Clock › Uncoil › Return to App on the watch so it stays open. The iPhone receives them only if “Also notify on iPhone” is on in its app."))
             }
         }
     }
@@ -109,10 +109,17 @@ struct CompanionSettingsPage: View {
                 Button(String(localized: "Show pairing code")) { bridge.openPairing() }
                     .settingsID("companion.pair")
             }
+            if let port = bridge.port {
+                Text(watchAddressText(port: port))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+                    .textSelection(.enabled)
+                    .settingsID("companion.address")
+            }
         } header: {
             Text("Pair a Device")
         } footer: {
-            SettingsNote(String(localized: "Open Uncoil Companion on your iPhone, pick this Mac (or enter its address and port), and type the code. A code lasts five minutes and a few wrong tries; after that a new one replaces it."))
+            SettingsNote(String(localized: "Open Uncoil on the watch, enter this Mac's address and port (or send them from the iPhone app with “Send to Watch”), and type the code on the watch. A code lasts five minutes and a few wrong tries; after that a new one replaces it."))
         }
     }
 
@@ -152,7 +159,7 @@ struct CompanionSettingsPage: View {
         } header: {
             Text("Paired Devices")
         } footer: {
-            SettingsNote(String(localized: "Revoking a device drops its connection at once; it has to be paired again to receive anything. The watch's state is what the iPhone app reports while it is connected; an older iPhone app that does not report it shows it as unknown."))
+            SettingsNote(String(localized: "Revoking a device drops its connection at once; it has to be paired again to receive anything. A watch connected directly is a device of its own. For an iPhone, its watch's state is what the iPhone app reports while it is connected."))
         }
     }
 
@@ -161,6 +168,14 @@ struct CompanionSettingsPage: View {
     private func subtitle(for device: CompanionDevice) -> String {
         let paired = device.createdAt.formatted(date: .abbreviated, time: .shortened)
         return String(localized: "Paired \(paired)")
+    }
+
+    /// Where to point the watch: the Mac's addresses on the local network,
+    /// and its `.local` name.
+    private func watchAddressText(port: UInt16) -> String {
+        let hosts = CompanionIdentityStore.localIPv4Addresses() + [bridge.localHostName].compactMap { $0 }
+        let list = hosts.isEmpty ? bridge.macName : hosts.joined(separator: ", ")
+        return String(localized: "For the watch: address \(list) · port \(String(port))")
     }
 
     // MARK: Status

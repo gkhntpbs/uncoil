@@ -1,10 +1,12 @@
 import Foundation
 import Network
 
-/// The networking half of finding the paired Mac: Bonjour browsing and
-/// resolving, and the unauthenticated identity probe. What to try, and what an
-/// answer means, is decided by `CompanionReconnectPlanner` in the shared
-/// sources, where the Mac's unit suite covers it.
+/// The iPhone's half of finding the paired Mac: Bonjour browsing and
+/// resolving, and watching the network path. Network framework, so iPhone
+/// only — watchOS blocks both for an ordinary app (TN3135). The requests
+/// themselves, and what to try in what order, are in the shared sources
+/// (`CompanionLink`, `CompanionReconnectPlanner`), where the Mac's unit suite
+/// covers them.
 enum MacLocator {
     // MARK: Addresses
 
@@ -19,12 +21,7 @@ enum MacLocator {
     }
 
     static func baseURL(host: String, port: UInt16) -> URL? {
-        var trimmed = host.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return nil }
-        if trimmed.contains(":"), !trimmed.hasPrefix("[") {
-            trimmed = "[\(trimmed.replacingOccurrences(of: "%", with: "%25"))]"
-        }
-        return URL(string: "http://\(trimmed):\(port)")
+        CompanionBridgeClient.baseURL(host: host, port: port)
     }
 
     // MARK: Bonjour
@@ -89,7 +86,7 @@ enum MacLocator {
                     if case .hostPort(let host, let port) = connection.currentPath?.remoteEndpoint {
                         finish(.success((hostString(host), port.rawValue)))
                     } else {
-                        finish(.failure(LinkError.message("Could not read the Mac's address.")))
+                        finish(.failure(CompanionLinkError.message("Could not read the Mac's address.")))
                     }
                 case .failed(let error), .waiting(let error):
                     finish(.failure(error))
@@ -99,42 +96,8 @@ enum MacLocator {
             }
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
-                finish(.failure(LinkError.message("The Mac did not answer in time.")))
+                finish(.failure(CompanionLinkError.message("The Mac did not answer in time.")))
             }
-        }
-    }
-
-    // MARK: Probing
-
-    /// Asks `GET /v1/status` without a token. The bridge answers `401` with its
-    /// id in a header, which is all the probe wants: the token is sent only
-    /// once the answer shows it is the paired Mac.
-    static func probe(host: String, port: UInt16, session: URLSession, timeout: TimeInterval) async -> CompanionProbe {
-        guard let base = baseURL(host: host, port: port) else { return .unreachable }
-        var request = URLRequest(url: base.appendingPathComponent("v1/status"))
-        request.timeoutInterval = timeout
-        guard let (data, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse else { return .unreachable }
-        let id = http.value(forHTTPHeaderField: CompanionWire.macIDHeader)
-        // Something that is not the bridge — no id, and not its error shape —
-        // is as good as nothing at all.
-        if id == nil, (try? JSONDecoder().decode(CompanionErrorBody.self, from: data)) == nil {
-            return .unreachable
-        }
-        return .answered(status: http.statusCode, macID: id)
-    }
-}
-
-enum LinkError: LocalizedError {
-    case message(String)
-    case unauthorized
-    case http(Int)
-
-    var errorDescription: String? {
-        switch self {
-        case .message(let text): text
-        case .unauthorized: "This iPhone is no longer paired with the Mac. Pair it again."
-        case .http(let status): "The Mac answered with HTTP \(status)."
         }
     }
 }
@@ -157,5 +120,58 @@ final class Once: @unchecked Sendable {
         if done { return false }
         done = true
         return true
+    }
+}
+
+extension CompanionLinkDiscovery {
+    /// Bonjour discovery for the iPhone app and its Local Push extension.
+    /// `resolve` reads the endpoints the last `browse` saw.
+    static func bonjour() -> CompanionLinkDiscovery {
+        let seen = SightingBox()
+        return CompanionLinkDiscovery(
+            browse: {
+                let found = await MacLocator.browse()
+                seen.set(found)
+                return found.map(\.sighting)
+            },
+            resolve: { name in
+                guard let endpoint = seen.get().first(where: { $0.sighting.name == name })?.endpoint else { return nil }
+                return try? await MacLocator.resolve(endpoint)
+            }
+        )
+    }
+}
+
+/// Reports a change of network (a new Wi-Fi, Wi-Fi coming back) to the link,
+/// which retries at once and drops a stream that may have died with the old
+/// path.
+@MainActor
+final class NetworkPathMonitor: CompanionNetworkMonitoring {
+    private var monitor: NWPathMonitor?
+    private var signature: String?
+
+    func start(onChange: @escaping @MainActor () -> Void) {
+        guard monitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            let signature = satisfied
+                ? path.availableInterfaces.map(\.name).joined(separator: ",") + (path.gateways.map { "\($0)" }.joined())
+                : "offline"
+            Task { @MainActor in
+                guard let self else { return }
+                defer { self.signature = signature }
+                guard let previous = self.signature, previous != signature, satisfied else { return }
+                onChange()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "uncoil.companion.path"))
+        self.monitor = monitor
+    }
+
+    func stop() {
+        monitor?.cancel()
+        monitor = nil
+        signature = nil
     }
 }

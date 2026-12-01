@@ -31,6 +31,11 @@ enum CompanionWire {
     /// v1 shipped; a phone only sends it to a Mac whose `/v1/status` lists
     /// `capabilityPresence`, and a Mac never requires it.
     static let presencePath = "/v1/presence"
+    /// `POST`, authenticated by a paired iPhone: issues a token for that
+    /// iPhone's Apple Watch, so the watch can connect to the Mac itself without
+    /// typing a pairing code. Only offered by a Mac whose `/v1/status` lists
+    /// `capabilityWatchToken`.
+    static let watchTokenPath = "/v1/devices/watch-token"
 
     /// The pairing code is six decimal digits.
     static let pairingCodeLength = 6
@@ -40,6 +45,8 @@ enum CompanionWire {
     static let capabilityStatus = "status"
     /// The Mac accepts `POST /v1/presence`.
     static let capabilityPresence = "presence"
+    /// The Mac accepts `POST /v1/devices/watch-token`.
+    static let capabilityWatchToken = "watchToken"
 
     /// Response header carrying the Mac's stable id (`CompanionStatus.macID`)
     /// on every bridge response, `401` included — so a phone can tell its Mac
@@ -55,6 +62,8 @@ enum CompanionWire {
     static let clientApp = "app"
     /// The iPhone's Local Push extension (background delivery on listed Wi-Fi).
     static let clientPushProvider = "pushProvider"
+    /// The Apple Watch app, connected to the Mac directly.
+    static let clientWatch = "watch"
 
     /// How often a connected phone repeats its presence report, in seconds.
     /// It also sends one on connect and whenever the watch's state changes.
@@ -175,10 +184,34 @@ struct CompanionEvent: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// What kind of device a pairing belongs to.
+///
+/// Absent from a pairing request sent by an older iPhone app, and from a
+/// device saved by an older Mac — both mean an iPhone. A value this build
+/// does not know also reads as an iPhone, the kind every older peer is.
+enum CompanionDeviceKind: String, Codable, CaseIterable, Sendable {
+    case iphone
+    /// An Apple Watch that connects to the Mac itself.
+    case watch
+
+    init(from decoder: Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(String.self)
+        self = raw.flatMap(CompanionDeviceKind.init(rawValue:)) ?? .iphone
+    }
+}
+
 /// `POST /v1/pair` body.
 struct CompanionPairRequest: Codable, Equatable, Sendable {
     var code: String
     var deviceName: String
+    /// Which device is pairing. Absent (an older iPhone app) means an iPhone.
+    var deviceKind: CompanionDeviceKind? = nil
+}
+
+/// `POST /v1/devices/watch-token` body. Both fields are optional; an empty
+/// body asks for a watch named after the iPhone.
+struct CompanionWatchTokenRequest: Codable, Equatable, Sendable {
+    var deviceName: String? = nil
 }
 
 /// `POST /v1/pair` success. The token is shown exactly once; the Mac keeps only
@@ -225,6 +258,9 @@ enum CompanionAppState: String, Codable, CaseIterable, Sendable {
     /// delivery on a listed Wi-Fi network is running. It knows nothing about
     /// the watch, so its watch fields are always absent.
     case pushProvider
+    /// Sent by the Apple Watch app, which is connected to the Mac itself and
+    /// open on the wrist. Its watch fields are absent: it is the watch.
+    case watchDirect
     /// A value this build does not know — sent by a newer phone.
     case unknown
 
@@ -273,6 +309,28 @@ struct CompanionPresence: Codable, Equatable, Sendable {
         watchReachable = (try? c.decodeIfPresent(Bool.self, forKey: .watchReachable)) ?? nil
         appState = (try? c.decodeIfPresent(CompanionAppState.self, forKey: .appState)) ?? .unknown
     }
+}
+
+/// What the iPhone hands to its watch over WatchConnectivity: where the Mac
+/// is, and — when the iPhone asked the Mac for one — the watch's own token.
+///
+/// Without a token the watch only learns the address and asks for the
+/// pairing code. WatchConnectivity is end-to-end encrypted between a phone and
+/// its paired watch; the token is never put in the application context, which
+/// persists, only in a message or a user-info transfer.
+struct CompanionWatchHandoff: Codable, Equatable, Sendable {
+    var macID: String?
+    var macName: String
+    var host: String
+    var port: UInt16
+    var localHostName: String?
+    /// The watch's own token and device id, from `POST /v1/devices/watch-token`.
+    var token: String? = nil
+    var deviceID: String? = nil
+
+    /// WatchConnectivity payload keys.
+    static let endpointKey = "macEndpoint"
+    static let pairingKey = "watchPairing"
 }
 
 /// Body of every error response.

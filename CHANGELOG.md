@@ -61,6 +61,22 @@ the Edge builds at `/edge/`, straight from the signed feed.
   there) and Open Settings. It updates while open, and follows Reduce Motion and
   Increase Contrast. Opening Settings, which the dot's click used to do, is now
   the popover's last button.
+- The Apple Watch connects to your Mac directly. The Uncoil watch app pairs
+  with the Mac's six-digit code on a small keypad on the watch (or the iPhone
+  app pairs it for you, with no code), gets a pairing of its own, and holds the
+  event stream over Wi-Fi itself while it is open: every event plays a haptic,
+  appears in the watch's list and is posted as a watch notification. Set
+  Settings › General › Return to Clock › Uncoil › Return to App on the watch
+  and it stays open; the app shows this tip once. It reconnects on its own
+  ("Reconnecting…"), and events missed while it was closed arrive when it opens
+  again. The iPhone no longer needs to be open, unlocked or nearby: its app is
+  the watch app's installer and a setup helper ("Send to Watch" hands over the
+  Mac's address), and its own notifications are now opt-in ("Also notify on
+  iPhone", off by default) so nothing arrives twice. On the Mac, a watch is a
+  device of its own — "Watch connected directly" in the popover, the menu and
+  Settings — and turns the dot green. Settings and the popover show the Mac's
+  local address and port to type on the watch. The watch must be on the same
+  Wi-Fi as the Mac.
 - A Fix button for Claude usage that is waiting on Claude Code's one-time
   "trust this folder" question. It reads usage again, and if Claude Code is
   still asking, opens `claude` in Uncoil's usage folder under that account so

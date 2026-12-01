@@ -1,15 +1,24 @@
 import Foundation
 import WatchConnectivity
 
-/// Hands events and the connection state to the watch app.
+/// The iPhone's line to its Apple Watch, for setting the watch up.
 ///
-/// `sendMessage` while the watch app is reachable (open on the wrist), and
-/// `transferUserInfo` otherwise, which the system queues and delivers when it
-/// can. The application context carries the latest state and the recent list,
-/// so a watch app opened later starts from where the phone is.
+/// The watch app connects to the Mac itself; nothing about events goes through
+/// here any more. What the phone hands over is where the Mac is
+/// (`CompanionWatchHandoff`), and — when this iPhone is paired and asked the
+/// Mac for one — the watch's own token. The address goes in the application
+/// context, so a watch app opened later still finds it; a token only ever
+/// travels as a message or a user-info transfer, never in the context, which
+/// persists.
 @MainActor
-final class WatchRelay: NSObject, WCSessionDelegate {
+final class WatchRelay: NSObject, ObservableObject, WCSessionDelegate {
     static let shared = WatchRelay()
+
+    /// What the phone knows about its watch, for the setup screen. `nil`
+    /// until WatchConnectivity has answered.
+    @Published private(set) var watchPaired: Bool?
+    @Published private(set) var watchAppInstalled: Bool?
+    @Published private(set) var watchReachable = false
 
     private var session: WCSession? { WCSession.isSupported() ? WCSession.default : nil }
 
@@ -17,11 +26,6 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         guard let session else { return }
         session.delegate = self
         session.activate()
-    }
-
-    private var canSend: Bool {
-        guard let session, session.activationState == .activated else { return false }
-        return session.isPaired && session.isWatchAppInstalled
     }
 
     /// What this phone knows about its watch, for the Mac. Before the session
@@ -39,10 +43,32 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         )
     }
 
-    func forward(_ event: CompanionEvent) {
-        guard canSend, let session,
-              let data = try? CompanionWire.makeEncoder().encode(event) else { return }
-        let payload: [String: Any] = ["event": data]
+    enum SendError: LocalizedError {
+        case noWatch
+        case appNotInstalled
+
+        var errorDescription: String? {
+            switch self {
+            case .noWatch: "No Apple Watch is paired with this iPhone."
+            case .appNotInstalled: "Uncoil is not installed on the watch yet. Install it from the Watch app on this iPhone (My Watch › Available Apps)."
+            }
+        }
+    }
+
+    /// Hands the Mac's address — and the watch's token, if there is one — to
+    /// the watch. Delivered at once if the watch app is open, otherwise when
+    /// it next opens.
+    func send(_ handoff: CompanionWatchHandoff) throws {
+        guard let session, session.activationState == .activated, session.isPaired else { throw SendError.noWatch }
+        guard session.isWatchAppInstalled else { throw SendError.appNotInstalled }
+        var endpointOnly = handoff
+        endpointOnly.token = nil
+        endpointOnly.deviceID = nil
+        if let data = try? JSONEncoder().encode(endpointOnly) {
+            try? session.updateApplicationContext([CompanionWatchHandoff.endpointKey: data])
+        }
+        guard handoff.token != nil, let data = try? JSONEncoder().encode(handoff) else { return }
+        let payload: [String: Any] = [CompanionWatchHandoff.pairingKey: data]
         if session.isReachable {
             session.sendMessage(payload, replyHandler: nil) { _ in
                 // Became unreachable mid-send: queue it instead.
@@ -53,24 +79,23 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         }
     }
 
-    func sendState(_ client: CompanionClient) {
-        guard canSend, let session else { return }
-        var context: [String: Any] = [
-            "state": client.stateText,
-            "connected": client.state == .connected,
-            "mac": client.paired?.macName ?? "",
-        ]
-        if let recent = try? CompanionWire.makeEncoder().encode(Array(client.events.prefix(20))) {
-            context["recent"] = recent
+    private func refresh() {
+        guard let session, session.activationState == .activated else {
+            watchPaired = nil
+            watchAppInstalled = nil
+            watchReachable = false
+            return
         }
-        try? session.updateApplicationContext(context)
+        watchPaired = session.isPaired
+        watchAppInstalled = session.isPaired ? session.isWatchAppInstalled : nil
+        watchReachable = session.isReachable
     }
 
     // MARK: WCSessionDelegate
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         Task { @MainActor in
-            self.sendState(CompanionClient.shared)
+            self.refresh()
             CompanionClient.shared.reportPresence()
         }
     }
@@ -84,13 +109,16 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
         Task { @MainActor in
-            self.sendState(CompanionClient.shared)
+            self.refresh()
             CompanionClient.shared.reportPresence()
         }
     }
 
     /// The watch app opened or closed on the wrist.
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        Task { @MainActor in CompanionClient.shared.reportPresence() }
+        Task { @MainActor in
+            self.refresh()
+            CompanionClient.shared.reportPresence()
+        }
     }
 }

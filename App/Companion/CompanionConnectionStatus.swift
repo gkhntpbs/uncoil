@@ -50,6 +50,9 @@ enum CompanionWatchState: Equatable, Sendable, CaseIterable {
 struct CompanionDeviceStatus: Equatable, Identifiable, Sendable {
     var id: UUID
     var name: String
+    /// An iPhone (whose row also says how its watch is), or an Apple Watch
+    /// connected to the Mac itself (one line, no "watch through it").
+    var kind: CompanionDeviceKind = .iphone
     /// A live event stream is open — what "connected" means.
     var connected: Bool
     var lastSeenAt: Date?
@@ -60,9 +63,13 @@ struct CompanionDeviceStatus: Equatable, Identifiable, Sendable {
     /// while the app is closed or the phone is locked, on a listed Wi-Fi.
     var backgroundDelivery: Bool = false
 
-    /// The iPhone half of the row: "iPhone connected", "iPhone last seen 5 min
-    /// ago", or "iPhone never connected".
+    var isWatch: Bool { kind == .watch }
+
+    /// The device's own connection: "iPhone connected", "iPhone last seen 5
+    /// min ago", "iPhone never connected" — or, for a watch connected to the
+    /// Mac itself, "Watch connected directly" and the like.
     func phoneLabel(now: Date) -> String {
+        if isWatch { return watchDirectLabel(now: now) }
         if connected {
             if backgroundDelivery { return String(localized: "iPhone connected, background delivery on") }
             return appState == .background
@@ -77,6 +84,29 @@ struct CompanionDeviceStatus: Equatable, Identifiable, Sendable {
         formatter.unitsStyle = .abbreviated
         let relative = formatter.localizedString(for: min(lastSeenAt, now), relativeTo: now)
         return String(localized: "iPhone last seen \(relative)")
+    }
+
+    private func watchDirectLabel(now: Date) -> String {
+        if connected {
+            return appState == .background || appState == .inactive
+                ? String(localized: "Watch connected directly (screen off)")
+                : String(localized: "Watch connected directly")
+        }
+        guard let lastSeenAt else { return String(localized: "Watch never connected") }
+        return String(localized: "Watch last seen \(Self.relative(lastSeenAt, now: now))")
+    }
+
+    private static func relative(_ date: Date, now: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: min(date, now), relativeTo: now)
+    }
+
+    /// The whole row in one line, for the menu and the tooltip: an iPhone's
+    /// connection and its watch, or a watch's own connection.
+    func summaryLine(now: Date) -> String {
+        isWatch ? phoneLabel(now: now) : "\(phoneLabel(now: now)), \(watchLabel)"
     }
 
     /// The watch half of the row. A disconnected phone's last report is not
@@ -104,9 +134,11 @@ enum CompanionStatusReason: Equatable, Sendable {
     case pairingNeeded
     /// Running with paired devices, none of which has a live stream.
     case noDeviceConnected
-    /// Every connected iPhone reports a paired watch without the Uncoil app.
+    /// Every connected iPhone reports a paired watch without the Uncoil app,
+    /// and no watch is connected directly.
     case watchAppMissing
-    /// At least one iPhone is connected and its watch, if any, is fine.
+    /// A watch is connected to the Mac directly, or an iPhone is connected
+    /// and its watch, if any, is fine.
     case connected
 }
 
@@ -122,6 +154,7 @@ enum CompanionStatusReason: Equatable, Sendable {
 /// | on | off / starting | any | **yellow** — `bridgeStarting` |
 /// | on | running | none paired | **yellow** — `pairingNeeded` |
 /// | on | running | paired, none connected | **yellow** — `noDeviceConnected` |
+/// | on | running | a watch connected directly | **green** — `connected` |
 /// | on | running | ≥1 connected, and at least one connected iPhone's watch is healthy | **green** — `connected` |
 /// | on | running | ≥1 connected, every connected iPhone reports "watch app not installed" | **yellow** — `watchAppMissing` |
 ///
@@ -143,6 +176,8 @@ struct CompanionConnectionSummary: Equatable, Sendable {
     var devices: [CompanionDeviceStatus]
 
     var connectedCount: Int { devices.filter(\.connected).count }
+    var connectedWatchCount: Int { devices.filter { $0.connected && $0.isWatch }.count }
+    var connectedPhoneCount: Int { devices.filter { $0.connected && !$0.isWatch }.count }
 
     /// Derives the summary, or `nil` when the bridge is switched off — every
     /// surface hides itself then.
@@ -164,6 +199,7 @@ struct CompanionConnectionSummary: Equatable, Sendable {
             return CompanionDeviceStatus(
                 id: device.id,
                 name: device.name,
+                kind: device.kind,
                 connected: connected.contains(device.id),
                 lastSeenAt: [device.lastSeenAt, presence[device.id]?.receivedAt].compactMap { $0 }.max(),
                 watch: CompanionWatchState(record?.presence),
@@ -187,6 +223,9 @@ struct CompanionConnectionSummary: Equatable, Sendable {
         guard !rows.isEmpty else { return (.degraded, .pairingNeeded) }
         let live = rows.filter(\.connected)
         guard !live.isEmpty else { return (.degraded, .noDeviceConnected) }
+        // A watch holding its own stream is the whole point; nothing about an
+        // iPhone can make that worse.
+        if live.contains(where: \.isWatch) { return (.good, .connected) }
         if live.contains(where: { $0.watch.isHealthy }) { return (.good, .connected) }
         return (.degraded, .watchAppMissing)
     }
@@ -197,19 +236,23 @@ struct CompanionConnectionSummary: Equatable, Sendable {
         case .bridgeFailed(let message): String(localized: "Watch & iPhone bridge failed: \(message)")
         case .bridgeStarting: String(localized: "Watch & iPhone bridge is starting")
         case .pairingNeeded: String(localized: "Watch & iPhone: no device paired yet")
-        case .noDeviceConnected: String(localized: "Watch & iPhone: no iPhone connected")
+        case .noDeviceConnected: String(localized: "Watch & iPhone: no device connected")
         case .watchAppMissing: String(localized: "iPhone connected, but the watch app is not installed")
         case .connected:
-            connectedCount == 1
-                ? String(localized: "Watch & iPhone connected")
-                : String(localized: "Watch & iPhone: \(connectedCount) iPhones connected")
+            switch (connectedWatchCount, connectedPhoneCount) {
+            case (1, 0): String(localized: "Watch connected directly")
+            case (let watches, 0): String(localized: "\(watches) watches connected directly")
+            case (0, 1): String(localized: "Watch & iPhone connected")
+            case (0, let phones): String(localized: "Watch & iPhone: \(phones) iPhones connected")
+            default: String(localized: "Watch connected directly, iPhone connected")
+            }
         }
     }
 
     /// The headline plus one short line per device — the tooltip and the
     /// accessibility label of the sidebar dot.
     func detail(now: Date) -> String {
-        ([headline] + devices.map { "\($0.name): \($0.phoneLabel(now: now)), \($0.watchLabel)" })
+        ([headline] + devices.map { "\($0.name): \($0.summaryLine(now: now))" })
             .joined(separator: "\n")
     }
 

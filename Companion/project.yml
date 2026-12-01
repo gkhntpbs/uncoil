@@ -2,8 +2,12 @@
 #
 # A project of its own, next to the Mac app's rather than inside it: the root
 # project.yml is the single source of the Mac app's version, and the release
-# scripts read it. The two share exactly one file, the wire contract in
-# ../Shared/CompanionProtocol.swift.
+# scripts read it. The two share the wire contract and the client in
+# ../Shared/ (CompanionProtocol, CompanionReconnect, CompanionLink), which the
+# Mac's unit suite runs against the real bridge.
+#
+# The Apple Watch app connects to the Mac itself (URLSession over Wi-Fi); the
+# iPhone app is its installer and an optional setup helper.
 #
 #   cd Companion && xcodegen generate
 #   xcodebuild -project UncoilCompanion.xcodeproj -scheme UncoilCompanion \
@@ -52,6 +56,7 @@ targets:
       - path: Common
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
+      - path: ../Shared/CompanionLink.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
     dependencies:
@@ -98,6 +103,7 @@ targets:
       - path: Common
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
+      - path: ../Shared/CompanionLink.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion.push
@@ -114,7 +120,12 @@ targets:
     platform: watchOS
     sources:
       - path: Watch
+      # Not Companion/Common: that is Network-framework code (Bonjour, the path
+      # monitor) and App Group storage, none of which a watch app may use.
+      # The shared client below is URLSession only.
       - path: ../Shared/CompanionProtocol.swift
+      - path: ../Shared/CompanionReconnect.swift
+      - path: ../Shared/CompanionLink.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
     settings:
@@ -123,9 +134,11 @@ targets:
         PRODUCT_NAME: UncoilCompanionWatch
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: Uncoil
+        INFOPLIST_FILE: Watch/Info.plist
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.gokhantopbas.uncoil.companion
-        # The watch app shows what the iPhone relays; it does not reach the Mac
-        # on its own in v1.
+        # The watch connects to the Mac itself and needs the iPhone app only
+        # to be installed. Left false so it keeps installing through the
+        # iPhone's Watch app exactly as before.
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: false
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: true

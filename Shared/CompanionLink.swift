@@ -1,0 +1,606 @@
+import Foundation
+
+// The client end of the bridge: the requests a companion device sends, and the
+// loop that finds the paired Mac and holds its event stream open.
+//
+// Foundation-only and URLSession-only on purpose. It is compiled into the
+// iPhone app, its Local Push extension, the Apple Watch app — and the Mac app,
+// so the unit suite runs this exact code against the real bridge on loopback.
+// watchOS allows an ordinary app plain URLSession HTTP and nothing lower: no
+// Network-framework connections, no Bonjour, no path monitor (Apple TN3135).
+// Everything that needs those (Bonjour browsing on the iPhone, watching the
+// network path) is plugged in from outside through `CompanionLinkDiscovery`
+// and `CompanionNetworkMonitoring`, and the watch simply leaves them out.
+
+/// Errors from a bridge request.
+enum CompanionLinkError: LocalizedError, Equatable {
+    case message(String)
+    /// `401` from the paired Mac: it revoked this device.
+    case unauthorized
+    case http(Int, String?)
+
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): text
+        case .unauthorized: "This device is no longer paired with the Mac. Pair it again."
+        case .http(let status, let detail): detail ?? "The Mac answered with HTTP \(status)."
+        }
+    }
+}
+
+/// The individual requests, each a plain URLSession call.
+enum CompanionBridgeClient {
+    static func baseURL(host: String, port: UInt16) -> URL? {
+        var trimmed = host.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.contains(":"), !trimmed.hasPrefix("[") {
+            trimmed = "[\(trimmed.replacingOccurrences(of: "%", with: "%25"))]"
+        }
+        return URL(string: "http://\(trimmed):\(port)")
+    }
+
+    /// A session for bridge requests: no caching, no waiting for a network
+    /// that is not there (a dead Mac should fail fast, the loop retries).
+    static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.default
+        configuration.waitsForConnectivity = false
+        configuration.timeoutIntervalForRequest = 45
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpMaximumConnectionsPerHost = 4
+        return URLSession(configuration: configuration)
+    }
+
+    /// The user-facing reason for a failed pairing request.
+    static func pairingMessage(status: Int, server: String?) -> String {
+        switch status {
+        case 403: "Wrong code. Check the code shown on the Mac."
+        case 409: server?.contains("too many") == true
+            ? "Too many devices are paired with this Mac. Revoke one in Uncoil › Settings › Watch & iPhone."
+            : "Pairing is not open on the Mac. Show a pairing code in Uncoil › Settings › Watch & iPhone."
+        case 410: "The code expired. Show a new one on the Mac."
+        case 429: "Too many tries. Wait a minute, then try again."
+        default: server ?? "The Mac answered with HTTP \(status)."
+        }
+    }
+
+    /// `POST /v1/pair`. Returns the answer and the Mac id from the response
+    /// header (an older Mac puts it only there).
+    static func pair(
+        host: String,
+        port: UInt16,
+        code: String,
+        deviceName: String,
+        kind: CompanionDeviceKind,
+        session: URLSession
+    ) async throws -> CompanionPairResponse {
+        guard let base = baseURL(host: host, port: port) else {
+            throw CompanionLinkError.message("That address is not valid.")
+        }
+        var request = URLRequest(url: base.appendingPathComponent("v1/pair"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(CompanionPairRequest(
+            code: code.filter(\.isNumber),
+            deviceName: deviceName,
+            // An iPhone pairing is sent exactly as the first version sent it.
+            deviceKind: kind == .iphone ? nil : kind
+        ))
+        let (data, response) = try await session.data(for: request)
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        guard status == 200 else {
+            let detail = (try? JSONDecoder().decode(CompanionErrorBody.self, from: data))?.error
+            throw CompanionLinkError.http(status, pairingMessage(status: status, server: detail))
+        }
+        var body = try CompanionWire.makeDecoder().decode(CompanionPairResponse.self, from: data)
+        if body.macID == nil { body.macID = http?.value(forHTTPHeaderField: CompanionWire.macIDHeader) }
+        return body
+    }
+
+    /// `POST /v1/devices/watch-token`, sent by a paired iPhone.
+    static func requestWatchToken(
+        host: String,
+        port: UInt16,
+        token: String,
+        deviceName: String?,
+        session: URLSession
+    ) async throws -> CompanionPairResponse {
+        guard let base = baseURL(host: host, port: port) else {
+            throw CompanionLinkError.message("That address is not valid.")
+        }
+        var request = URLRequest(url: base.appendingPathComponent(String(CompanionWire.watchTokenPath.dropFirst())))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(CompanionWatchTokenRequest(deviceName: deviceName))
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch CompanionReconnectPlanner.outcome(status: status) {
+        case .revoked: throw CompanionLinkError.unauthorized
+        case .retry:
+            let detail = (try? JSONDecoder().decode(CompanionErrorBody.self, from: data))?.error
+            throw CompanionLinkError.http(status, detail)
+        case .connected: break
+        }
+        return try CompanionWire.makeDecoder().decode(CompanionPairResponse.self, from: data)
+    }
+
+    /// Asks `GET /v1/status` without a token. The bridge answers `401` with its
+    /// id in a header, which is all the probe wants: the token is sent only
+    /// once the answer shows it is the paired Mac.
+    static func probe(host: String, port: UInt16, session: URLSession, timeout: TimeInterval) async -> CompanionProbe {
+        guard let base = baseURL(host: host, port: port) else { return .unreachable }
+        var request = URLRequest(url: base.appendingPathComponent("v1/status"))
+        request.timeoutInterval = timeout
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse else { return .unreachable }
+        let id = http.value(forHTTPHeaderField: CompanionWire.macIDHeader)
+        // Something that is not the bridge — no id, and not its error shape —
+        // is as good as nothing at all.
+        if id == nil, (try? JSONDecoder().decode(CompanionErrorBody.self, from: data)) == nil {
+            return .unreachable
+        }
+        return .answered(status: http.statusCode, macID: id)
+    }
+
+    /// `GET /v1/status` with the token.
+    static func status(host: String, port: UInt16, token: String, session: URLSession) async throws -> CompanionStatus {
+        guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
+        var request = URLRequest(url: base.appendingPathComponent("v1/status"))
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 10
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch CompanionReconnectPlanner.outcome(status: code) {
+        case .revoked: throw CompanionLinkError.unauthorized
+        case .retry: throw CompanionLinkError.http(code, nil)
+        case .connected: break
+        }
+        return try CompanionWire.makeDecoder().decode(CompanionStatus.self, from: data)
+    }
+
+    /// `POST /v1/presence`. Best effort: a lost report is replaced by the next.
+    static func sendPresence(
+        _ report: CompanionPresence,
+        host: String,
+        port: UInt16,
+        token: String,
+        session: URLSession
+    ) async {
+        guard let base = baseURL(host: host, port: port) else { return }
+        var request = URLRequest(url: base.appendingPathComponent("v1/presence"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? CompanionWire.makeEncoder().encode(report)
+        _ = try? await session.data(for: request)
+    }
+
+    /// Opens `GET /v1/events` and reads it until it ends. `onOpen` runs once
+    /// the Mac accepted the stream; `onEvent` for every event, with the SSE id
+    /// it came under. `onBytes` runs on every byte batch, heartbeats included,
+    /// so a caller can tell a live stream from a silently dead one.
+    static func streamEvents(
+        host: String,
+        port: UInt16,
+        token: String,
+        client: String,
+        lastEventID: String?,
+        session: URLSession,
+        onOpen: () async -> Void,
+        onActivity: () -> Void = {},
+        onEvent: (CompanionEvent, String?) async -> Void
+    ) async throws {
+        guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
+        var request = URLRequest(url: base.appendingPathComponent("v1/events"))
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue(client, forHTTPHeaderField: CompanionWire.clientHeader)
+        if let lastEventID { request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID") }
+        // An idle timeout, not a total one: the Mac sends a heartbeat every
+        // 15 seconds, so 45 seconds of silence means the link is gone.
+        request.timeoutInterval = 45
+        let (bytes, response) = try await session.bytes(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch CompanionReconnectPlanner.outcome(status: code) {
+        case .revoked: throw CompanionLinkError.unauthorized
+        case .retry: throw CompanionLinkError.http(code, nil)
+        case .connected: break
+        }
+        await onOpen()
+
+        // Split on "\n" by hand: `AsyncBytes.lines` drops the blank lines
+        // that end an SSE frame.
+        var parser = CompanionSSE.Parser()
+        var line = Data()
+        for try await byte in bytes {
+            if Task.isCancelled { return }
+            guard byte == UInt8(ascii: "\n") else {
+                line.append(byte)
+                if line.count > 256 * 1024 { throw CompanionLinkError.message("Oversized event.") }
+                continue
+            }
+            onActivity()
+            let text = String(decoding: line, as: UTF8.self)
+            line.removeAll(keepingCapacity: true)
+            guard let message = parser.feed(line: text) else { continue }
+            guard message.event == nil || message.event == CompanionSSE.eventName,
+                  let event = try? CompanionWire.makeDecoder().decode(CompanionEvent.self, from: Data(message.data.utf8))
+            else { continue }
+            await onEvent(event, parser.lastEventID)
+        }
+    }
+
+    static func describe(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .cannotConnectToHost, .networkConnectionLost, .timedOut, .cannotFindHost:
+                return "The Mac is not reachable. Is Uncoil running with the bridge on, on the same Wi-Fi?"
+            case .notConnectedToInternet:
+                return "This device is not on a network."
+            default:
+                break
+            }
+        }
+        return error.localizedDescription
+    }
+}
+
+// MARK: - Plug-ins
+
+/// Where a link keeps the pairing and reads the token. The iPhone uses its App
+/// Group and shared Keychain; the watch its own defaults and Keychain.
+struct CompanionLinkStorage {
+    var loadPairing: () -> CompanionPairedMac?
+    var savePairing: (CompanionPairedMac) -> Void
+    var readToken: () -> String?
+}
+
+/// Bonjour, where the platform allows it (the iPhone). The watch has none.
+struct CompanionLinkDiscovery {
+    /// Browses briefly and returns the bridge services seen.
+    var browse: () async -> [CompanionServiceSighting]
+    /// Resolves a service seen by the last `browse` to an address.
+    var resolve: (_ serviceName: String) async -> (host: String, port: UInt16)?
+}
+
+/// Something that reports network changes, where the platform allows it.
+@MainActor
+protocol CompanionNetworkMonitoring: AnyObject {
+    func start(onChange: @escaping @MainActor () -> Void)
+    func stop()
+}
+
+// MARK: - The link
+
+/// One connection to the paired Mac: find it, open the event stream, keep it
+/// open.
+///
+/// The loop never gives up on a pairing because of the network. It finds the
+/// Mac again wherever it went — Bonjour by Mac id where available, the last
+/// address, the Mac's `.local` name, the rest of the port range — and waits
+/// with backoff between rounds. Only a `401` from the paired Mac ends it
+/// (`.revoked`).
+@MainActor
+final class CompanionLink {
+    enum State: Equatable {
+        case idle
+        /// Looking for the Mac, or connecting to it.
+        case searching
+        case connected(host: String, port: UInt16)
+        /// Nothing found this round; the next starts in `seconds` (sooner on
+        /// a network change or `wake()`).
+        case waiting(seconds: Int, reason: String)
+        /// The Mac revoked this device.
+        case revoked
+        /// Nothing to connect with: no pairing or no token.
+        case unpaired
+    }
+
+    /// Which client this is, sent as `X-Uncoil-Client` with the stream.
+    let clientKind: String
+    var onState: (State) -> Void = { _ in }
+    var onEvent: (CompanionEvent) -> Void = { _ in }
+    var onStatus: (CompanionStatus) -> Void = { _ in }
+    /// The presence report to send; `nil` sends none.
+    var presence: () -> CompanionPresence? = { nil }
+    /// After this much silence on an open stream (the Mac sends a heartbeat
+    /// every 15 s), `wakeOrRefresh()` treats it as dead and reconnects.
+    var staleAfter: TimeInterval = 40
+
+    private(set) var state: State = .idle {
+        didSet { if state != oldValue { onState(state) } }
+    }
+    private(set) var capabilities: Set<String> = []
+    private(set) var lastEventID: String?
+    private(set) var lastActivity: Date?
+
+    private let storage: CompanionLinkStorage
+    private let discovery: CompanionLinkDiscovery?
+    private let monitor: CompanionNetworkMonitoring?
+    private let session: URLSession
+    private let portRange: ClosedRange<UInt16>
+    private var loop: Task<Void, Never>?
+    private var presenceTask: Task<Void, Never>?
+    private var wakeup: CheckedContinuation<Void, Never>?
+    private var wakeTimer: Task<Void, Never>?
+    private var current: (host: String, port: UInt16)?
+
+    init(
+        clientKind: String,
+        storage: CompanionLinkStorage,
+        discovery: CompanionLinkDiscovery? = nil,
+        monitor: CompanionNetworkMonitoring? = nil,
+        session: URLSession = CompanionBridgeClient.makeSession(),
+        portRange: ClosedRange<UInt16> = CompanionWire.portRange
+    ) {
+        self.clientKind = clientKind
+        self.storage = storage
+        self.discovery = discovery
+        self.monitor = monitor
+        self.session = session
+        self.portRange = portRange
+    }
+
+    var isRunning: Bool { loop != nil }
+
+    var isConnected: Bool {
+        if case .connected = state { return true }
+        return false
+    }
+
+    func start() {
+        guard loop == nil else { return wake() }
+        monitor?.start { [weak self] in self?.networkChanged() }
+        loop = Task { [weak self] in await self?.run() }
+    }
+
+    func stop() {
+        loop?.cancel()
+        loop = nil
+        stopPresence()
+        fireWake()
+        monitor?.stop()
+        current = nil
+        if state != .revoked, state != .unpaired { state = .idle }
+    }
+
+    /// Try again now: the app came to the front, or the user asked. A live
+    /// stream is left alone.
+    func wake() {
+        if case .connected = state { return }
+        fireWake()
+    }
+
+    /// What to do when the app comes back to the front: try at once if not
+    /// connected, and drop a stream that has been silent too long — after the
+    /// screen was off it is often dead without knowing it yet.
+    func wakeOrRefresh(now: Date = Date()) {
+        guard loop != nil else { return start() }
+        if case .connected = state {
+            if let lastActivity, now.timeIntervalSince(lastActivity) > staleAfter { restart() }
+            return
+        }
+        fireWake()
+    }
+
+    /// Drops the current stream and starts over — after a network change an
+    /// open stream is usually dead without knowing it yet.
+    func restart() {
+        guard loop != nil else { return }
+        loop?.cancel()
+        stopPresence()
+        fireWake()
+        loop = Task { [weak self] in await self?.run() }
+    }
+
+    /// A new network is the most common reason the Mac moved.
+    func networkChanged() {
+        guard loop != nil else { return }
+        if case .connected = state { restart() } else { wake() }
+    }
+
+    /// Finds the paired Mac once, without opening a stream — for a one-off
+    /// request such as the iPhone asking for its watch's token.
+    func findMac() async -> (host: String, port: UInt16)? {
+        if case .connected(let host, let port) = state { return (host, port) }
+        guard let mac = storage.loadPairing() else { return nil }
+        if case .found(let host, let port, _) = await locate(mac) { return (host, port) }
+        return nil
+    }
+
+    // MARK: Loop
+
+    private func run() async {
+        var failures = 0
+        while !Task.isCancelled {
+            guard let mac = storage.loadPairing(), let token = storage.readToken() else {
+                state = .unpaired
+                return
+            }
+            state = .searching
+            let reason: String
+            switch await locate(mac) {
+            case .notFound(let why):
+                reason = why
+            case .found(let host, let port, let serviceName):
+                do {
+                    let status = try await fetchStatus(host: host, port: port, token: token)
+                    let updated = CompanionReconnectPlanner.remember(
+                        storage.loadPairing() ?? mac, host: host, port: port, serviceName: serviceName, status: status
+                    )
+                    if updated != storage.loadPairing() { storage.savePairing(updated) }
+                    try await stream(host: host, port: port, token: token) { failures = 0 }
+                    reason = "The Mac closed the connection."
+                } catch CompanionLinkError.unauthorized {
+                    state = .revoked
+                    return
+                } catch {
+                    reason = CompanionBridgeClient.describe(error)
+                }
+            }
+            if Task.isCancelled { return }
+            current = nil
+            failures += 1
+            await pause(seconds: CompanionReconnectPlanner.backoff(failures: failures), reason: reason)
+        }
+    }
+
+    private enum Located {
+        case found(host: String, port: UInt16, serviceName: String?)
+        case notFound(String)
+    }
+
+    private static let notReachable = "The Mac is not reachable. Is Uncoil running with the bridge on, on the same Wi-Fi?"
+
+    /// Walks the planner's steps: Bonjour (where there is any), the last
+    /// address, the `.local` name, then the port range all at once.
+    private func locate(_ mac: CompanionPairedMac) async -> Located {
+        let sightings = await discovery?.browse() ?? []
+        let steps = CompanionReconnectPlanner.plan(
+            for: mac, sightings: sightings, scanPorts: true, portRange: portRange
+        )
+
+        for step in steps where step.source != .portScan {
+            if Task.isCancelled { return .notFound("Cancelled.") }
+            let target: (host: String, port: UInt16, service: String?)
+            switch step {
+            case .bonjour(let name):
+                guard let resolved = await discovery?.resolve(name) else { continue }
+                target = (resolved.host, resolved.port, name)
+            case .direct(let host, let port, _):
+                target = (host, port, nil)
+            }
+            let probe = await CompanionBridgeClient.probe(host: target.host, port: target.port, session: session, timeout: 4)
+            if CompanionReconnectPlanner.identify(probe, expectedMacID: mac.macID, source: step.source) == .pairedMac {
+                return .found(host: target.host, port: target.port, serviceName: target.service)
+            }
+        }
+
+        let scan = steps.compactMap { step -> (String, UInt16)? in
+            guard case .direct(let host, let port, .portScan) = step else { return nil }
+            return (host, port)
+        }
+        guard !scan.isEmpty, !Task.isCancelled else { return .notFound(Self.notReachable) }
+        let session = self.session
+        let expected = mac.macID
+        let hit: (String, UInt16)? = await withTaskGroup(of: (String, UInt16)?.self) { group in
+            for (host, port) in scan {
+                group.addTask {
+                    let probe = await CompanionBridgeClient.probe(host: host, port: port, session: session, timeout: 2)
+                    let verdict = CompanionReconnectPlanner.identify(probe, expectedMacID: expected, source: .portScan)
+                    return verdict == .pairedMac ? (host, port) : nil
+                }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
+            return nil
+        }
+        if let hit { return .found(host: hit.0, port: hit.1, serviceName: nil) }
+        return .notFound(Self.notReachable)
+    }
+
+    /// Waits for the backoff, or less if `wake()` comes first.
+    private func pause(seconds: Int, reason: String) async {
+        state = .waiting(seconds: seconds, reason: reason)
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if Task.isCancelled { return continuation.resume() }
+                wakeup = continuation
+                wakeTimer = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+                    self?.fireWake()
+                }
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in self?.fireWake() }
+        }
+    }
+
+    private func fireWake() {
+        wakeTimer?.cancel()
+        wakeTimer = nil
+        let continuation = wakeup
+        wakeup = nil
+        continuation?.resume()
+    }
+
+    // MARK: Requests
+
+    private func fetchStatus(host: String, port: UInt16, token: String) async throws -> CompanionStatus {
+        let status = try await CompanionBridgeClient.status(host: host, port: port, token: token, session: session)
+        capabilities = Set(status.capabilities)
+        onStatus(status)
+        return status
+    }
+
+    /// Re-reads `/v1/status` on the current connection, if any.
+    func refreshStatus() async {
+        guard let current, let token = storage.readToken() else { return }
+        _ = try? await fetchStatus(host: current.host, port: current.port, token: token)
+    }
+
+    private func stream(host: String, port: UInt16, token: String, onOpen: () -> Void) async throws {
+        defer { stopPresence() }
+        try await CompanionBridgeClient.streamEvents(
+            host: host,
+            port: port,
+            token: token,
+            client: clientKind,
+            lastEventID: lastEventID,
+            session: session,
+            onOpen: {
+                current = (host, port)
+                lastActivity = Date()
+                state = .connected(host: host, port: port)
+                onOpen()
+                startPresence()
+            },
+            onActivity: { lastActivity = Date() },
+            onEvent: { event, id in
+                if let id { lastEventID = id }
+                onEvent(event)
+                // Keep the snapshot honest: an answered request leaves the list.
+                _ = try? await fetchStatus(host: host, port: port, token: token)
+            }
+        )
+    }
+
+    // MARK: Presence
+
+    private func startPresence() {
+        presenceTask?.cancel()
+        presenceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.sendPresence()
+                try? await Task.sleep(nanoseconds: UInt64(CompanionWire.presenceInterval * 1_000_000_000))
+            }
+        }
+    }
+
+    private func stopPresence() {
+        presenceTask?.cancel()
+        presenceTask = nil
+    }
+
+    /// A one-off report, for a watch or app-state change. Nothing is sent
+    /// while no stream is open.
+    func reportPresence() {
+        guard case .connected = state else { return }
+        Task { [weak self] in await self?.sendPresence() }
+    }
+
+    private func sendPresence() async {
+        guard capabilities.contains(CompanionWire.capabilityPresence),
+              let current, let token = storage.readToken(),
+              let report = presence() else { return }
+        await CompanionBridgeClient.sendPresence(report, host: current.host, port: current.port, token: token, session: session)
+    }
+}

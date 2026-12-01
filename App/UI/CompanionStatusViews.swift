@@ -214,7 +214,11 @@ struct CompanionStatusPopoverLive: View {
                 CompanionStatusPopover(
                     summary: summary,
                     now: context.date,
-                    address: bridge.port.map { CompanionBridgeAddress(host: bridge.macName, port: $0) },
+                    // The address a watch is pointed at by hand: it cannot browse
+                    // Bonjour, so the Mac's name alone would not help it.
+                    address: bridge.port.map {
+                        CompanionBridgeAddress(host: CompanionIdentityStore.localIPv4Addresses().first ?? bridge.macName, port: $0)
+                    },
                     pairing: pairing,
                     canPair: bridge.isRunning,
                     canSendTest: bridge.isDelivering,
@@ -258,7 +262,9 @@ struct CompanionMenuModel: Equatable {
         health = summary.health
         headline = summary.headline
         rows = summary.devices.map { device in
-            Row(name: device.name, text: "\(device.name) — \(device.phoneLabel(now: now)) · \(device.watchLabel)")
+            Row(name: device.name, text: device.isWatch
+                ? "\(device.name) — \(device.phoneLabel(now: now))"
+                : "\(device.name) — \(device.phoneLabel(now: now)) · \(device.watchLabel)")
         }
     }
 }
@@ -314,7 +320,7 @@ struct CompanionDeviceStatusRow<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Image(systemName: "iphone")
+            Image(systemName: status.isWatch ? "applewatch" : "iphone")
                 .foregroundStyle(Theme.textDim)
             VStack(alignment: .leading, spacing: 3) {
                 Text(status.name)
@@ -327,10 +333,12 @@ struct CompanionDeviceStatusRow<Trailing: View>: View {
                             .frame(width: 6, height: 6)
                         Text(status.phoneLabel(now: now))
                     }
-                    HStack(spacing: 4) {
-                        Image(systemName: "applewatch")
-                            .foregroundStyle((status.connected ? status.watch : .unknown).tint)
-                        Text(status.watchLabel)
+                    if !status.isWatch {
+                        HStack(spacing: 4) {
+                            Image(systemName: "applewatch")
+                                .foregroundStyle((status.connected ? status.watch : .unknown).tint)
+                            Text(status.watchLabel)
+                        }
                     }
                 }
                 .font(.caption)

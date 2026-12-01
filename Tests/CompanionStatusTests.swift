@@ -281,7 +281,7 @@ final class CompanionPresenceRouteTests: XCTestCase {
             now = t0.addingTimeInterval(3600)
             let summary = try XCTUnwrap(bridge.connectionSummary(enabled: true))
             XCTAssertEqual(summary.health, health, "fixture \(health) still reads the same an hour later")
-            XCTAssertEqual(summary.devices.count, 2)
+            XCTAssertEqual(summary.devices.count, 3)
         }
     }
 

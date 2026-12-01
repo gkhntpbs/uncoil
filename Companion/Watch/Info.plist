@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Only the keys Xcode will not generate from INFOPLIST_KEY_* settings.
+
+	  The watch connects to the Mac's bridge itself, over plain HTTP on the
+	  local network (v1), so App Transport Security is relaxed for local
+	  addresses only — never for the internet.
+	-->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Uncoil connects to your Mac on the local network to receive notifications from your coding agents.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

@@ -1,27 +1,223 @@
 import SwiftUI
 
 struct RootView: View {
-    @EnvironmentObject private var model: CompanionClient
-
     var body: some View {
         NavigationStack {
-            Group {
-                if model.paired == nil {
-                    PairingView()
-                } else {
-                    EventsView()
-                }
-            }
-            // One Done button for every keyboard in the app — the number pads
-            // have no Return key of their own.
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { Keyboard.dismiss() }
-                        .accessibilityIdentifier("keyboard.done")
-                }
+            SetupView()
+        }
+    }
+}
+
+extension View {
+    /// The keyboard's Done button, for every screen with a text field — the
+    /// number pads have no Return key of their own. Tapping outside and
+    /// scrolling are handled once at the app root.
+    func keyboardDoneToolbar() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { Keyboard.dismiss() }
+                    .accessibilityIdentifier("keyboard.done")
             }
         }
+    }
+}
+
+// MARK: - Setup
+
+/// The app's main screen: setting up the Apple Watch, which connects to the
+/// Mac itself. The iPhone is not needed once the watch is paired.
+struct SetupView: View {
+    @EnvironmentObject private var model: CompanionClient
+    @ObservedObject private var watch = WatchRelay.shared
+    @StateObject private var browser = BonjourBrowser()
+
+    private enum Field: Hashable { case host, port }
+
+    @State private var manualHost = ""
+    @State private var manualPort = String(CompanionWire.portRange.lowerBound)
+    @State private var sending: String?
+    @State private var message: String?
+    @State private var problem: String?
+    @FocusState private var focus: Field?
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Notifications go to your Apple Watch", systemImage: "applewatch")
+                        .font(.headline)
+                    Text("The Uncoil watch app connects to your Mac directly over Wi-Fi and plays a haptic for every event while it is open. This iPhone only helps set it up — it does not need to stay open, unlocked or nearby.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+                LabeledContent("Apple Watch", value: watchStatusText)
+            }
+
+            Section {
+                if browser.macs.isEmpty {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Looking for Macs running Uncoil…")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(browser.macs) { mac in
+                    HStack {
+                        Label(mac.name, systemImage: "desktopcomputer")
+                        Spacer()
+                        Button {
+                            Task { await sendDiscovered(mac) }
+                        } label: {
+                            if sending == mac.id { ProgressView() } else { Text("Send to Watch") }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(sending != nil)
+                    }
+                }
+                if let problem = browser.problem {
+                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                }
+            } header: {
+                Text("1 · Send your Mac's address to the watch")
+            } footer: {
+                Text("Turn on the bridge in Uncoil › Settings › Watch & iPhone on your Mac. The watch must be on the same Wi-Fi as the Mac.")
+            }
+
+            Section {
+                TextField("Address, e.g. 192.168.1.20", text: $manualHost)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.next)
+                    .focused($focus, equals: .host)
+                    .onSubmit { focus = .port }
+                TextField("Port", text: $manualPort)
+                    .keyboardType(.numberPad)
+                    .focused($focus, equals: .port)
+                Button {
+                    sendManual()
+                } label: {
+                    Text("Send to Watch")
+                }
+                .disabled(manualHost.trimmingCharacters(in: .whitespaces).isEmpty || UInt16(manualPort) == nil)
+            } header: {
+                Text("Or enter the address by hand")
+            } footer: {
+                Text("The Mac shows its address and port in Settings › Watch & iPhone. You can also type them on the watch itself.")
+            }
+
+            if let message {
+                Section { Label(message, systemImage: "checkmark.circle").foregroundStyle(.green) }
+            }
+            if let problem {
+                Section { Text(problem).foregroundStyle(.red) }
+            }
+
+            Section {
+                Text("2 · On the watch, open Uncoil and type the six-digit code the Mac shows under **Show pairing code**.")
+                Text("3 · On the watch, open **Settings › General › Return to Clock › Uncoil** and turn on **Return to App**, so Uncoil stays open and connected when you lower your wrist.")
+            } header: {
+                Text("Then, on the watch")
+            }
+            .font(.subheadline)
+
+            Section {
+                if model.paired == nil {
+                    NavigationLink {
+                        PairingView()
+                    } label: {
+                        Label("Pair this iPhone (optional)", systemImage: "iphone")
+                    }
+                } else {
+                    NavigationLink {
+                        EventsView()
+                    } label: {
+                        LabeledContent {
+                            Text(model.stateText)
+                        } label: {
+                            Label(model.paired?.macName ?? "Mac", systemImage: "iphone")
+                        }
+                    }
+                    Button {
+                        Task { await pairWatchFromIPhone() }
+                    } label: {
+                        HStack {
+                            Text("Pair Watch Without a Code")
+                            if sending == "token" { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(sending != nil)
+                }
+            } header: {
+                Text("This iPhone")
+            } footer: {
+                Text(model.paired == nil
+                     ? "Only needed to pair the watch without typing a code, or to also get notifications on this iPhone."
+                     : "Pair Watch Without a Code asks the Mac for the watch's own pairing and sends it to the watch. Notifications on this iPhone are off unless you turn them on.")
+            }
+        }
+        .navigationTitle("Uncoil")
+        .scrollDismissesKeyboard(.immediately)
+        .keyboardDoneToolbar()
+        .onAppear { browser.start() }
+        .onDisappear { browser.stop() }
+    }
+
+    private var watchStatusText: String {
+        switch (watch.watchPaired, watch.watchAppInstalled) {
+        case (nil, _): "Checking…"
+        case (false?, _): "No watch paired"
+        case (true?, false?): "Uncoil not installed"
+        case (true?, _): watch.watchReachable ? "Uncoil open" : "Uncoil installed"
+        }
+    }
+
+    private func sendDiscovered(_ mac: DiscoveredMac) async {
+        Keyboard.dismiss()
+        sending = mac.id
+        defer { sending = nil }
+        do {
+            let target = try await MacLocator.resolve(mac.endpoint)
+            try model.sendAddressToWatch(host: target.host, port: target.port, macID: mac.macID, macName: mac.name)
+            report(success: "Sent \(mac.name)'s address to the watch. Open Uncoil on the watch to enter the code.")
+        } catch {
+            report(error: error)
+        }
+    }
+
+    private func sendManual() {
+        Keyboard.dismiss()
+        guard let port = UInt16(manualPort) else { return }
+        do {
+            let host = manualHost.trimmingCharacters(in: .whitespaces)
+            try model.sendAddressToWatch(host: host, port: port, macID: nil, macName: host)
+            report(success: "Sent the address to the watch. Open Uncoil on the watch to enter the code.")
+        } catch {
+            report(error: error)
+        }
+    }
+
+    private func pairWatchFromIPhone() async {
+        sending = "token"
+        defer { sending = nil }
+        do {
+            try await model.pairWatchFromIPhone()
+            report(success: "Sent the watch its own pairing. Open Uncoil on the watch — it connects without a code.")
+        } catch {
+            report(error: error)
+        }
+    }
+
+    private func report(success: String) {
+        problem = nil
+        message = success
+    }
+
+    private func report(error: Error) {
+        message = nil
+        problem = error.localizedDescription
     }
 }
 
@@ -40,6 +236,7 @@ struct PairingView: View {
     @State private var isWorking = false
     @State private var error: String?
     @FocusState private var focus: Field?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Form {
@@ -125,12 +322,13 @@ struct PairingView: View {
             }
 
             Section {
-                Text("Notifications arrive while this app is open or was just in use. To receive them while the iPhone is locked, turn on Background delivery after pairing. The link is plain HTTP on your local network, protected by the pairing token.")
+                Text("Pairing this iPhone is optional. It lets the iPhone pair the watch without a code, and — if you turn it on — also show notifications here. The link is plain HTTP on your local network, protected by the pairing token.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Pair with Uncoil")
+        .navigationTitle("Pair this iPhone")
+        .keyboardDoneToolbar()
         .onAppear { browser.start() }
         .onDisappear { browser.stop() }
     }
@@ -158,6 +356,7 @@ struct PairingView: View {
             }
             try await model.pair(host: target.host, port: target.port, serviceName: serviceName, code: code)
             code = ""
+            dismiss()
         } catch {
             self.error = error.localizedDescription
         }
@@ -170,17 +369,28 @@ struct EventsView: View {
     @EnvironmentObject private var model: CompanionClient
     @ObservedObject private var localPush = LocalPushController.shared
     @State private var confirmUnpair = false
+    @Environment(\.dismiss) private var dismiss
 
     private var statusColor: Color {
         switch model.state {
         case .connected: .green
         case .unauthorized: .red
+        case .helperOnly: .gray
         default: .orange
         }
     }
 
     var body: some View {
         List {
+            Section {
+                Toggle("Also notify on iPhone", isOn: Binding(
+                    get: { model.notifyOnIPhone },
+                    set: { model.setNotifyOnIPhone($0) }
+                ))
+            } footer: {
+                Text("Off by default: the watch receives every event from the Mac itself. Turn it on to also get them here while this app is open — the same event then arrives on both.")
+            }
+
             Section {
                 HStack {
                     Circle()
@@ -194,7 +404,7 @@ struct EventsView: View {
                         }
                     }
                     Spacer()
-                    if model.state != .connected, model.state != .unauthorized {
+                    if model.notifyOnIPhone, model.state != .connected, model.state != .unauthorized {
                         Button("Reconnect") { model.connect() }
                             .buttonStyle(.bordered)
                     }
@@ -249,12 +459,15 @@ struct EventsView: View {
                 Text("Moving to another network or restarting Uncoil on the Mac does not need a new pairing: this iPhone finds the Mac again on its own. Only revoking it on the Mac does.")
             }
         }
-        .navigationTitle("Uncoil")
+        .navigationTitle("This iPhone")
         .refreshable {
             model.connect()
         }
         .confirmationDialog("Unpair from \(model.paired?.macName ?? "the Mac")?", isPresented: $confirmUnpair, titleVisibility: .visible) {
-            Button("Unpair", role: .destructive) { model.unpair() }
+            Button("Unpair", role: .destructive) {
+                model.unpair()
+                dismiss()
+            }
         } message: {
             Text("Also revoke it on the Mac, in Settings › Watch & iPhone.")
         }
@@ -318,6 +531,7 @@ struct LocalPushView: View {
             }
         }
         .navigationTitle("Background delivery")
+        .keyboardDoneToolbar()
         .onAppear { push.refresh() }
     }
 

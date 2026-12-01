@@ -1,7 +1,7 @@
 import Foundation
 
-/// A paired iPhone. The watch is reached through it, so it is not a device of
-/// its own in v1.
+/// A paired device: an iPhone, or an Apple Watch that connects to the Mac
+/// itself.
 struct CompanionDevice: Codable, Equatable, Identifiable, Sendable {
     var id: UUID
     var name: String
@@ -9,6 +9,31 @@ struct CompanionDevice: Codable, Equatable, Identifiable, Sendable {
     var tokenHash: String
     var createdAt: Date
     var lastSeenAt: Date?
+    /// Absent from a file written before watches paired on their own: an
+    /// iPhone, the only kind there was.
+    var kind: CompanionDeviceKind = .iphone
+    /// For a watch whose token an iPhone asked for: that iPhone. Asking again
+    /// replaces the earlier watch token rather than piling up devices.
+    var parentID: UUID? = nil
+}
+
+extension CompanionDevice {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, tokenHash, createdAt, lastSeenAt, kind, parentID
+    }
+
+    /// Lenient for the fields added later: a missing or unreadable `kind`
+    /// is an iPhone, a missing `parentID` is none.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        tokenHash = try c.decode(String.self, forKey: .tokenHash)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        lastSeenAt = (try? c.decodeIfPresent(Date.self, forKey: .lastSeenAt)) ?? nil
+        kind = (try? c.decodeIfPresent(CompanionDeviceKind.self, forKey: .kind)) ?? .iphone
+        parentID = (try? c.decodeIfPresent(UUID.self, forKey: .parentID)) ?? nil
+    }
 }
 
 /// The paired devices, in `companion-devices.json` under the data directory.
@@ -34,19 +59,40 @@ final class CompanionDeviceStore: ObservableObject {
     }
 
     /// Adds a device and returns the token to hand to it, once.
-    func register(name: String, now: Date = Date()) -> (device: CompanionDevice, token: String)? {
-        guard devices.count < Self.maxDevices else { return nil }
+    ///
+    /// With a `parentID`, an earlier device of the same kind issued for that
+    /// parent is replaced: an iPhone asking for its watch's token twice leaves
+    /// one watch in the list, and the older token stops working.
+    func register(
+        name: String,
+        kind: CompanionDeviceKind = .iphone,
+        parentID: UUID? = nil,
+        now: Date = Date()
+    ) -> (device: CompanionDevice, token: String)? {
+        var kept = devices
+        if let parentID { kept.removeAll { $0.parentID == parentID && $0.kind == kind } }
+        guard kept.count < Self.maxDevices else { return nil }
         let token = CompanionSecurity.newToken()
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let device = CompanionDevice(
             id: UUID(),
-            name: trimmed.isEmpty ? "iPhone" : String(trimmed.prefix(64)),
+            name: trimmed.isEmpty ? Self.defaultName(kind) : String(trimmed.prefix(64)),
             tokenHash: CompanionSecurity.hash(token: token),
-            createdAt: now
+            createdAt: now,
+            kind: kind,
+            parentID: parentID
         )
+        devices = kept
         devices.append(device)
         save()
         return (device, token)
+    }
+
+    static func defaultName(_ kind: CompanionDeviceKind) -> String {
+        switch kind {
+        case .iphone: "iPhone"
+        case .watch: "Apple Watch"
+        }
     }
 
     /// The device a presented token belongs to, if any. Every stored hash is

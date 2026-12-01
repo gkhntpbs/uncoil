@@ -47,10 +47,12 @@ final class CompanionBridge: ObservableObject {
     static let heartbeatInterval: TimeInterval = 15
     static let ringCapacity = 50
     static let maxStreams = 8
-    /// One stream for the iPhone app and one for its Local Push extension. A
-    /// new stream from the same client replaces its older one rather than
-    /// counting against this.
+    /// One stream for the iPhone app and one for its Local Push extension (a
+    /// watch only ever opens one). A new stream from the same client replaces
+    /// its older one rather than counting against this.
     static let maxStreamsPerDevice = 2
+    /// Watch tokens one iPhone may ask for per minute.
+    static let watchTokenLimit = 5
 
     @Published private(set) var runState: RunState = .off
     @Published private(set) var pairing = CompanionPairingWindow()
@@ -82,6 +84,7 @@ final class CompanionBridge: ObservableObject {
     private var pairLimiter = CompanionRateLimiter(limit: 5, window: 60)
     /// Across all addresses: a second bound, against one host posing as many.
     private var pairGlobalLimiter = CompanionRateLimiter(limit: 20, window: 60)
+    private var watchTokenLimiter = CompanionRateLimiter(limit: watchTokenLimit, window: 60)
     private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String)] = [:]
     private var ring: [(seq: Int, frame: String)] = []
     private var sequence = 0
@@ -231,11 +234,7 @@ final class CompanionBridge: ObservableObject {
                 macName: macName,
                 serverTime: clock(),
                 attention: attentionSnapshot(redact),
-                capabilities: [
-                    CompanionWire.capabilityEvents,
-                    CompanionWire.capabilityStatus,
-                    CompanionWire.capabilityPresence,
-                ],
+                capabilities: Self.capabilities,
                 macID: macID,
                 localHostName: localHostName
             )))
@@ -264,12 +263,69 @@ final class CompanionBridge: ObservableObject {
                 presence[device.id] = CompanionPresenceRecord(presence: body, receivedAt: now)
             }
             return .respond(CompanionHTTPResponse(status: 204))
+        case ("POST", CompanionWire.watchTokenPath):
+            return .respond(watchToken(request))
         case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath),
-             (_, CompanionWire.presencePath):
+             (_, CompanionWire.presencePath), (_, CompanionWire.watchTokenPath):
             return .respond(.error(405, "method not allowed"))
         default:
             return .respond(.error(404, "not found"))
         }
+    }
+
+    /// What `/v1/status` says this Mac offers.
+    static let capabilities = [
+        CompanionWire.capabilityEvents,
+        CompanionWire.capabilityStatus,
+        CompanionWire.capabilityPresence,
+        CompanionWire.capabilityWatchToken,
+    ]
+
+    /// `POST /v1/devices/watch-token`: a paired iPhone asks for a token its
+    /// Apple Watch can connect with, so the watch need not type a code.
+    ///
+    /// Only an iPhone's token may ask — a watch cannot mint more devices —
+    /// and asking again replaces the watch that iPhone asked for before. The
+    /// new device is a watch of its own in the list, revoked on its own.
+    private func watchToken(_ request: CompanionHTTPRequest) -> CompanionHTTPResponse {
+        guard let parent = authenticate(request) else { return .error(401, "unauthorized") }
+        guard parent.kind == .iphone else { return .error(403, "only a paired iPhone can ask for a watch token") }
+        let now = clock()
+        guard watchTokenLimiter.allow(parent.id.uuidString, now: now) else {
+            return .error(429, "too many attempts; wait a minute")
+        }
+        let body = request.body.isEmpty
+            ? CompanionWatchTokenRequest()
+            : (try? JSONDecoder().decode(CompanionWatchTokenRequest.self, from: request.body)) ?? CompanionWatchTokenRequest()
+        let asked = body.deviceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = asked.isEmpty ? "Apple Watch (\(parent.name))" : asked
+        devices.touch(parent.id, now: now)
+        return registerDevice(name: name, kind: .watch, parentID: parent.id, now: now)
+    }
+
+    /// Registers a device and answers with its token, dropping the streams
+    /// of a device it replaces.
+    private func registerDevice(
+        name: String,
+        kind: CompanionDeviceKind,
+        parentID: UUID? = nil,
+        now: Date
+    ) -> CompanionHTTPResponse {
+        let before = Set(devices.devices.map(\.id))
+        guard let (device, token) = devices.register(name: name, kind: kind, parentID: parentID, now: now) else {
+            return .error(409, "too many paired devices; revoke one on the Mac")
+        }
+        for gone in before.subtracting(devices.devices.map(\.id)) {
+            closeStreams(for: gone)
+            presence[gone] = nil
+        }
+        return .json(200, CompanionPairResponse(
+            token: token,
+            deviceID: device.id.uuidString,
+            macName: macName,
+            macID: macID,
+            localHostName: localHostName
+        ))
     }
 
     private func authenticate(_ request: CompanionHTTPRequest) -> CompanionDevice? {
@@ -287,16 +343,7 @@ final class CompanionBridge: ObservableObject {
         }
         switch pairing.attempt(body.code, now: now) {
         case .accepted:
-            guard let (device, token) = devices.register(name: body.deviceName, now: now) else {
-                return .error(409, "too many paired devices; revoke one on the Mac")
-            }
-            return .json(200, CompanionPairResponse(
-                token: token,
-                deviceID: device.id.uuidString,
-                macName: macName,
-                macID: macID,
-                localHostName: localHostName
-            ))
+            return registerDevice(name: body.deviceName, kind: body.deviceKind ?? .iphone, now: now)
         case .rejected, .regenerated:
             return .error(403, "wrong code")
         case .expired:
@@ -310,7 +357,11 @@ final class CompanionBridge: ObservableObject {
 
     /// Which client asked for a stream; anything unrecognised is the app.
     static func clientKind(_ header: String?) -> String {
-        header == CompanionWire.clientPushProvider ? CompanionWire.clientPushProvider : CompanionWire.clientApp
+        switch header {
+        case CompanionWire.clientPushProvider: CompanionWire.clientPushProvider
+        case CompanionWire.clientWatch: CompanionWire.clientWatch
+        default: CompanionWire.clientApp
+        }
     }
 
     /// Registers a stream and sends what it starts with: the retry hint, a
@@ -401,17 +452,21 @@ final class CompanionBridge: ObservableObject {
     func applyFixture(_ health: CompanionHealth, now: Date = Date()) {
         guard devices.devices.isEmpty else { return }
         presenceStaleAfter = .infinity
-        guard let (phone, _) = devices.register(name: "Demo iPhone", now: now.addingTimeInterval(-86_400)),
+        guard let (watch, _) = devices.register(name: "Demo Apple Watch", kind: .watch, now: now.addingTimeInterval(-3600)),
+              let (phone, _) = devices.register(name: "Demo iPhone", now: now.addingTimeInterval(-86_400)),
               let (spare, _) = devices.register(name: "Spare iPhone", now: now.addingTimeInterval(-7 * 86_400))
         else { return }
         devices.touch(phone.id, now: now)
         devices.touch(spare.id, now: now.addingTimeInterval(-2 * 3600))
         switch health {
         case .good:
+            // The watch-direct setup: the watch holds its own stream, and the
+            // iPhone is only the installer.
             runState = .running(port: CompanionWire.portRange.lowerBound)
-            connectedDeviceIDs = [phone.id: 1]
-            presence[phone.id] = CompanionPresenceRecord(
-                presence: CompanionPresence(watchPaired: true, watchAppInstalled: true, watchReachable: true, appState: .active),
+            devices.touch(watch.id, now: now)
+            connectedDeviceIDs = [watch.id: 1]
+            presence[watch.id] = CompanionPresenceRecord(
+                presence: CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil, appState: .watchDirect),
                 receivedAt: now
             )
         case .degraded:

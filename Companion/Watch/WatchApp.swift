@@ -1,150 +1,290 @@
 import SwiftUI
+import UserNotifications
 import WatchConnectivity
 import WatchKit
 
 @main
 struct UncoilCompanionWatchApp: App {
     @StateObject private var model = WatchModel.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             WatchRootView()
                 .environmentObject(model)
         }
+        .onChange(of: scenePhase) { _, phase in
+            model.scenePhaseChanged(phase)
+        }
     }
 }
 
-/// What the iPhone relays: recent events and its connection to the Mac.
+/// The watch app: it connects to the Mac itself.
 ///
-/// The watch does not talk to the Mac itself in v1. Notifications reach the
-/// wrist the system's way — the iPhone's local notifications are mirrored to the
-/// watch while the phone is locked — and this app is the list behind them.
+/// While the app is open — and with **Return to App** set for Uncoil in the
+/// watch's settings it stays open — it holds the Mac's event stream over Wi-Fi
+/// with plain URLSession, the only networking watchOS gives an ordinary app.
+/// Every event plays a haptic, lands in the list, and is posted as a local
+/// notification so it is still seen if the app went inactive. When the app
+/// comes back to the front it reconnects at once, and the Mac replays what was
+/// missed in the meantime (`Last-Event-ID`).
+///
+/// The iPhone is only a helper: it can hand over the Mac's address, or a
+/// token of the watch's own, over WatchConnectivity. Without it, the address is
+/// typed here and the pairing code entered on the keypad.
 @MainActor
-final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
+final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificationCenterDelegate {
     static let shared = WatchModel()
-    static let maxEvents = 50
 
-    @Published private(set) var events: [CompanionEvent] = []
-    @Published private(set) var stateText = "Waiting for iPhone…"
-    @Published private(set) var connected = false
-    @Published private(set) var macName = ""
+    enum Connection: Equatable {
+        case unpaired
+        case paused
+        case searching
+        case connected
+        case waiting(seconds: Int, reason: String)
+        case revoked
+    }
+
+    @Published private(set) var events: [CompanionEvent]
+    @Published private(set) var connection: Connection = .unpaired
+    @Published private(set) var paired: CompanionPairedMac?
+    /// The Mac's address, from the iPhone or typed here — what pairing uses.
+    @Published var endpoint: CompanionWatchHandoff?
+    /// The one-time Return to App tip.
+    @Published var showTip = false
+    @Published private(set) var isActive = true
+
+    private let link = CompanionLink(clientKind: CompanionWire.clientWatch, storage: .watch)
+    private let session = CompanionBridgeClient.makeSession()
+    private var lastHaptic: Date?
+    private var appState: CompanionAppState = .watchDirect
 
     override init() {
+        events = WatchDefaults.loadEvents()
+        endpoint = WatchDefaults.loadEndpoint()
         super.init()
-        if let data = UserDefaults.standard.data(forKey: "recentEvents"),
-           let saved = try? CompanionWire.makeDecoder().decode([CompanionEvent].self, from: data) {
-            events = saved
+        if let mac = WatchPairingStore.load(), WatchTokenStore.read() != nil {
+            paired = mac
+            connection = .paused
         }
+        link.onState = { [weak self] state in self?.linkStateChanged(state) }
+        link.onEvent = { [weak self] event in self?.receive(event) }
+        link.onStatus = { [weak self] _ in self?.paired = WatchPairingStore.load() ?? self?.paired }
+        link.presence = { [weak self] in
+            CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil,
+                              appState: self?.appState ?? .watchDirect)
+        }
+        UNUserNotificationCenter.current().delegate = self
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
         }
+        if paired != nil { link.start() }
     }
 
-    private func receive(_ event: CompanionEvent, live: Bool) {
+    // MARK: Lifecycle
+
+    func scenePhaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            isActive = true
+            appState = .watchDirect
+            if paired != nil, connection != .revoked { link.wakeOrRefresh() }
+        case .inactive:
+            isActive = false
+            appState = .inactive
+        case .background:
+            isActive = false
+            appState = .background
+        @unknown default:
+            break
+        }
+        link.reportPresence()
+    }
+
+    /// The Reconnect button: start over now.
+    func reconnect() {
+        guard paired != nil, connection != .revoked else { return }
+        if link.isConnected { link.restart() } else { link.wakeOrRefresh() }
+    }
+
+    private func linkStateChanged(_ state: CompanionLink.State) {
+        switch state {
+        case .idle: connection = paired == nil ? .unpaired : .paused
+        case .searching: connection = .searching
+        case .connected:
+            connection = .connected
+            if !WatchDefaults.tipShown { showTip = true }
+        case .waiting(let seconds, let reason): connection = .waiting(seconds: seconds, reason: reason)
+        case .revoked: connection = .revoked
+        case .unpaired: connection = .unpaired
+        }
+    }
+
+    func dismissTip() {
+        WatchDefaults.tipShown = true
+        showTip = false
+    }
+
+    // MARK: Pairing
+
+    /// Pairs with the six-digit code shown on the Mac.
+    func pair(code: String) async throws {
+        guard let endpoint else { throw CompanionLinkError.message("Enter the Mac's address first.") }
+        let answer = try await CompanionBridgeClient.pair(
+            host: endpoint.host, port: endpoint.port, code: code,
+            deviceName: WKInterfaceDevice.current().name, kind: .watch, session: session
+        )
+        adopt(token: answer.token, mac: CompanionPairedMac(
+            macID: answer.macID ?? endpoint.macID,
+            deviceID: answer.deviceID,
+            macName: answer.macName,
+            lastHost: endpoint.host,
+            lastPort: endpoint.port,
+            localHostName: answer.localHostName ?? endpoint.localHostName
+        ))
+    }
+
+    /// A pairing the iPhone asked the Mac for on the watch's behalf.
+    private func adopt(handoff: CompanionWatchHandoff) {
+        guard let token = handoff.token, let deviceID = handoff.deviceID else { return }
+        endpoint = handoff
+        WatchDefaults.saveEndpoint(handoff)
+        adopt(token: token, mac: CompanionPairedMac(
+            macID: handoff.macID,
+            deviceID: deviceID,
+            macName: handoff.macName,
+            lastHost: handoff.host,
+            lastPort: handoff.port,
+            localHostName: handoff.localHostName
+        ))
+    }
+
+    private func adopt(token: String, mac: CompanionPairedMac) {
+        link.stop()
+        WatchTokenStore.save(token)
+        WatchPairingStore.save(mac)
+        paired = mac
+        connection = .searching
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        link.start()
+    }
+
+    func setManualEndpoint(host: String, port: UInt16) {
+        let trimmed = host.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        endpoint = CompanionWatchHandoff(macID: nil, macName: trimmed, host: trimmed, port: port, localHostName: nil)
+        WatchDefaults.saveEndpoint(endpoint)
+    }
+
+    func unpair() {
+        link.stop()
+        WatchTokenStore.delete()
+        WatchPairingStore.delete()
+        paired = nil
+        connection = .unpaired
+    }
+
+    func clearEvents() {
+        events = []
+        WatchDefaults.saveEvents(events)
+    }
+
+    // MARK: Events
+
+    private func receive(_ event: CompanionEvent) {
         guard !events.contains(where: { $0.id == event.id }) else { return }
         events.insert(event, at: 0)
         events.sort { $0.ts > $1.ts }
-        if events.count > Self.maxEvents { events.removeLast(events.count - Self.maxEvents) }
-        save()
-        if live, WKApplication.shared().applicationState == .active {
-            WKInterfaceDevice.current().play(event.kind == .permission ? .notification : .click)
+        if events.count > WatchDefaults.maxEvents { events.removeLast(events.count - WatchDefaults.maxEvents) }
+        WatchDefaults.saveEvents(events)
+        playHaptic(for: event.kind)
+        postNotification(event)
+    }
+
+    /// One haptic per burst: a reconnect that replays several missed events
+    /// taps once, not ten times.
+    private func playHaptic(for kind: CompanionEventKind) {
+        let now = Date()
+        if let lastHaptic, now.timeIntervalSince(lastHaptic) < 2 { return }
+        lastHaptic = now
+        let type: WKHapticType
+        switch kind {
+        case .permission, .input, .problem, .test, .unknown: type = .notification
+        case .turnDone: type = .success
+        case .backgroundWait: type = .directionUp
         }
+        WKInterfaceDevice.current().play(type)
     }
 
-    private func apply(context: [String: Any]) {
-        if let text = context["state"] as? String { stateText = text }
-        connected = context["connected"] as? Bool ?? false
-        macName = context["mac"] as? String ?? ""
-        if let data = context["recent"] as? Data,
-           let recent = try? CompanionWire.makeDecoder().decode([CompanionEvent].self, from: data) {
-            for event in recent { receive(event, live: false) }
+    /// A local notification from the watch itself, so an event is seen even
+    /// when the app went inactive with the wrist down.
+    private func postNotification(_ event: CompanionEvent) {
+        let content = UNMutableNotificationContent()
+        content.title = event.kind.headline
+        content.body = event.detailLine
+        content.sound = .default
+        content.threadIdentifier = event.projectName ?? "uncoil"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: event.id, content: content, trigger: nil))
+    }
+
+    // MARK: UNUserNotificationCenterDelegate
+
+    /// While the app is on screen the haptic and the list already say it; the
+    /// notification only goes to Notification Center. Otherwise it shows.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        Task { @MainActor in
+            completionHandler(self.isActive ? [.list] : [.banner, .sound, .list])
         }
-    }
-
-    private func save() {
-        UserDefaults.standard.set(try? CompanionWire.makeEncoder().encode(events), forKey: "recentEvents")
-    }
-
-    nonisolated private static func decodeEvent(_ payload: [String: Any]) -> CompanionEvent? {
-        guard let data = payload["event"] as? Data else { return nil }
-        return try? CompanionWire.makeDecoder().decode(CompanionEvent.self, from: data)
     }
 
     // MARK: WCSessionDelegate
+
+    private func apply(context: [String: Any]) {
+        guard let data = context[CompanionWatchHandoff.endpointKey] as? Data,
+              let handoff = try? JSONDecoder().decode(CompanionWatchHandoff.self, from: data) else { return }
+        endpoint = handoff
+        WatchDefaults.saveEndpoint(handoff)
+    }
+
+    nonisolated private static func pairing(from payload: [String: Any]) -> CompanionWatchHandoff? {
+        guard let data = payload[CompanionWatchHandoff.pairingKey] as? Data else { return nil }
+        return try? JSONDecoder().decode(CompanionWatchHandoff.self, from: data)
+    }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         let context = session.receivedApplicationContext
         Task { @MainActor in self.apply(context: context) }
     }
 
-    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        guard let event = Self.decodeEvent(message) else { return }
-        Task { @MainActor in self.receive(event, live: true) }
-    }
-
-    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-        guard let event = Self.decodeEvent(userInfo) else { return }
-        Task { @MainActor in self.receive(event, live: true) }
-    }
-
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         Task { @MainActor in self.apply(context: applicationContext) }
     }
-}
 
-struct WatchRootView: View {
-    @EnvironmentObject private var model: WatchModel
-
-    var body: some View {
-        NavigationStack {
-            List {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(model.connected ? Color.green : Color.orange)
-                        .frame(width: 7, height: 7)
-                    Text(model.macName.isEmpty ? model.stateText : "\(model.macName) · \(model.stateText)")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                .listRowBackground(Color.clear)
-
-                if model.events.isEmpty {
-                    Text("No notifications yet.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(model.events) { event in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: event.kind.symbolName)
-                            .foregroundStyle(Self.color(event.kind))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(event.kind.headline)
-                                .font(.headline)
-                                .lineLimit(2)
-                            Text(event.detailLine)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                            Text(event.ts, style: .relative)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Uncoil")
-        }
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let handoff = Self.pairing(from: message) else { return }
+        Task { @MainActor in self.adopt(handoff: handoff) }
     }
 
-    static func color(_ kind: CompanionEventKind) -> Color {
-        switch kind {
-        case .permission: .orange
-        case .input: .blue
-        case .turnDone: .green
-        case .backgroundWait: .purple
-        case .problem: .red
-        case .test, .unknown: .gray
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let handoff = Self.pairing(from: userInfo) else { return }
+        Task { @MainActor in self.adopt(handoff: handoff) }
+    }
+
+    // MARK: Text
+
+    var stateText: String {
+        switch connection {
+        case .unpaired: "Not paired"
+        case .paused: "Paused"
+        case .searching: "Reconnecting…"
+        case .connected: "Connected"
+        case .waiting(let seconds, _): "Reconnecting… next try in \(seconds) s"
+        case .revoked: "Pairing revoked on the Mac"
         }
     }
 }

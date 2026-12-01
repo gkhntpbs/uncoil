@@ -3,26 +3,21 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-enum CompanionClientError: LocalizedError {
-    case message(String)
-    case http(Int, String?)
+typealias CompanionClientError = CompanionLinkError
 
-    var errorDescription: String? {
-        switch self {
-        case .message(let text): text
-        case .http(let status, let detail): detail ?? "The Mac answered with HTTP \(status)."
-        }
-    }
-}
-
-/// The app's side of the bridge: pairing, the recent list, the hand-off to the
-/// watch, and — through `MacLink` — the event stream while the app is open.
+/// The iPhone app's side of the bridge.
+///
+/// The iPhone is a setup helper now: the Apple Watch connects to the Mac
+/// itself, and this app hands it the Mac's address (and, once this iPhone is
+/// paired, a token of its own). Notifications on the iPhone are opt-in —
+/// **Also notify on iPhone**, off by default, so nothing arrives twice — and
+/// only then does it hold its own event stream through `CompanionLink`.
 ///
 /// iOS suspends an app soon after it leaves the screen, and a suspended app's
 /// connection carries nothing. Background delivery is the Local Push
-/// extension's job (see `LocalPushController`); this foreground stream keeps
-/// working with or without it, and the shared event log makes sure an event
-/// both receive is shown once.
+/// extension's job (see `LocalPushController`, behind an entitlement this
+/// build does not carry); the shared event log makes sure an event both
+/// receive is shown once.
 @MainActor
 final class CompanionClient: ObservableObject {
     static let shared = CompanionClient()
@@ -34,27 +29,35 @@ final class CompanionClient: ObservableObject {
         case retrying(seconds: Int, reason: String)
         case unauthorized
         case paused
+        /// Paired, with "Also notify on iPhone" off: no stream of its own.
+        case helperOnly
     }
+
+    private static let notifyKey = "notifyOnIPhone"
 
     @Published private(set) var paired: CompanionPairedMac?
     @Published private(set) var state: ConnectionState = .unpaired
     @Published private(set) var events: [CompanionEvent] = []
     @Published private(set) var attention: [CompanionAttentionItem] = []
+    /// "Also notify on iPhone". Off by default: the watch gets the events
+    /// itself, and the phone would only double them.
+    @Published private(set) var notifyOnIPhone: Bool
 
-    private let link = MacLink(clientKind: CompanionWire.clientApp)
+    private let link = CompanionLink(
+        clientKind: CompanionWire.clientApp,
+        storage: .appGroup,
+        discovery: .bonjour(),
+        monitor: NetworkPathMonitor()
+    )
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
-    private let session: URLSession
+    private let session = CompanionBridgeClient.makeSession()
 
     private init() {
-        let configuration = URLSessionConfiguration.default
-        configuration.waitsForConnectivity = false
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        session = URLSession(configuration: configuration)
-
+        notifyOnIPhone = UserDefaults.standard.bool(forKey: Self.notifyKey)
         // Migrates the first version's pairing and token on first read.
         if let mac = PairingStore.load(), TokenStore.read() != nil {
             paired = mac
-            state = .paused
+            state = notifyOnIPhone ? .paused : .helperOnly
         }
         migrateRecentEvents()
         events = SharedEventLog.load()
@@ -82,29 +85,14 @@ final class CompanionClient: ObservableObject {
     // MARK: - Pairing
 
     func pair(host: String, port: UInt16, serviceName: String?, code: String) async throws {
-        guard let base = MacLocator.baseURL(host: host, port: port) else {
-            throw CompanionClientError.message("That address is not valid.")
-        }
-        var request = URLRequest(url: base.appendingPathComponent("v1/pair"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 10
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(CompanionPairRequest(
-            code: code.filter(\.isNumber),
-            deviceName: UIDevice.current.name
-        ))
-        let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            let detail = (try? JSONDecoder().decode(CompanionErrorBody.self, from: data))?.error
-            throw CompanionClientError.http(status, detail.map { Self.pairingMessage(status: status, server: $0) })
-        }
-        let body = try CompanionWire.makeDecoder().decode(CompanionPairResponse.self, from: data)
-        let macID = body.macID ?? (response as? HTTPURLResponse)?.value(forHTTPHeaderField: CompanionWire.macIDHeader)
+        let body = try await CompanionBridgeClient.pair(
+            host: host, port: port, code: code,
+            deviceName: UIDevice.current.name, kind: .iphone, session: session
+        )
         link.stop()
         TokenStore.save(body.token)
         let mac = CompanionPairedMac(
-            macID: macID,
+            macID: body.macID,
             deviceID: body.deviceID,
             macName: body.macName,
             serviceName: serviceName,
@@ -114,20 +102,69 @@ final class CompanionClient: ObservableObject {
         )
         PairingStore.save(mac)
         paired = mac
-        state = .reconnecting
-        await requestNotificationPermission()
-        connect()
+        state = notifyOnIPhone ? .reconnecting : .helperOnly
+        if notifyOnIPhone {
+            await requestNotificationPermission()
+            connect()
+        }
         LocalPushController.shared.pairingChanged()
     }
 
-    private static func pairingMessage(status: Int, server: String) -> String {
-        switch status {
-        case 403: "Wrong code. Check the code shown on the Mac."
-        case 409: "Pairing is not open on the Mac. Show a pairing code in Uncoil › Settings › Watch & iPhone."
-        case 410: "The code expired. Show a new one on the Mac."
-        case 429: "Too many tries. Wait a minute, then try again."
-        default: server
+    /// Turns the iPhone's own notifications on or off.
+    func setNotifyOnIPhone(_ on: Bool) {
+        notifyOnIPhone = on
+        UserDefaults.standard.set(on, forKey: Self.notifyKey)
+        guard paired != nil, state != .unauthorized else { return }
+        if on {
+            Task { await requestNotificationPermission() }
+            state = .reconnecting
+            connect()
+        } else {
+            link.stop()
+            state = .helperOnly
         }
+    }
+
+    // MARK: - Watch setup
+
+    /// Hands a Mac's address to the watch, without a token: the watch then
+    /// asks for the pairing code shown on the Mac.
+    func sendAddressToWatch(host: String, port: UInt16, macID: String?, macName: String) throws {
+        try WatchRelay.shared.send(CompanionWatchHandoff(
+            macID: macID, macName: macName, host: host, port: port, localHostName: nil
+        ))
+    }
+
+    /// With this iPhone paired: asks the Mac for a token of the watch's own
+    /// and hands it over, so the watch connects without a code.
+    func pairWatchFromIPhone() async throws {
+        guard let mac = PairingStore.load(), let token = TokenStore.read() else {
+            throw CompanionLinkError.message("Pair this iPhone first.")
+        }
+        guard let found = await link.findMac() else {
+            throw CompanionLinkError.message("The Mac is not reachable. Is Uncoil running with the bridge on, on the same Wi-Fi?")
+        }
+        let answer: CompanionPairResponse
+        do {
+            answer = try await CompanionBridgeClient.requestWatchToken(
+                host: found.host, port: found.port, token: token, deviceName: nil, session: session
+            )
+        } catch CompanionLinkError.unauthorized {
+            state = .unauthorized
+            link.stop()
+            throw CompanionLinkError.unauthorized
+        } catch CompanionLinkError.http(404, _), CompanionLinkError.http(405, _) {
+            throw CompanionLinkError.message("Uncoil on this Mac is too old to pair the watch from here. Type the pairing code on the watch instead.")
+        }
+        try WatchRelay.shared.send(CompanionWatchHandoff(
+            macID: answer.macID ?? mac.macID,
+            macName: answer.macName,
+            host: found.host,
+            port: found.port,
+            localHostName: answer.localHostName ?? mac.localHostName,
+            token: answer.token,
+            deviceID: answer.deviceID
+        ))
     }
 
     func unpair() {
@@ -137,14 +174,12 @@ final class CompanionClient: ObservableObject {
         paired = nil
         attention = []
         state = .unpaired
-        WatchRelay.shared.sendState(self)
         LocalPushController.shared.pairingChanged()
     }
 
     func clearEvents() {
         SharedEventLog.clear()
         events = []
-        WatchRelay.shared.sendState(self)
     }
 
     private func requestNotificationPermission() async {
@@ -159,7 +194,7 @@ final class CompanionClient: ObservableObject {
             endBackgroundTask()
             // What the Local Push extension received while the app was away.
             reloadEvents()
-            if paired != nil, state != .connected { connect() }
+            if notifyOnIPhone, paired != nil, state != .connected { connect() }
             link.reportPresence()
             LocalPushController.shared.refresh()
         case .background:
@@ -173,7 +208,7 @@ final class CompanionClient: ObservableObject {
     /// A little more time to receive after the app leaves the screen. iOS
     /// decides how much; when it runs out the stream simply stops.
     private func beginBackgroundTask() {
-        guard backgroundTask == .invalid, paired != nil else { return }
+        guard backgroundTask == .invalid, paired != nil, notifyOnIPhone else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "uncoil.stream") { [weak self] in
             Task { @MainActor in self?.pauseForSuspension() }
         }
@@ -187,7 +222,7 @@ final class CompanionClient: ObservableObject {
 
     private func pauseForSuspension() {
         link.stop()
-        if paired != nil, state != .unauthorized { state = .paused }
+        if paired != nil, state != .unauthorized { state = notifyOnIPhone ? .paused : .helperOnly }
         endBackgroundTask()
     }
 
@@ -196,7 +231,7 @@ final class CompanionClient: ObservableObject {
     /// Starts the link, or makes a waiting one try again now. A revoked
     /// pairing stays revoked until the user pairs again.
     func connect() {
-        guard paired != nil, state != .unauthorized else { return }
+        guard paired != nil, state != .unauthorized, notifyOnIPhone else { return }
         link.start()
     }
 
@@ -204,10 +239,10 @@ final class CompanionClient: ObservableObject {
         link.reportPresence()
     }
 
-    private func linkStateChanged(_ linkState: MacLink.State) {
+    private func linkStateChanged(_ linkState: CompanionLink.State) {
         switch linkState {
         case .idle:
-            if paired != nil, state != .unauthorized { state = .paused }
+            if paired != nil, state != .unauthorized { state = notifyOnIPhone ? .paused : .helperOnly }
         case .searching:
             state = .reconnecting
         case .connected:
@@ -219,15 +254,11 @@ final class CompanionClient: ObservableObject {
         case .unpaired:
             state = .unpaired
         }
-        WatchRelay.shared.sendState(self)
     }
 
     private func reloadEvents() {
         let shared = SharedEventLog.load()
-        if shared != events {
-            events = shared
-            WatchRelay.shared.sendState(self)
-        }
+        if shared != events { events = shared }
     }
 
     private static func appState() -> CompanionAppState {
@@ -244,7 +275,6 @@ final class CompanionClient: ObservableObject {
         // already shown this event.
         EventNotifier.deliver(event)
         reloadEvents()
-        WatchRelay.shared.forward(event)
     }
 
     /// One line for the status header, shared with the watch.
@@ -256,6 +286,7 @@ final class CompanionClient: ObservableObject {
         case .retrying(let seconds, _): "Reconnecting… next try in \(seconds) s"
         case .unauthorized: "Pairing revoked on the Mac"
         case .paused: "Paused — open the app to reconnect"
+        case .helperOnly: "iPhone notifications off"
         }
     }
 }

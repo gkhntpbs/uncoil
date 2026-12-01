@@ -13,7 +13,7 @@ import UserNotifications
 /// the Mac's status knows background delivery is on. Events the app already
 /// showed are skipped through the shared event log, and the other way round.
 final class PushProvider: NEAppPushProvider {
-    @MainActor private var link: MacLink?
+    @MainActor private var link: CompanionLink?
 
     override func start() {
         let configuration = providerConfiguration
@@ -23,7 +23,12 @@ final class PushProvider: NEAppPushProvider {
             if PairingStore.load() == nil, let mac = PushConfiguration.pairedMac(from: configuration) {
                 PairingStore.save(mac)
             }
-            let link = MacLink(clientKind: CompanionWire.clientPushProvider)
+            let link = CompanionLink(
+                clientKind: CompanionWire.clientPushProvider,
+                storage: .appGroup,
+                discovery: .bonjour(),
+                monitor: NetworkPathMonitor()
+            )
             link.presence = {
                 CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil, appState: .pushProvider)
             }

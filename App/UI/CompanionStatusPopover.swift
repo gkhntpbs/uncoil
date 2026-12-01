@@ -29,18 +29,22 @@ struct CompanionPopoverHeadline: Equatable {
         switch summary.reason {
         case .connected:
             title = String(localized: "Connected")
-            explanation = summary.connectedCount == 1
-                ? String(localized: "Uncoil's notifications reach the connected iPhone, and a paired watch through it.")
-                : String(localized: "\(summary.connectedCount) iPhones are connected and receive Uncoil's notifications.")
+            if summary.connectedWatchCount > 0 {
+                explanation = String(localized: "The watch is connected to this Mac directly and receives Uncoil's notifications while its app is open.")
+            } else if summary.connectedCount == 1 {
+                explanation = String(localized: "Uncoil's notifications reach the connected iPhone, and a paired watch through it.")
+            } else {
+                explanation = String(localized: "\(summary.connectedCount) iPhones are connected and receive Uncoil's notifications.")
+            }
         case .watchAppMissing:
             title = String(localized: "Watch app missing")
             explanation = String(localized: "The iPhone is connected, but the Uncoil app is not installed on its watch.")
         case .noDeviceConnected:
-            title = String(localized: "Waiting for iPhone")
-            explanation = String(localized: "No paired iPhone is connected. It reconnects when Uncoil Companion is open on it.")
+            title = String(localized: "Waiting for a device")
+            explanation = String(localized: "No paired device is connected. The watch reconnects when Uncoil is open on it.")
         case .pairingNeeded:
             title = String(localized: "Pairing needed")
-            explanation = String(localized: "The bridge is running, but no iPhone is paired yet.")
+            explanation = String(localized: "The bridge is running, but no watch or iPhone is paired yet.")
         case .bridgeStarting:
             title = String(localized: "Starting")
             explanation = String(localized: "The bridge is switched on but not listening yet.")
@@ -230,17 +234,17 @@ struct CompanionStatusPopover: View {
 
     private var emptyDevices: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "iphone")
+            Image(systemName: "applewatch")
                 .font(.system(size: 15))
                 .foregroundStyle(tertiary)
                 .frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "No iPhone paired yet"))
+                Text(String(localized: "No device paired yet"))
                     .font(Theme.ui(.body, .medium))
                     .foregroundStyle(secondary)
                 Text(canPair
-                     ? String(localized: "Show a pairing code, then enter it in Uncoil Companion on the iPhone.")
+                     ? String(localized: "Show a pairing code, then enter it in Uncoil on the watch.")
                      : String(localized: "Pairing becomes available once the bridge is running."))
                     .font(Theme.ui(.small))
                     .foregroundStyle(tertiary)
@@ -314,8 +318,8 @@ struct CompanionStatusPopover: View {
                 icon: "send",
                 title: String(localized: "Send Test Notification"),
                 detail: testSent
-                    ? String(localized: "Sent. It appears on the iPhone if Uncoil Companion is open.")
-                    : (canSendTest ? nil : String(localized: "Needs a running bridge and a paired iPhone.")),
+                    ? String(localized: "Sent. It appears on every connected device.")
+                    : (canSendTest ? nil : String(localized: "Needs a running bridge and a paired device.")),
                 detailTint: testSent ? Theme.ok : tertiary,
                 enabled: canSendTest,
                 identifier: "companion.popover.test",
@@ -356,8 +360,9 @@ struct CompanionStatusPopover: View {
 
 // MARK: - Device card
 
-/// One paired iPhone: its name, whether it is live, and the two halves of its
-/// state — the phone's connection and the watch — each with its own glyph.
+/// One paired device: its name, whether it is live, and its state. An iPhone
+/// has two halves — the phone's connection and its watch — each with its own
+/// glyph; a watch connected to the Mac itself has one line.
 private struct CompanionDeviceCard: View {
     let device: CompanionDeviceStatus
     let now: Date
@@ -387,8 +392,12 @@ private struct CompanionDeviceCard: View {
                     .padding(.vertical, 2)
                     .background(device.connected ? Theme.successSurface : Theme.statusSurface, in: Capsule())
             }
-            line(symbol: "iphone", tint: device.connected ? Theme.ok : tertiary, text: device.phoneLabel(now: now))
-            line(symbol: "applewatch", tint: watch.tint, text: device.watchLabel)
+            if device.isWatch {
+                line(symbol: "applewatch", tint: device.connected ? Theme.ok : tertiary, text: device.phoneLabel(now: now))
+            } else {
+                line(symbol: "iphone", tint: device.connected ? Theme.ok : tertiary, text: device.phoneLabel(now: now))
+                line(symbol: "applewatch", tint: watch.tint, text: device.watchLabel)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)

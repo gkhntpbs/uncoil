@@ -182,3 +182,13 @@ enum SharedEventLog {
         try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
+
+extension CompanionLinkStorage {
+    /// The App Group pairing and the shared Keychain token — what the app and
+    /// its Local Push extension both read.
+    static let appGroup = CompanionLinkStorage(
+        loadPairing: { PairingStore.load() },
+        savePairing: { PairingStore.save($0) },
+        readToken: { TokenStore.read() }
+    )
+}
