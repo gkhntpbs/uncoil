@@ -1,6 +1,292 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Uncoil's notifications reach the connected iPhone, and a paired watch through it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncoil'in bildirimleri bağlı iPhone'a, onun üzerinden de eşleştirilmiş saate ulaşıyor."
+          }
+        }
+      }
+    },
+    "%lld iPhones are connected and receive Uncoil's notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld iPhone bağlı ve Uncoil'in bildirimlerini alıyor."
+          }
+        }
+      }
+    },
+    "Watch app missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat uygulaması eksik"
+          }
+        }
+      }
+    },
+    "The iPhone is connected, but the Uncoil app is not installed on its watch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone bağlı, ancak saatinde Uncoil uygulaması yüklü değil."
+          }
+        }
+      }
+    },
+    "Waiting for iPhone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone bekleniyor"
+          }
+        }
+      }
+    },
+    "No paired iPhone is connected. It reconnects when Uncoil Companion is open on it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirilmiş hiçbir iPhone bağlı değil. Uncoil Companion açıldığında yeniden bağlanır."
+          }
+        }
+      }
+    },
+    "Pairing needed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme gerekli"
+          }
+        }
+      }
+    },
+    "The bridge is running, but no iPhone is paired yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köprü çalışıyor, ancak henüz eşleştirilmiş bir iPhone yok."
+          }
+        }
+      }
+    },
+    "Starting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatılıyor"
+          }
+        }
+      }
+    },
+    "The bridge is switched on but not listening yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köprü açık, ancak henüz dinlemiyor."
+          }
+        }
+      }
+    },
+    "Bridge stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köprü durdu"
+          }
+        }
+      }
+    },
+    "%@ · port %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · bağlantı noktası %2$@"
+          }
+        }
+      }
+    },
+    "Paired devices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirilmiş cihazlar"
+          }
+        }
+      }
+    },
+    "No iPhone paired yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz eşleştirilmiş iPhone yok"
+          }
+        }
+      }
+    },
+    "Show a pairing code, then enter it in Uncoil Companion on the iPhone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir eşleştirme kodu gösterin, ardından iPhone'daki Uncoil Companion'a girin."
+          }
+        }
+      }
+    },
+    "Pairing becomes available once the bridge is running." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme, köprü çalışmaya başladığında kullanılabilir."
+          }
+        }
+      }
+    },
+    "Pairing code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme kodu"
+          }
+        }
+      }
+    },
+    "Send Test Notification" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deneme Bildirimi Gönder"
+          }
+        }
+      }
+    },
+    "Sent. It appears on the iPhone if Uncoil Companion is open." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderildi. Uncoil Companion açıksa iPhone'da görünür."
+          }
+        }
+      }
+    },
+    "Needs a running bridge and a paired iPhone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışan bir köprü ve eşleştirilmiş bir iPhone gerekir."
+          }
+        }
+      }
+    },
+    "Show Pairing Code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Kodunu Göster"
+          }
+        }
+      }
+    },
+    "Available once the bridge is running." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köprü çalışmaya başladığında kullanılabilir."
+          }
+        }
+      }
+    },
+    "Open Settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarları Aç"
+          }
+        }
+      }
+    },
+    "Live" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı"
+          }
+        }
+      }
+    },
+    "Offline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışı"
+          }
+        }
+      }
+    },
+    "Shows the Watch & iPhone status" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ve iPhone durumunu gösterir"
+          }
+        }
+      }
+    },
     "Watch status unknown" : {
       "extractionState" : "manual",
       "localizations" : {

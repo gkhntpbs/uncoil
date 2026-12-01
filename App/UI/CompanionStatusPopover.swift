@@ -1,0 +1,508 @@
+import AppKit
+import SwiftUI
+
+// The Watch & iPhone status popover: what the sidebar dot opens on hover and
+// pins on click. The overall state with the reason for it, one card per paired
+// iPhone, and the three things worth doing from here. It reads the same
+// `CompanionConnectionSummary` as the dot, so the two can never disagree.
+
+/// Where the bridge listens, when it does: the Mac's name and the port.
+struct CompanionBridgeAddress: Equatable {
+    var host: String
+    var port: UInt16
+}
+
+/// An open pairing code, as the popover shows it.
+struct CompanionPairingDisplay: Equatable {
+    var code: String
+    var expiresAt: Date
+    var attemptsLeft: Int
+}
+
+/// The words for the overall state: a short title, and one line saying what
+/// it means. Kept apart from the view so the wording is tested per reason.
+struct CompanionPopoverHeadline: Equatable {
+    var title: String
+    var explanation: String
+
+    init(_ summary: CompanionConnectionSummary) {
+        switch summary.reason {
+        case .connected:
+            title = String(localized: "Connected")
+            explanation = summary.connectedCount == 1
+                ? String(localized: "Uncoil's notifications reach the connected iPhone, and a paired watch through it.")
+                : String(localized: "\(summary.connectedCount) iPhones are connected and receive Uncoil's notifications.")
+        case .watchAppMissing:
+            title = String(localized: "Watch app missing")
+            explanation = String(localized: "The iPhone is connected, but the Uncoil app is not installed on its watch.")
+        case .noDeviceConnected:
+            title = String(localized: "Waiting for iPhone")
+            explanation = String(localized: "No paired iPhone is connected. It reconnects when Uncoil Companion is open on it.")
+        case .pairingNeeded:
+            title = String(localized: "Pairing needed")
+            explanation = String(localized: "The bridge is running, but no iPhone is paired yet.")
+        case .bridgeStarting:
+            title = String(localized: "Starting")
+            explanation = String(localized: "The bridge is switched on but not listening yet.")
+        case .bridgeFailed(let message):
+            title = String(localized: "Bridge stopped")
+            explanation = String(localized: "Could not start: \(message)")
+        }
+    }
+}
+
+/// What the popover's buttons do. Closures, so the offscreen renders and the
+/// live popover share one view.
+struct CompanionPopoverActions {
+    var sendTest: () -> Void = {}
+    var showPairingCode: () -> Void = {}
+    var newPairingCode: () -> Void = {}
+    var stopPairing: () -> Void = {}
+    var openSettings: () -> Void = {}
+}
+
+/// The popover, for given values. Fixed width; the height follows the content,
+/// and a long device list scrolls rather than growing past the screen.
+struct CompanionStatusPopover: View {
+    static let width: CGFloat = 320
+    /// Beyond this many devices the list scrolls.
+    static let visibleDevices = 4
+
+    let summary: CompanionConnectionSummary
+    var now = Date()
+    var address: CompanionBridgeAddress?
+    var pairing: CompanionPairingDisplay?
+    /// The bridge runs, so a pairing code can be shown.
+    var canPair = false
+    /// The bridge runs and something is paired, so a test can go out.
+    var canSendTest = false
+    var testSent = false
+    var isPinned = false
+    var actions = CompanionPopoverActions()
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var theme = ThemeStore.shared
+
+    private var highContrast: Bool { contrast == .increased }
+    /// Secondary text: one step brighter under Increase Contrast.
+    private var secondary: Color { highContrast ? Theme.text : Theme.textDim }
+    private var tertiary: Color { highContrast ? Theme.textDim : Theme.textFaint }
+    private var hairline: Color { highContrast ? Theme.textFaint : Theme.border }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            divider
+            devices
+            if let pairing {
+                divider
+                pairingPanel(pairing)
+            }
+            divider
+            actionList
+        }
+        .frame(width: Self.width, alignment: .leading)
+        .background(Theme.panel)
+        .animation(reduceMotion ? nil : Theme.Motion.standard, value: pairing?.code)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("companion.popover")
+    }
+
+    private var divider: some View {
+        Rectangle().fill(hairline).frame(height: 1)
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        let headline = CompanionPopoverHeadline(summary)
+        return HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(Theme.surface(for: summary.health.color))
+                Circle()
+                    .strokeBorder(summary.health.color.opacity(highContrast ? 0.9 : 0.35), lineWidth: 1)
+                CompanionStatusDot(health: summary.health, size: 12)
+            }
+            .frame(width: 30, height: 30)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(String(localized: "Watch & iPhone"))
+                        .font(Theme.mono(.micro, .medium))
+                        .foregroundStyle(tertiary)
+                        .textCase(.uppercase)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if isPinned {
+                        TablerIcon(name: "pinned", size: 11, color: tertiary)
+                            .accessibilityLabel(String(localized: "Pinned"))
+                            .accessibilityIdentifier("companion.popover.pinned")
+                    }
+                }
+                Text(headline.title)
+                    .font(Theme.ui(.large, .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("companion.popover.title")
+                Text(headline.explanation)
+                    .font(Theme.ui(.small))
+                    .foregroundStyle(secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(4)
+                if let address {
+                    HStack(spacing: 4) {
+                        TablerIcon(name: "plug-connected", size: 10, color: tertiary)
+                        Text(String(localized: "\(address.host) · port \(String(address.port))"))
+                            .font(Theme.mono(.small))
+                            .foregroundStyle(tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .padding(.top, 2)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("companion.popover.address")
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("companion.popover.header")
+    }
+
+    // MARK: - Devices
+
+    @ViewBuilder
+    private var devices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(String(localized: "Paired devices"))
+                    .font(Theme.mono(.micro, .medium))
+                    .foregroundStyle(tertiary)
+                    .textCase(.uppercase)
+                if !summary.devices.isEmpty {
+                    Text(String(summary.devices.count))
+                        .font(Theme.mono(.micro, .medium))
+                        .foregroundStyle(tertiary)
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            if summary.devices.isEmpty {
+                emptyDevices
+            } else if summary.devices.count > Self.visibleDevices {
+                ScrollView {
+                    deviceCards
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: CGFloat(Self.visibleDevices) * 66 + 18)
+                // The card cut by the bottom edge says there is more; the
+                // fade keeps the cut from reading as a clipping mistake.
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [Theme.panel.opacity(0), Theme.panel], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 18)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                .sweepScrollers()
+            } else {
+                deviceCards
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+    }
+
+    private var deviceCards: some View {
+        VStack(spacing: 6) {
+            ForEach(summary.devices) { device in
+                CompanionDeviceCard(device: device, now: now, secondary: secondary, tertiary: tertiary, hairline: hairline)
+            }
+        }
+    }
+
+    private var emptyDevices: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "iphone")
+                .font(.system(size: 15))
+                .foregroundStyle(tertiary)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(localized: "No iPhone paired yet"))
+                    .font(Theme.ui(.body, .medium))
+                    .foregroundStyle(secondary)
+                Text(canPair
+                     ? String(localized: "Show a pairing code, then enter it in Uncoil Companion on the iPhone.")
+                     : String(localized: "Pairing becomes available once the bridge is running."))
+                    .font(Theme.ui(.small))
+                    .foregroundStyle(tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.panel)
+                .strokeBorder(hairline, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("companion.popover.noDevices")
+    }
+
+    // MARK: - Pairing
+
+    private func pairingPanel(_ pairing: CompanionPairingDisplay) -> some View {
+        let remaining = max(0, Int(pairing.expiresAt.timeIntervalSince(now).rounded(.up)))
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(String(localized: "Pairing code"))
+                .font(Theme.mono(.micro, .medium))
+                .foregroundStyle(tertiary)
+                .textCase(.uppercase)
+            HStack(alignment: .center, spacing: 10) {
+                Text(CompanionSettingsPage.grouped(pairing.code))
+                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(remaining > 0 ? Theme.text : tertiary)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityIdentifier("companion.popover.code")
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 4) {
+                    smallButton(String(localized: "New code"), id: "companion.popover.newCode", action: actions.newPairingCode)
+                    smallButton(String(localized: "Stop pairing"), id: "companion.popover.stopPairing", action: actions.stopPairing)
+                }
+            }
+            Text(remaining > 0
+                 ? String(localized: "Expires in \(CompanionSettingsPage.clock(remaining)) · \(String(pairing.attemptsLeft)) tries left")
+                 : String(localized: "This code expired."))
+                .font(Theme.mono(.small))
+                .foregroundStyle(secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("companion.popover.pairing")
+    }
+
+    private func smallButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.ui(.small, .medium))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .buttonStyle(CompanionPopoverPillStyle(highContrast: highContrast, reduceMotion: reduceMotion))
+        .accessibilityIdentifier(id)
+    }
+
+    // MARK: - Actions
+
+    private var actionList: some View {
+        VStack(spacing: 2) {
+            CompanionPopoverActionRow(
+                icon: "send",
+                title: String(localized: "Send Test Notification"),
+                detail: testSent
+                    ? String(localized: "Sent. It appears on the iPhone if Uncoil Companion is open.")
+                    : (canSendTest ? nil : String(localized: "Needs a running bridge and a paired iPhone.")),
+                detailTint: testSent ? Theme.ok : tertiary,
+                enabled: canSendTest,
+                identifier: "companion.popover.test",
+                highContrast: highContrast,
+                reduceMotion: reduceMotion,
+                action: actions.sendTest
+            )
+            if pairing == nil {
+                CompanionPopoverActionRow(
+                    icon: "password",
+                    title: String(localized: "Show Pairing Code"),
+                    detail: canPair ? nil : String(localized: "Available once the bridge is running."),
+                    detailTint: tertiary,
+                    enabled: canPair,
+                    identifier: "companion.popover.pair",
+                    highContrast: highContrast,
+                    reduceMotion: reduceMotion,
+                    action: actions.showPairingCode
+                )
+            }
+            CompanionPopoverActionRow(
+                icon: "settings",
+                title: String(localized: "Open Settings"),
+                detail: nil,
+                detailTint: tertiary,
+                enabled: true,
+                trailingChevron: true,
+                identifier: "companion.popover.settings",
+                highContrast: highContrast,
+                reduceMotion: reduceMotion,
+                action: actions.openSettings
+            )
+            .accessibilityHint(String(localized: "Opens the Watch & iPhone settings"))
+        }
+        .padding(6)
+    }
+}
+
+// MARK: - Device card
+
+/// One paired iPhone: its name, whether it is live, and the two halves of its
+/// state — the phone's connection and the watch — each with its own glyph.
+private struct CompanionDeviceCard: View {
+    let device: CompanionDeviceStatus
+    let now: Date
+    let secondary: Color
+    let tertiary: Color
+    let hairline: Color
+
+    private var watch: CompanionWatchState { device.connected ? device.watch : .unknown }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(device.name)
+                    .font(Theme.ui(.body, .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(device.name)
+                Spacer(minLength: 6)
+                Text(device.connected ? String(localized: "Live") : String(localized: "Offline"))
+                    .font(Theme.mono(.micro, .semibold))
+                    .foregroundStyle(device.connected ? Theme.ok : secondary)
+                    .textCase(.uppercase)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(device.connected ? Theme.successSurface : Theme.statusSurface, in: Capsule())
+            }
+            line(symbol: "iphone", tint: device.connected ? Theme.ok : tertiary, text: device.phoneLabel(now: now))
+            line(symbol: "applewatch", tint: watch.tint, text: device.watchLabel)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.bg.opacity(0.55), in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.panel).strokeBorder(hairline, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("companion.popover.device.\(device.id.uuidString)")
+    }
+
+    private func line(symbol: String, tint: Color, text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 14)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(Theme.ui(.small))
+                .foregroundStyle(secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: - Controls
+
+/// A full-width action: glyph, title, an optional line under it. Fills under
+/// the pointer like a menu item; no animation under Reduce Motion.
+private struct CompanionPopoverActionRow: View {
+    let icon: String
+    let title: String
+    let detail: String?
+    let detailTint: Color
+    let enabled: Bool
+    var trailingChevron = false
+    let identifier: String
+    let highContrast: Bool
+    let reduceMotion: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: detail == nil ? .center : .top, spacing: 9) {
+                TablerIcon(name: icon, size: 13, color: enabled ? Theme.highlight : Theme.textFaint)
+                    .frame(width: 16, height: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Theme.ui(.body, .medium))
+                        .foregroundStyle(enabled ? Theme.text : (highContrast ? Theme.textDim : Theme.textFaint))
+                        .lineLimit(1)
+                    if let detail {
+                        Text(detail)
+                            .font(Theme.ui(.small))
+                            .foregroundStyle(detailTint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                if trailingChevron {
+                    TablerIcon(name: "chevron-right", size: 11, color: Theme.textFaint)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                hovering && enabled ? Theme.panelHover : .clear,
+                in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : Theme.Motion.quick, value: hovering)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail ?? "")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The small bordered buttons beside the pairing code.
+private struct CompanionPopoverPillStyle: ButtonStyle {
+    let highContrast: Bool
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        Rendered(configuration: configuration, highContrast: highContrast, reduceMotion: reduceMotion)
+    }
+
+    private struct Rendered: View {
+        let configuration: Configuration
+        let highContrast: Bool
+        let reduceMotion: Bool
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(hovering ? Theme.text : Theme.textDim)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    configuration.isPressed ? Theme.panelActive : (hovering ? Theme.panelHover : Theme.panel),
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                        .strokeBorder(hovering || highContrast ? Theme.highlightBorder : Theme.border, lineWidth: 1)
+                )
+                .onHover { hovering = $0 }
+                .animation(reduceMotion ? nil : Theme.Motion.quick, value: hovering)
+        }
+    }
+}
