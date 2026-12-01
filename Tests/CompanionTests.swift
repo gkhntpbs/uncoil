@@ -341,7 +341,7 @@ final class CompanionBridgeTests: XCTestCase {
         XCTAssertEqual(response.status, 200)
         let snapshot = try CompanionWire.makeDecoder().decode(CompanionStatus.self, from: response.body)
         XCTAssertEqual(snapshot.attention.first?.projectName, "uncoil")
-        XCTAssertEqual(snapshot.capabilities, ["events", "status", "presence", "watchToken"])
+        XCTAssertEqual(snapshot.capabilities, ["events", "status", "presence", "watchToken", "approvalPairing"])
 
         bridge.redactDetails = { true }
         guard case .respond(let redacted) = bridge.route(request("GET", "/v1/status", token: paired.token), remote: "a")

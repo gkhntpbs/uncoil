@@ -19,6 +19,29 @@ struct CompanionPairingDisplay: Equatable {
     var attemptsLeft: Int
 }
 
+/// A pairing request waiting for Allow or Deny, as the popover and Settings
+/// show it. Never the device's request id — that is its secret.
+struct CompanionPairRequestDisplay: Equatable, Identifiable {
+    var id: UUID
+    var deviceName: String
+    var kind: CompanionDeviceKind
+    var code: String
+    var expiresAt: Date
+
+    init(id: UUID, deviceName: String, kind: CompanionDeviceKind, code: String, expiresAt: Date) {
+        self.id = id
+        self.deviceName = deviceName
+        self.kind = kind
+        self.code = code
+        self.expiresAt = expiresAt
+    }
+
+    init(_ request: CompanionPendingPair) {
+        self.init(id: request.handle, deviceName: request.deviceName, kind: request.kind,
+                  code: request.confirmationCode, expiresAt: request.expiresAt)
+    }
+}
+
 /// The words for the overall state: a short title, and one line saying what
 /// it means. Kept apart from the view so the wording is tested per reason.
 struct CompanionPopoverHeadline: Equatable {
@@ -36,6 +59,11 @@ struct CompanionPopoverHeadline: Equatable {
             } else {
                 explanation = String(localized: "\(summary.connectedCount) iPhones are connected and receive Uncoil's notifications.")
             }
+        case .pairingRequest(let count):
+            title = String(localized: "Pairing request")
+            explanation = count == 1
+                ? String(localized: "A device asks to pair with this Mac. Allow it only if it shows the same code.")
+                : String(localized: "\(String(count)) devices ask to pair with this Mac. Allow each only if it shows the same code.")
         case .watchAppMissing:
             title = String(localized: "Watch app missing")
             explanation = String(localized: "The iPhone is connected, but the Uncoil app is not installed on its watch.")
@@ -63,6 +91,8 @@ struct CompanionPopoverActions {
     var newPairingCode: () -> Void = {}
     var stopPairing: () -> Void = {}
     var openSettings: () -> Void = {}
+    var approveRequest: (UUID) -> Void = { _ in }
+    var denyRequest: (UUID) -> Void = { _ in }
 }
 
 /// The popover, for given values. Fixed width; the height follows the content,
@@ -76,6 +106,8 @@ struct CompanionStatusPopover: View {
     var now = Date()
     var address: CompanionBridgeAddress?
     var pairing: CompanionPairingDisplay?
+    /// Devices asking to pair, waiting for Allow or Deny.
+    var pairRequests: [CompanionPairRequestDisplay] = []
     /// The bridge runs, so a pairing code can be shown.
     var canPair = false
     /// The bridge runs and something is paired, so a test can go out.
@@ -98,6 +130,10 @@ struct CompanionStatusPopover: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             divider
+            if !pairRequests.isEmpty {
+                requestsSection
+                divider
+            }
             devices
             if let pairing {
                 divider
@@ -244,7 +280,7 @@ struct CompanionStatusPopover: View {
                     .font(Theme.ui(.body, .medium))
                     .foregroundStyle(secondary)
                 Text(canPair
-                     ? String(localized: "Show a pairing code, then enter it in Uncoil on the watch.")
+                     ? String(localized: "Open Uncoil on the watch and tap Find Mac, then allow it here.")
                      : String(localized: "Pairing becomes available once the bridge is running."))
                     .font(Theme.ui(.small))
                     .foregroundStyle(tertiary)
@@ -260,6 +296,30 @@ struct CompanionStatusPopover: View {
         )
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("companion.popover.noDevices")
+    }
+
+    // MARK: - Pairing requests
+
+    private var requestsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(String(localized: "Pairing requests"))
+                .font(Theme.mono(.micro, .medium))
+                .foregroundStyle(tertiary)
+                .textCase(.uppercase)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(pairRequests) { request in
+                CompanionPairRequestCard(
+                    request: request, now: now, secondary: secondary, tertiary: tertiary,
+                    highContrast: highContrast, reduceMotion: reduceMotion,
+                    approve: { actions.approveRequest(request.id) },
+                    deny: { actions.denyRequest(request.id) }
+                )
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("companion.popover.requests")
     }
 
     // MARK: - Pairing
@@ -420,6 +480,120 @@ private struct CompanionDeviceCard: View {
                 .foregroundStyle(secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: - Pairing request card
+
+/// One device asking to pair: who, the code to compare, the time left, and
+/// Allow / Deny.
+private struct CompanionPairRequestCard: View {
+    let request: CompanionPairRequestDisplay
+    let now: Date
+    let secondary: Color
+    let tertiary: Color
+    let highContrast: Bool
+    let reduceMotion: Bool
+    let approve: () -> Void
+    let deny: () -> Void
+
+    var body: some View {
+        let remaining = max(0, Int(request.expiresAt.timeIntervalSince(now).rounded(.up)))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Image(systemName: request.kind == .watch ? "applewatch" : "iphone")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.warn)
+                    .frame(width: 14)
+                    .accessibilityHidden(true)
+                Text(request.deviceName)
+                    .font(Theme.ui(.body, .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(request.deviceName)
+                Spacer(minLength: 6)
+                Text(CompanionSettingsPage.clock(remaining))
+                    .font(Theme.mono(.small))
+                    .foregroundStyle(tertiary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityLabel(String(localized: "Expires in \(CompanionSettingsPage.clock(remaining))"))
+            }
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(String(localized: "Code"))
+                        .font(Theme.mono(.micro, .medium))
+                        .foregroundStyle(tertiary)
+                        .textCase(.uppercase)
+                    Text(CompanionApprovalCode.grouped(request.code))
+                        .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .accessibilityIdentifier("companion.popover.request.code")
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 4)
+                Button(action: deny) {
+                    Text(String(localized: "Deny"))
+                        .font(Theme.ui(.small, .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .buttonStyle(CompanionPopoverPillStyle(highContrast: highContrast, reduceMotion: reduceMotion))
+                .accessibilityIdentifier("companion.popover.request.deny")
+                Button(action: approve) {
+                    Text(String(localized: "Allow"))
+                        .font(Theme.ui(.small, .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .buttonStyle(CompanionPopoverPrimaryStyle(reduceMotion: reduceMotion))
+                .accessibilityIdentifier("companion.popover.request.allow")
+            }
+            Text(String(localized: "Allow only if the watch shows the same code."))
+                .font(Theme.ui(.small))
+                .foregroundStyle(secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.warnSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.panel)
+            .strokeBorder(Theme.warn.opacity(highContrast ? 0.9 : 0.4), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("companion.popover.request.\(request.id.uuidString)")
+    }
+}
+
+/// The filled button for Allow.
+private struct CompanionPopoverPrimaryStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        Rendered(configuration: configuration, reduceMotion: reduceMotion)
+    }
+
+    private struct Rendered: View {
+        let configuration: Configuration
+        let reduceMotion: Bool
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(Theme.textOnHighlight)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(
+                    configuration.isPressed ? Theme.highlightActive : (hovering ? Theme.highlightHover : Theme.highlight),
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                )
+                .onHover { hovering = $0 }
+                .animation(reduceMotion ? nil : Theme.Motion.quick, value: hovering)
         }
     }
 }

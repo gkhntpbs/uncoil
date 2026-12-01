@@ -2,13 +2,34 @@ import SwiftUI
 
 struct WatchRootView: View {
     @EnvironmentObject private var model: WatchModel
+    @State private var pairPath: [WatchPairRoute] = []
 
     var body: some View {
-        NavigationStack {
+        Group {
             if model.paired == nil {
-                WatchPairingView()
+                NavigationStack(path: $pairPath) {
+                    WatchPairingView(path: $pairPath)
+                        .navigationDestination(for: WatchPairRoute.self) { route in
+                            switch route {
+                            case .find: WatchFindMacView(path: $pairPath)
+                            case .approve(let mac): WatchApproveView(mac: mac.mac)
+                            case .other: WatchOtherOptionsView(path: $pairPath)
+                            case .address: WatchAddressView()
+                            case .code: WatchKeypadView()
+                            }
+                        }
+                }
+                .onAppear {
+                    #if DEBUG
+                    WatchAutomation.navigate = { pairPath.append($0) }
+                    if WatchAutomation.findOnLaunch, pairPath.isEmpty { pairPath = [.find] }
+                    #endif
+                }
             } else {
-                WatchEventsView()
+                NavigationStack {
+                    WatchEventsView()
+                }
+                .onAppear { pairPath = [] }
             }
         }
         .sheet(isPresented: $model.showTip) {
@@ -185,43 +206,6 @@ struct WatchReturnTipView: View {
 }
 
 // MARK: - Pairing
-
-struct WatchPairingView: View {
-    @EnvironmentObject private var model: WatchModel
-
-    var body: some View {
-        List {
-            if let endpoint = model.endpoint {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(endpoint.macName).font(.headline).lineLimit(2)
-                    Text("\(endpoint.host) · \(String(endpoint.port))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                NavigationLink {
-                    WatchKeypadView()
-                } label: {
-                    Label("Enter Code", systemImage: "number")
-                }
-            } else {
-                Text("Send your Mac's address from Uncoil on the iPhone, or enter it here.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            NavigationLink {
-                WatchAddressView()
-            } label: {
-                Label(model.endpoint == nil ? "Enter Address" : "Change Address", systemImage: "desktopcomputer")
-            }
-            Text("On the Mac: Uncoil › Settings › Watch & iPhone › Show pairing code. The address and port are shown there too. The watch must be on the same Wi-Fi.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .listRowBackground(Color.clear)
-        }
-        .navigationTitle("Pair")
-    }
-}
 
 /// The Mac's address, typed on the watch: a host (IP address or `.local`
 /// name) and one of the bridge's ports.

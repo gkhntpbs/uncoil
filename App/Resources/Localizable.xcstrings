@@ -1,6 +1,193 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Pairing Requests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme İstekleri"
+          }
+        }
+      }
+    },
+    "Pairing requests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme istekleri"
+          }
+        }
+      }
+    },
+    "Pairing request" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme isteği"
+          }
+        }
+      }
+    },
+    "A device asks to pair with this Mac. Allow it only if it shows the same code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir cihaz bu Mac ile eşlenmek istiyor. Yalnızca aynı kodu gösteriyorsa izin verin."
+          }
+        }
+      }
+    },
+    "Allow a device only if it shows the same code. An allowed device gets a token of its own, once; an unanswered request expires after two minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir cihaza yalnızca aynı kodu gösteriyorsa izin verin. İzin verilen cihaz kendi belirtecini bir kez alır; yanıtlanmayan bir isteğin süresi iki dakika sonra dolar."
+          }
+        }
+      }
+    },
+    "Allow only if the watch shows the same code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca saat aynı kodu gösteriyorsa izin verin."
+          }
+        }
+      }
+    },
+    "Allow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin Ver"
+          }
+        }
+      }
+    },
+    "Code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod"
+          }
+        }
+      }
+    },
+    "Code %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod %@"
+          }
+        }
+      }
+    },
+    "Expires in %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içinde sona erer"
+          }
+        }
+      }
+    },
+    "Open Uncoil on the watch and tap Find Mac, then allow it here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatte Uncoil'i açıp Mac'i Bul'a dokunun, ardından buradan izin verin."
+          }
+        }
+      }
+    },
+    "Open Uncoil on the watch and tap Find Mac: it finds this Mac on the same Wi-Fi and asks to pair, and you allow it here. If it cannot find the Mac, use Other Options on the watch: enter this address and port, and type the code. A code lasts five minutes and a few wrong tries; after that a new one replaces it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatte Uncoil'i açıp Mac'i Bul'a dokunun: aynı Wi-Fi'daki bu Mac'i bulur ve eşlenmek ister, siz de buradan izin verirsiniz. Mac'i bulamazsa saatte Diğer Seçenekler'i kullanın: bu adresi ve portu girip kodu yazın. Bir kod beş dakika ve birkaç yanlış deneme geçerlidir; sonra yerine yenisi gelir."
+          }
+        }
+      }
+    },
+    "%@ devices ask to pair with this Mac. Allow each only if it shows the same code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cihaz bu Mac ile eşlenmek istiyor. Her birine yalnızca aynı kodu gösteriyorsa izin verin."
+          }
+        }
+      }
+    },
+    "%@ pairing requests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ eşleme isteği"
+          }
+        }
+      }
+    },
+    "Apple Watch wants to pair" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Watch eşlenmek istiyor"
+          }
+        }
+      }
+    },
+    "iPhone wants to pair" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone eşlenmek istiyor"
+          }
+        }
+      }
+    },
+    "“%@” shows code %@. Allow only if the codes match." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” %2$@ kodunu gösteriyor. Yalnızca kodlar eşleşiyorsa izin verin."
+          }
+        }
+      }
+    },
     "For the watch: address %@ · port %@" : {
       "extractionState" : "manual",
       "localizations" : {

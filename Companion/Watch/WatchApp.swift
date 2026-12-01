@@ -6,12 +6,14 @@ import WatchKit
 @main
 struct UncoilCompanionWatchApp: App {
     @StateObject private var model = WatchModel.shared
+    @StateObject private var autoPair = WatchAutoPairModel(model: WatchModel.shared)
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             WatchRootView()
                 .environmentObject(model)
+                .environmentObject(autoPair)
         }
         .onChange(of: scenePhase) { _, phase in
             model.scenePhaseChanged(phase)
@@ -143,6 +145,33 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             lastPort: endpoint.port,
             localHostName: answer.localHostName ?? endpoint.localHostName
         ))
+    }
+
+    /// A pairing the Mac allowed after the watch asked from Find Mac.
+    func adoptApproval(_ answer: CompanionPairResponse, host: String, port: UInt16) {
+        let endpoint = CompanionWatchHandoff(macID: answer.macID, macName: answer.macName, host: host, port: port,
+                                             localHostName: answer.localHostName)
+        self.endpoint = endpoint
+        WatchDefaults.saveEndpoint(endpoint)
+        adopt(token: answer.token, mac: CompanionPairedMac(
+            macID: answer.macID,
+            deviceID: answer.deviceID,
+            macName: answer.macName,
+            lastHost: host,
+            lastPort: port,
+            localHostName: answer.localHostName
+        ))
+    }
+
+    /// An older Mac the scan found: remember its address, then pair with a code.
+    func useFoundMac(_ mac: CompanionFoundMac) {
+        endpoint = CompanionWatchHandoff(macID: mac.macID, macName: mac.macName, host: mac.host, port: mac.port, localHostName: nil)
+        WatchDefaults.saveEndpoint(endpoint)
+    }
+
+    /// Addresses worth scanning first: where the Mac was last.
+    var scanHints: [String] {
+        [paired?.lastHost, endpoint?.host].compactMap { $0 }
     }
 
     /// A pairing the iPhone asked the Mac for on the watch's behalf.

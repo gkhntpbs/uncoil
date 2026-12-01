@@ -126,6 +126,9 @@ targets:
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
       - path: ../Shared/CompanionLink.swift
+      # Find Mac: the subnet scan and pairing by approval.
+      - path: ../Shared/CompanionScan.swift
+      - path: ../Shared/CompanionAutoPair.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
     settings:

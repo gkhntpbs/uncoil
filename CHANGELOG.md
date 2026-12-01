@@ -22,6 +22,16 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- Pair the Apple Watch without typing anything. On the watch, **Find Mac**
+  scans the Wi-Fi network for Uncoil (the watch has no Bonjour, so it asks
+  its neighbours over HTTP; Macs are listed within a second or two), and
+  tapping your Mac asks it to pair. The Mac shows the request as a
+  notification with Allow and Deny, in the sidebar dot's popover and in
+  Settings › Watch & iPhone, with a four-digit code the watch shows too; the
+  dot turns yellow while a request waits. Allow it and the watch connects.
+  Requests expire after two minutes, are rate-limited, and hand out their
+  token once. Entering the address and the six-digit code stays under
+  **Other Options** on the watch.
 - Watch & iPhone companion. Turn on the bridge in Settings › Watch & iPhone
   and pair an iPhone with a six-digit code; Uncoil's notifications (waiting for
   permission, waiting for input, turn done, waiting on a background command,

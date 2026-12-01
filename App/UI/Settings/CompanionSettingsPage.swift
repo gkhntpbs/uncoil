@@ -38,6 +38,10 @@ struct CompanionSettingsPage: View {
                 SettingsNote(String(localized: "Plain HTTP on your local network, protected by a pairing token that only paired devices hold. Nothing a device sends can control a session, and the agents' control channel is never reachable from the network."))
             }
 
+            if bridge.isRunning, !bridge.pendingPairRequests().isEmpty {
+                requestsSection
+            }
+
             if bridge.isRunning {
                 pairingSection
             }
@@ -75,6 +79,29 @@ struct CompanionSettingsPage: View {
             } footer: {
                 SettingsNote(String(localized: "Which events reach a device is chosen per event, with the Watch/iPhone channel in Settings › Attention. The watch receives them while Uncoil is open on it; set Settings › General › Return to Clock › Uncoil › Return to App on the watch so it stays open. The iPhone receives them only if “Also notify on iPhone” is on in its app."))
             }
+        }
+    }
+
+    // MARK: Pairing requests
+
+    private var requestsSection: some View {
+        Section {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(bridge.pendingPairRequests(now: context.date).map(CompanionPairRequestDisplay.init)) { request in
+                        CompanionPairRequestRow(
+                            request: request,
+                            now: context.date,
+                            approve: { bridge.approvePairRequest(request.id) },
+                            deny: { bridge.denyPairRequest(request.id) }
+                        )
+                    }
+                }
+            }
+        } header: {
+            Text("Pairing Requests")
+        } footer: {
+            SettingsNote(String(localized: "Allow a device only if it shows the same code. An allowed device gets a token of its own, once; an unanswered request expires after two minutes."))
         }
     }
 
@@ -119,7 +146,7 @@ struct CompanionSettingsPage: View {
         } header: {
             Text("Pair a Device")
         } footer: {
-            SettingsNote(String(localized: "Open Uncoil on the watch, enter this Mac's address and port (or send them from the iPhone app with “Send to Watch”), and type the code on the watch. A code lasts five minutes and a few wrong tries; after that a new one replaces it."))
+            SettingsNote(String(localized: "Open Uncoil on the watch and tap Find Mac: it finds this Mac on the same Wi-Fi and asks to pair, and you allow it here. If it cannot find the Mac, use Other Options on the watch: enter this address and port, and type the code. A code lasts five minutes and a few wrong tries; after that a new one replaces it."))
         }
     }
 
@@ -209,5 +236,50 @@ struct CompanionSettingsPage: View {
 
     static func clock(_ seconds: Int) -> String {
         String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// One pairing request on the settings page: the device, the code to compare,
+/// the time left, and Allow / Deny.
+struct CompanionPairRequestRow: View {
+    let request: CompanionPairRequestDisplay
+    var now = Date()
+    let approve: () -> Void
+    let deny: () -> Void
+
+    var body: some View {
+        let remaining = max(0, Int(request.expiresAt.timeIntervalSince(now).rounded(.up)))
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: request.kind == .watch ? "applewatch" : "iphone")
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.warn)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(request.deviceName)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(request.deviceName)
+                Text(String(localized: "Expires in \(CompanionSettingsPage.clock(remaining))"))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Text(CompanionApprovalCode.grouped(request.code))
+                .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(String(localized: "Code \(CompanionApprovalCode.grouped(request.code))"))
+            Button(String(localized: "Deny"), action: deny)
+                .settingsID("companion.request.deny.\(request.id.uuidString)")
+            Button(String(localized: "Allow"), action: approve)
+                .buttonStyle(.borderedProminent)
+                .settingsID("companion.request.allow.\(request.id.uuidString)")
+        }
+        .padding(.vertical, 2)
     }
 }

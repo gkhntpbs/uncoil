@@ -104,6 +104,8 @@ final class AppServices {
             )
         }
         sessionStore.companionDelivering = { bridge.isDelivering }
+        bridge.onPairRequest = { CompanionPairNotifications.post($0) }
+        bridge.onPairRequestResolved = { CompanionPairNotifications.remove($0) }
         if let fixture = LaunchConfig.shared.companionFixture {
             var next = settings.companion
             next.enabled = true

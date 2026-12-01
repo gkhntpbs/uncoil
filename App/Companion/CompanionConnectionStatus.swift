@@ -140,6 +140,9 @@ enum CompanionStatusReason: Equatable, Sendable {
     /// A watch is connected to the Mac directly, or an iPhone is connected
     /// and its watch, if any, is fine.
     case connected
+    /// A device asks to pair and waits for Allow or Deny on this Mac. Comes
+    /// before everything but a failed bridge: it needs the user now.
+    case pairingRequest(Int)
 }
 
 /// The single connection-status model every surface reads — the sidebar dot,
@@ -152,6 +155,7 @@ enum CompanionStatusReason: Equatable, Sendable {
 /// | off | any | any | hidden (`nil`) |
 /// | on | failed | any | **red** — `bridgeFailed` |
 /// | on | off / starting | any | **yellow** — `bridgeStarting` |
+/// | on | running | a pairing request waits for an answer | **yellow** — `pairingRequest` |
 /// | on | running | none paired | **yellow** — `pairingNeeded` |
 /// | on | running | paired, none connected | **yellow** — `noDeviceConnected` |
 /// | on | running | a watch connected directly | **green** — `connected` |
@@ -174,6 +178,8 @@ struct CompanionConnectionSummary: Equatable, Sendable {
     var health: CompanionHealth
     var reason: CompanionStatusReason
     var devices: [CompanionDeviceStatus]
+    /// Approval requests waiting for Allow or Deny.
+    var pendingPairRequests = 0
 
     var connectedCount: Int { devices.filter(\.connected).count }
     var connectedWatchCount: Int { devices.filter { $0.connected && $0.isWatch }.count }
@@ -188,6 +194,7 @@ struct CompanionConnectionSummary: Equatable, Sendable {
         connected: Set<UUID>,
         backgroundDelivery: Set<UUID> = [],
         presence: [UUID: CompanionPresenceRecord],
+        pendingPairRequests: Int = 0,
         now: Date,
         staleAfter: TimeInterval = staleAfter
     ) -> CompanionConnectionSummary? {
@@ -207,19 +214,22 @@ struct CompanionConnectionSummary: Equatable, Sendable {
                 backgroundDelivery: connected.contains(device.id) && backgroundDelivery.contains(device.id)
             )
         }
-        let (health, reason) = classify(runState: runState, rows: rows)
-        return CompanionConnectionSummary(health: health, reason: reason, devices: rows)
+        let (health, reason) = classify(runState: runState, rows: rows, pendingPairRequests: pendingPairRequests)
+        return CompanionConnectionSummary(health: health, reason: reason, devices: rows,
+                                          pendingPairRequests: pendingPairRequests)
     }
 
     private static func classify(
         runState: CompanionBridge.RunState,
-        rows: [CompanionDeviceStatus]
+        rows: [CompanionDeviceStatus],
+        pendingPairRequests: Int
     ) -> (CompanionHealth, CompanionStatusReason) {
         switch runState {
         case .failed(let message): return (.failed, .bridgeFailed(message))
         case .off, .starting: return (.degraded, .bridgeStarting)
         case .running: break
         }
+        if pendingPairRequests > 0 { return (.degraded, .pairingRequest(pendingPairRequests)) }
         guard !rows.isEmpty else { return (.degraded, .pairingNeeded) }
         let live = rows.filter(\.connected)
         guard !live.isEmpty else { return (.degraded, .noDeviceConnected) }
@@ -238,6 +248,10 @@ struct CompanionConnectionSummary: Equatable, Sendable {
         case .pairingNeeded: String(localized: "Watch & iPhone: no device paired yet")
         case .noDeviceConnected: String(localized: "Watch & iPhone: no device connected")
         case .watchAppMissing: String(localized: "iPhone connected, but the watch app is not installed")
+        case .pairingRequest(let count):
+            count == 1
+                ? String(localized: "Pairing request")
+                : String(localized: "\(String(count)) pairing requests")
         case .connected:
             switch (connectedWatchCount, connectedPhoneCount) {
             case (1, 0): String(localized: "Watch connected directly")

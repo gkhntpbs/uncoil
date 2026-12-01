@@ -82,6 +82,7 @@ final class PermissionNotificationCenter: NSObject, UNUserNotificationCenterDele
                 actions: [open],
                 intentIdentifiers: []
             ),
+            CompanionPairNotifications.notificationCategory(),
         ])
     }
 
@@ -173,7 +174,13 @@ final class PermissionNotificationCenter: NSObject, UNUserNotificationCenterDele
         let sessionID = userInfo["session_id"] as? String
         let action = response.actionIdentifier
         let category = response.notification.request.content.categoryIdentifier
+        let pairHandle = userInfo[CompanionPairNotifications.handleKey] as? String
         Task { @MainActor in
+            if category == CompanionPairNotifications.category {
+                CompanionPairNotifications.handle(action: action, handle: pairHandle, bridge: .shared)
+                completionHandler()
+                return
+            }
             self.handle(
                 action: action, category: category,
                 requestID: requestID, sessionID: sessionID

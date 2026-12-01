@@ -53,9 +53,22 @@ final class CompanionBridge: ObservableObject {
     static let maxStreamsPerDevice = 2
     /// Watch tokens one iPhone may ask for per minute.
     static let watchTokenLimit = 5
+    /// Approval requests one address may make per minute.
+    static let pairRequestLimit = 3
+    /// Approval requests from every address together, per minute.
+    static let pairRequestGlobalLimit = 10
+
+    /// A new approval request arrived: show it (a notification, in the app).
+    var onPairRequest: (CompanionPendingPair) -> Void = { _ in }
+    /// A request stopped waiting — answered, expired, or the bridge stopped:
+    /// take its notification away.
+    var onPairRequestResolved: (UUID) -> Void = { _ in }
 
     @Published private(set) var runState: RunState = .off
     @Published private(set) var pairing = CompanionPairingWindow()
+    /// Requests to pair by approval: waiting for Allow or Deny, or answered
+    /// and waiting for the device to read the answer.
+    @Published private(set) var pairRequests = CompanionPairRequestQueue()
     /// Live event streams, per device — what "connected" means in the list.
     @Published private(set) var connectedDeviceIDs: [UUID: Int] = [:]
     /// Devices whose Local Push extension holds a stream open: background
@@ -85,6 +98,13 @@ final class CompanionBridge: ObservableObject {
     /// Across all addresses: a second bound, against one host posing as many.
     private var pairGlobalLimiter = CompanionRateLimiter(limit: 20, window: 60)
     private var watchTokenLimiter = CompanionRateLimiter(limit: watchTokenLimit, window: 60)
+    /// Approval requests per address, and overall.
+    private var pairRequestLimiter = CompanionRateLimiter(limit: pairRequestLimit, window: 60)
+    private var pairRequestGlobalLimiter = CompanionRateLimiter(limit: pairRequestGlobalLimit, window: 60)
+    /// Polls for a request id the Mac does not know, per address: an id is
+    /// 128 bits or more, but nobody gets to guess at line rate either.
+    private var pairPollMissLimiter = CompanionRateLimiter(limit: 30, window: 60)
+    private var pairRequestTimers: [UUID: Timer] = [:]
     private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String)] = [:]
     private var ring: [(seq: Int, frame: String)] = []
     private var sequence = 0
@@ -162,6 +182,11 @@ final class CompanionBridge: ObservableObject {
         listener?.stop()
         listener = nil
         pairing.close()
+        let open = pairRequests.requests.map(\.handle)
+        pairRequests.removeAll()
+        for timer in pairRequestTimers.values { timer.invalidate() }
+        pairRequestTimers = [:]
+        for handle in open { onPairRequestResolved(handle) }
         runState = .off
     }
 
@@ -205,6 +230,7 @@ final class CompanionBridge: ObservableObject {
             connected: Set(connectedDeviceIDs.keys),
             backgroundDelivery: backgroundDeliveryDeviceIDs,
             presence: presence,
+            pendingPairRequests: isRunning ? pairRequests.pending(now: now ?? clock()).count : 0,
             now: now ?? clock(),
             staleAfter: presenceStaleAfter
         )
@@ -265,8 +291,23 @@ final class CompanionBridge: ObservableObject {
             return .respond(CompanionHTTPResponse(status: 204))
         case ("POST", CompanionWire.watchTokenPath):
             return .respond(watchToken(request))
+        case ("GET", CompanionWire.helloPath):
+            return .respond(.json(200, CompanionHello(
+                service: CompanionWire.helloService,
+                macID: macID,
+                macName: macName,
+                v: CompanionWire.version,
+                pairing: CompanionWire.pairingApproval
+            )))
+        case ("POST", CompanionWire.pairRequestPath):
+            return .respond(submitPairRequest(request, remote: remote))
+        case ("GET", let path) where path.hasPrefix(CompanionWire.pairRequestPrefix):
+            return .respond(pollPairRequest(String(path.dropFirst(CompanionWire.pairRequestPrefix.count)), remote: remote))
         case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath),
-             (_, CompanionWire.presencePath), (_, CompanionWire.watchTokenPath):
+             (_, CompanionWire.presencePath), (_, CompanionWire.watchTokenPath), (_, CompanionWire.helloPath),
+             (_, CompanionWire.pairRequestPath):
+            return .respond(.error(405, "method not allowed"))
+        case (_, let path) where path.hasPrefix(CompanionWire.pairRequestPrefix):
             return .respond(.error(405, "method not allowed"))
         default:
             return .respond(.error(404, "not found"))
@@ -279,6 +320,7 @@ final class CompanionBridge: ObservableObject {
         CompanionWire.capabilityStatus,
         CompanionWire.capabilityPresence,
         CompanionWire.capabilityWatchToken,
+        CompanionWire.capabilityApprovalPairing,
     ]
 
     /// `POST /v1/devices/watch-token`: a paired iPhone asks for a token its
@@ -311,21 +353,167 @@ final class CompanionBridge: ObservableObject {
         parentID: UUID? = nil,
         now: Date
     ) -> CompanionHTTPResponse {
+        guard let answer = issueDevice(name: name, kind: kind, parentID: parentID, now: now) else {
+            return .error(409, "too many paired devices; revoke one on the Mac")
+        }
+        return .json(200, answer)
+    }
+
+    /// Adds a device and makes the answer that carries its token, or nil when
+    /// the list is full.
+    private func issueDevice(
+        name: String,
+        kind: CompanionDeviceKind,
+        parentID: UUID? = nil,
+        now: Date
+    ) -> CompanionPairResponse? {
         let before = Set(devices.devices.map(\.id))
         guard let (device, token) = devices.register(name: name, kind: kind, parentID: parentID, now: now) else {
-            return .error(409, "too many paired devices; revoke one on the Mac")
+            return nil
         }
         for gone in before.subtracting(devices.devices.map(\.id)) {
             closeStreams(for: gone)
             presence[gone] = nil
         }
-        return .json(200, CompanionPairResponse(
+        return CompanionPairResponse(
             token: token,
             deviceID: device.id.uuidString,
             macName: macName,
             macID: macID,
             localHostName: localHostName
-        ))
+        )
+    }
+
+    // MARK: - Pairing by approval
+
+    /// `POST /v1/pair/request`: a device asks to pair. Nothing is issued here;
+    /// the request waits for Allow or Deny on the Mac.
+    private func submitPairRequest(_ request: CompanionHTTPRequest, remote: String) -> CompanionHTTPResponse {
+        let now = clock()
+        expirePairRequests(now: now)
+        guard pairRequestLimiter.allow(remote, now: now), pairRequestGlobalLimiter.allow("*", now: now) else {
+            return .error(429, "too many requests; wait a minute")
+        }
+        guard let body = try? JSONDecoder().decode(CompanionApprovalRequest.self, from: request.body),
+              CompanionApprovalCode.isValidRequestID(body.requestID),
+              CompanionApprovalCode.isValidNonce(body.publicNonce)
+        else {
+            return .error(400, "expected {\"deviceName\", \"deviceKind\", \"requestID\" (base64url, 128 bits or more), \"publicNonce\"}")
+        }
+        let name = Self.displayName(body.deviceName, kind: body.deviceKind)
+        switch pairRequests.submit(requestID: body.requestID, deviceName: name, kind: body.deviceKind,
+                                   publicNonce: body.publicNonce, remote: remote, now: now) {
+        case .created(let pending):
+            scheduleExpiry(pending)
+            onPairRequest(pending)
+            return .json(202, approvalStatus(pending))
+        case .existing(let pending):
+            return .json(200, approvalStatus(pending))
+        case .conflict:
+            return .error(409, "that request id is in use")
+        case .full:
+            return .error(503, "too many pairing requests are waiting; answer them on the Mac")
+        }
+    }
+
+    /// `GET /v1/pair/request/{id}`: where a request stands. An allowed request
+    /// is answered with its token exactly once.
+    private func pollPairRequest(_ requestID: String, remote: String) -> CompanionHTTPResponse {
+        let now = clock()
+        expirePairRequests(now: now)
+        guard CompanionApprovalCode.isValidRequestID(requestID) else { return .error(404, "no such request") }
+        switch pairRequests.poll(requestID: requestID, now: now) {
+        case .unknown:
+            guard pairPollMissLimiter.allow(remote, now: now) else {
+                return .error(429, "too many requests; wait a minute")
+            }
+            return .error(404, "no such request")
+        case .state(let pending):
+            return .json(200, approvalStatus(pending))
+        case .collect(let pending):
+            pairRequestTimers.removeValue(forKey: pending.handle)?.invalidate()
+            guard let answer = issueDevice(name: pending.deviceName, kind: pending.kind, now: now) else {
+                pairRequests.markFailed(handle: pending.handle)
+                return .json(200, CompanionApprovalStatus(
+                    state: .failed,
+                    confirmationCode: pending.confirmationCode,
+                    message: "Too many devices are paired with this Mac. Revoke one in Uncoil › Settings › Watch & iPhone."
+                ))
+            }
+            return .json(200, CompanionApprovalStatus(
+                state: .approved,
+                confirmationCode: pending.confirmationCode,
+                expiresAt: pending.expiresAt,
+                pairing: answer
+            ))
+        }
+    }
+
+    private func approvalStatus(_ pending: CompanionPendingPair) -> CompanionApprovalStatus {
+        // An allowed request reads as pending until the token is collected:
+        // the token is only ever in the one answer that hands it over.
+        let state: CompanionApprovalState = pending.state == .approved ? .pending : pending.state
+        return CompanionApprovalStatus(
+            state: state,
+            confirmationCode: pending.confirmationCode,
+            expiresAt: state == .pending ? pending.expiresAt : nil
+        )
+    }
+
+    /// The name to show for a request: one line, no control characters,
+    /// bounded; a kind's own name when there is nothing left.
+    static func displayName(_ raw: String, kind: CompanionDeviceKind) -> String {
+        let line = raw.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let printable = String(String.UnicodeScalarView(line.unicodeScalars.filter {
+            ![.control, .format, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory)
+        })).trimmingCharacters(in: .whitespaces)
+        if printable.isEmpty { return kind == .watch ? "Apple Watch" : "iPhone" }
+        return printable.count > 48 ? String(printable.prefix(47)) + "…" : printable
+    }
+
+    /// Requests waiting for Allow or Deny, oldest first.
+    func pendingPairRequests(now: Date? = nil) -> [CompanionPendingPair] {
+        pairRequests.pending(now: now ?? clock())
+    }
+
+    /// Allow: the device may collect its token, once. From the popover,
+    /// Settings, or the notification's action.
+    @discardableResult
+    func approvePairRequest(_ handle: UUID) -> Bool {
+        let now = clock()
+        guard pairRequests.approve(handle: handle, now: now) else { return false }
+        onPairRequestResolved(handle)
+        if let request = pairRequests.requests.first(where: { $0.handle == handle }) { scheduleExpiry(request) }
+        return true
+    }
+
+    @discardableResult
+    func denyPairRequest(_ handle: UUID) -> Bool {
+        guard pairRequests.deny(handle: handle, now: clock()) else { return false }
+        pairRequestTimers.removeValue(forKey: handle)?.invalidate()
+        onPairRequestResolved(handle)
+        return true
+    }
+
+    /// Expires overdue requests and takes their notifications away. Runs on
+    /// every request to the bridge, and from a timer at each expiry.
+    func expirePairRequests(now: Date? = nil) {
+        let at = now ?? clock()
+        var queue = pairRequests
+        let expired = queue.prune(now: at)
+        if queue != pairRequests { pairRequests = queue }
+        for handle in expired {
+            pairRequestTimers.removeValue(forKey: handle)?.invalidate()
+            onPairRequestResolved(handle)
+        }
+    }
+
+    private func scheduleExpiry(_ request: CompanionPendingPair) {
+        pairRequestTimers[request.handle]?.invalidate()
+        let delay = max(0.1, request.expiresAt.timeIntervalSince(clock()) + 0.05)
+        pairRequestTimers[request.handle] = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.expirePairRequests() }
+        }
     }
 
     private func authenticate(_ request: CompanionHTTPRequest) -> CompanionDevice? {

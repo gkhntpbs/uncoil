@@ -52,6 +52,13 @@ NotificationPolicy ─► CompanionSink ─► CompanionBridge ◄─ HTTP/SSE (
   stream → event → presence → revoke). Bonjour and the network-path monitor are
   plugged in from outside on the iPhone (`CompanionLinkDiscovery`,
   `CompanionNetworkMonitoring`) and simply absent on the watch.
+- **`Shared/CompanionScan.swift`** and **`Shared/CompanionAutoPair.swift`**.
+  Find Mac: the watch's own address (`getifaddrs`), the subnet scan's plan
+  and runner (address math, order, bounded concurrency, cancellation), the
+  approval request and its poll, and the confirmation code. Pure apart from
+  the interface read and the URLSession calls, and run by the Mac's unit
+  suite — the scan and the whole approval flow against the real bridge on
+  loopback.
 - **`Companion/`** (iPhone and Watch). A separate XcodeGen project,
   `Companion/project.yml`: the `UncoilCompanion` iOS 17 app, which embeds the
   `UncoilCompanionWatch` watchOS 10 app and, in an entitled build, the
@@ -84,10 +91,20 @@ Checked against the watchOS 27.2 SDK in Xcode 27.2 and Apple's
   `NWPathMonitor` stays `.unsatisfied`. So the watch cannot watch the network
   path either; it reconnects when a request fails, when the app comes to the
   front, and on its backoff timer.
+- **`getifaddrs` is available.** `usr/include/ifaddrs.h` in the watchOS SDK
+  declares it with no availability limit (only `getifmaddrs` carries one,
+  `watchos(4.0)`), and it opens no connection, so TN3135 does not cover it.
+  It compiles for watchOS and works in the watchOS simulator (where it
+  reports the Mac's own interfaces). On a real watch it should report the
+  watch's Wi-Fi address while the watch is on Wi-Fi; when the watch's traffic
+  goes through its iPhone instead, it may report no `en*` address at all —
+  then Find Mac scans the subnet of the last address that worked, and
+  otherwise says so and points to Other Options.
 
-So the watch learns where the Mac is from **(a)** the iPhone app, which can
+So the watch learns where the Mac is from **(a)** Find Mac, a scan of its own
+subnet (see Pairing by approval), **(b)** the iPhone app, which can
 browse Bonjour and hands the address over WatchConnectivity ("Send to Watch"),
-or **(b)** the address typed on the watch (Settings on the Mac and the popover
+or **(c)** the address typed on the watch (Settings on the Mac and the popover
 show it: an IPv4 address, the `.local` name, and the port). After that it finds
 the Mac again the same way the iPhone does, minus Bonjour: the last address,
 the Mac's `.local` name, then the rest of the port range, each identified by the
@@ -148,6 +165,9 @@ screen, `inactive`/`background` with the wrist down), and the Mac shows it as
 | `GET /v1/status` | Bearer | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, and `capabilities`. |
 | `GET /v1/events` | Bearer | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app`, `pushProvider` or `watch` says which client it is. |
 | `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Bearer | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`, or `pushProvider` from the Local Push extension); the watch reports `watchDirect` (on screen), `inactive` or `background`, with no watch fields. `204` on success. |
+| `GET /v1/hello` | — | `{service: "uncoil", macID, macName, v, pairing: "approval"}` — who is listening, for Find Mac's scan. Nothing in it is a secret: the id is in a header of every response and the name in Bonjour. |
+| `POST /v1/pair/request` `{deviceName, deviceKind, requestID, publicNonce}` | — | Asks to pair; the Mac shows the request and waits for Allow or Deny. `202` with `{state: "pending", confirmationCode, expiresAt}`; the same request again is `200` with its state. `400` for an id under 128 bits, `429` over the rate limits, `503` with four requests already waiting. |
+| `GET /v1/pair/request/{requestID}` | the request id | `{state}`: `pending`, `approved` (with `pairing`, the same answer as `/v1/pair` — once), `consumed` (collected already), `denied`, `expired`, `failed` (the device list is full). `404` for an id the Mac does not know. |
 | `POST /v1/devices/watch-token` `{deviceName?}` | Bearer (an iPhone) | A paired iPhone asks for a token for its Apple Watch, which the iPhone hands over WatchConnectivity, so the watch pairs without a code. Answers like `/v1/pair`. Only an iPhone's token may ask (`403` for a watch's); asking again replaces that iPhone's previous watch (its token stops working, its stream is closed); 5 a minute per iPhone. |
 
 Every response — a `401` included — carries the Mac's id in an
@@ -175,7 +195,7 @@ iPhone asked a token for also records that iPhone (`parentID`), which is how a
 second request replaces the first. Revoking either is independent.
 
 The seam for a later stage is `capabilities` in `/v1/status`: the Mac lists
-`events`, `status`, `presence` and `watchToken`. Answering a request from the wrist will be a new route
+`events`, `status`, `presence`, `watchToken` and `approvalPairing`. Answering a request from the wrist will be a new route
 behind its own switch on the Mac, and a new capability a client checks for.
 
 ## Connection status
@@ -213,6 +233,7 @@ or red.
 | off | — | — | hidden |
 | on | failed to start (no free port, a network error) | — | red |
 | on | starting, or not started in a test launch | — | yellow |
+| on | running | a pairing request waits for Allow or Deny | yellow — "Pairing request" |
 | on | running | none paired | yellow — pairing needed |
 | on | running | paired, none with a live event stream | yellow |
 | on | running | a watch connected directly | green |
@@ -376,13 +397,91 @@ profiles once the team has the entitlement.
    is on a listed network and the extension is connected; the Mac's device row
    says **background delivery on**.
 
+## Pairing by approval (Find Mac)
+
+The watch pairs without typing anything:
+
+1. On the Mac, **Companion bridge** is on (Settings › Watch & iPhone).
+2. On the watch, open Uncoil and tap **Find Mac**. The watch reads its own
+   IPv4 address and netmask, and asks every host of that subnet — capped at
+   the /24 around it, at most 254 addresses, its own address first and then
+   by distance from it — `GET /v1/hello` on 7860, with a one-second timeout
+   and at most 48 requests in flight. A host that answers at all on 7860
+   (refuses the connection, or is a bridge) is asked on 7861–7869 straight
+   away, ahead of the rest of the subnet, for at most 32 hosts; a host that
+   never answered is not asked again. Macs are listed as they answer. An
+   older Uncoil without the hello (it answers `404` with its id header) is
+   listed as **Older Uncoil — pairs with a code**.
+3. Tap your Mac. The watch sends `POST /v1/pair/request` with its name, a
+   request id (32 random bytes, base64url) and a public nonce, and shows
+   **Approve on your Mac** with a four-digit code.
+4. The Mac shows the request — a notification with **Allow** and **Deny**, a
+   **Pairing requests** card in the sidebar dot's popover, and the same in
+   Settings › Watch & iPhone — with the same code, and the dot turns yellow:
+   **Pairing request**. Allow it if the codes match.
+5. The watch polls `GET /v1/pair/request/{requestID}` every 1.5 seconds; the
+   first poll after Allow returns its token (and the device is added then),
+   and the watch connects. Deny shows **Denied on the Mac**; no answer within
+   two minutes shows **No answer in time**. Both offer **Try Again**.
+
+Measured in the watchOS simulator (Apple Watch SE 40 mm, watchOS 11.5) on a
+home /24: the Macs on the network were listed within a second of tapping Find
+Mac — including one on 7861, its 7860 being taken — and the whole scan ended
+in 6.2 seconds, most of it waiting out addresses where nothing answers. A
+real watch's Wi-Fi is slower; expect the list in a few seconds.
+
+To try it in the simulator without touching your own Uncoil data, run a
+bridge from the test suite: `CompanionSimulatorHarnessTests` (skipped unless
+`TEST_RUNNER_UNCOIL_SIM_HARNESS_DIR` names a folder) listens on 7860–7869 on
+every interface with an in-memory device list, logs to `harness.log` in that
+folder, and is driven by creating files there — `approve`, `deny`, `publish`
+(a test event), `stop`. Debug builds of the watch app accept
+`-uncoil-find-mac` (open Find Mac on launch) and `-uncoil-pick-mac <name>`
+(pick that Mac once the scan ends); release builds contain neither.
+
+**Other Options** on the first screen keeps the earlier ways: **Enter
+Address** and **Enter Code** (the six-digit code), and the iPhone's **Send to
+Watch** / **Pair Watch Without a Code**.
+
+### Security of approval pairing
+
+- **Nothing is issued without a click on the Mac.** A request only creates a
+  pending entry; the token is made when the device collects it after Allow,
+  and handed out exactly once — every later poll reads `consumed`. An allowed
+  request nobody collects within a minute expires without a token ever
+  existing.
+- **The request id is the device's secret.** It is at least 128 bits (the
+  Mac refuses shorter ids or anything but base64url; the watch uses 256),
+  travels only in the request body and the poll path, and is never shown,
+  logged or put in a notification — the Mac's UI and the notification's
+  actions name a request by a separate random handle of the Mac's own.
+  Polls for ids the Mac does not know are limited to 30 a minute per
+  address.
+- **The confirmation code** is four digits from SHA-256 of the request id and
+  the public nonce, computed by the watch and the Mac on their own. It tells
+  the person at the Mac which request is the watch in their hand; another
+  device asking at the same moment shows a different code. It is not a
+  secret and does not authenticate anything by itself — the click does.
+- **Bounded.** Requests expire after two minutes; at most four wait at once;
+  3 a minute per address and 10 a minute overall. Names are cut to one line
+  of 48 characters with control and format characters removed. Only while
+  the bridge runs: stopping it drops every request and its notification.
+- **`/v1/hello` reveals nothing new**: the Mac's id (already in a header of
+  every response) and its name (already in Bonjour).
+- **Same caveat as the rest of v1**: plain HTTP on the local network.
+  Someone who can watch the Wi-Fi traffic can read the request id, and race
+  the watch to the token after you click Allow, exactly as they could read a
+  token from any later request. Use it on networks you trust.
+
 ## Pairing
 
-On the Mac: **Settings › Watch & iPhone**, turn on **Companion bridge**, then
-**Show pairing code**. The page (and the status popover) also shows the
-address and port to give the watch.
+On the Mac: **Settings › Watch & iPhone**, turn on **Companion bridge**. The
+watch normally pairs with **Find Mac** (above). For the code, **Show pairing
+code**; the page (and the status popover) also shows the address and port to
+give the watch.
 
-**The watch, with a code** (no iPhone pairing needed):
+**The watch, with a code** (no iPhone pairing needed — under **Other
+Options** on the watch):
 
 1. Give the watch the Mac's address — either in the iPhone app (**Send to
    Watch** next to the Mac it found, or type the address there), or on the
@@ -520,6 +619,14 @@ xcodebuild -project UncoilCompanion.xcodeproj -scheme UncoilCompanionWatch \
   channel is on in Settings › Attention, keep Uncoil open on the watch (Return
   to App), and use **Send test notification**. The Mac's device row should say
   **Watch connected directly**.
+- **Find Mac finds nothing.** The bridge must be on, the watch on the same
+  Wi-Fi as the Mac (not only connected through its iPhone), and the network
+  must not isolate clients. **This watch has no Wi-Fi address to scan from**
+  means watchOS reported no Wi-Fi address — the watch is probably using its
+  iPhone's connection; turn the iPhone's Bluetooth off for a moment, or use
+  **Other Options › Enter Address** with the address Settings shows. A Mac
+  listed as **Older Uncoil** runs a version without Find Mac: pair it with
+  the code.
 - **The watch says "Reconnecting…" and never connects.** It must be on the
   same Wi-Fi as the Mac. Check the address on the watch (Settings in the watch
   app) against the one the Mac shows; type the IPv4 address rather than the

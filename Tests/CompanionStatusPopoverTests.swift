@@ -208,6 +208,12 @@ final class CompanionPopoverHeadlineTests: XCTestCase {
         XCTAssertEqual(make(.running(port: 7860), [a, b]).title, "Waiting for a device")
         XCTAssertEqual(make(.running(port: 7860), []).title, "Pairing needed")
         XCTAssertEqual(make(.starting, [a]).title, "Starting")
+        let asking = CompanionPopoverHeadline(CompanionConnectionSummary.make(
+            enabled: true, runState: .running(port: 7860), devices: [a], connected: [a.id],
+            presence: [a.id: report(reachable: true)], pendingPairRequests: 1, now: t0
+        )!)
+        XCTAssertEqual(asking.title, "Pairing request", "a waiting request outranks a healthy connection")
+        XCTAssertTrue(asking.explanation.contains("same code"))
         let failed = make(.failed("port taken"), [a])
         XCTAssertEqual(failed.title, "Bridge stopped")
         XCTAssertEqual(failed.explanation, "Could not start: port taken")
@@ -257,6 +263,7 @@ final class CompanionStatusPopoverRenderTests: XCTestCase {
         var summary: CompanionConnectionSummary
         var address: CompanionBridgeAddress?
         var pairing: CompanionPairingDisplay?
+        var requests: [CompanionPairRequestDisplay] = []
         var canPair = true
         var canSendTest = true
         var testSent = false
@@ -306,6 +313,25 @@ final class CompanionStatusPopoverRenderTests: XCTestCase {
                  summary: summary(.running(port: 7860), many, connected: [many[0].id],
                                   presence: [many[0].id: report(reachable: true)]),
                  address: address),
+            Case(name: "yellow-pairing-request",
+                 summary: CompanionConnectionSummary.make(
+                    enabled: true, runState: .running(port: 7860), devices: [], connected: [], presence: [:],
+                    pendingPairRequests: 1, now: t0)!,
+                 address: address,
+                 requests: [CompanionPairRequestDisplay(id: UUID(), deviceName: "Gökhan’s Apple Watch", kind: .watch,
+                                                        code: "4829", expiresAt: t0.addingTimeInterval(112))],
+                 canSendTest: false),
+            Case(name: "yellow-pairing-requests-long-name",
+                 summary: CompanionConnectionSummary.make(
+                    enabled: true, runState: .running(port: 7860), devices: [demo], connected: [demo.id],
+                    presence: [demo.id: report(reachable: true)], pendingPairRequests: 2, now: t0)!,
+                 address: address,
+                 requests: [
+                    CompanionPairRequestDisplay(id: UUID(), deviceName: "Gökhan’s Apple Watch Ultra 2 (titanium, the one at the studio desk)",
+                                                kind: .watch, code: "0071", expiresAt: t0.addingTimeInterval(9)),
+                    CompanionPairRequestDisplay(id: UUID(), deviceName: "Watch", kind: .watch,
+                                                code: "9530", expiresAt: t0.addingTimeInterval(119)),
+                 ]),
             Case(name: "long-device-name",
                  summary: summary(.running(port: 7860), [long], connected: [long.id],
                                   presence: [long.id: report(reachable: true)]),
@@ -315,7 +341,7 @@ final class CompanionStatusPopoverRenderTests: XCTestCase {
 
     private func popover(_ c: Case) -> some View {
         CompanionStatusPopover(
-            summary: c.summary, now: t0, address: c.address, pairing: c.pairing,
+            summary: c.summary, now: t0, address: c.address, pairing: c.pairing, pairRequests: c.requests,
             canPair: c.canPair, canSendTest: c.canSendTest, testSent: c.testSent, isPinned: c.pinned
         )
     }

@@ -220,6 +220,7 @@ struct CompanionStatusPopoverLive: View {
                         CompanionBridgeAddress(host: CompanionIdentityStore.localIPv4Addresses().first ?? bridge.macName, port: $0)
                     },
                     pairing: pairing,
+                    pairRequests: bridge.pendingPairRequests(now: context.date).map(CompanionPairRequestDisplay.init),
                     canPair: bridge.isRunning,
                     canSendTest: bridge.isDelivering,
                     testSent: testSent,
@@ -232,7 +233,9 @@ struct CompanionStatusPopoverLive: View {
                         showPairingCode: { bridge.openPairing() },
                         newPairingCode: { bridge.openPairing() },
                         stopPairing: { bridge.closePairing() },
-                        openSettings: openSettings
+                        openSettings: openSettings,
+                        approveRequest: { bridge.approvePairRequest($0) },
+                        denyRequest: { bridge.denyPairRequest($0) }
                     )
                 )
             }
