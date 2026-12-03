@@ -40,8 +40,9 @@ the Edge builds at `/edge/`, straight from the signed feed.
   accounts are never sent, new accounts are sent until you turn them off, and a
   change reaches connected devices at once. The watch's own Home Screen
   settings now only list the accounts the Mac sends.
-- A gear button in the Apple Watch home screen's top corner opens Settings
-  directly; the connection sheet still leads there too.
+- The Apple Watch header (mark, Mac name, status dot and a small gear) is one
+  button that opens Settings, which now starts with the connection's state,
+  address and a Reconnect button.
 - Connection logs for the Apple Watch: the watch keeps a log of its
   connection (Settings › Connection Log), and the Mac writes every stream
   opening and closing, with the reason, to `companion.log`.

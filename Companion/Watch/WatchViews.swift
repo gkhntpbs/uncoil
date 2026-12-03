@@ -158,21 +158,52 @@ struct WatchSettingsView: View {
     @EnvironmentObject private var model: WatchModel
     @State private var confirmUnpair = false
 
+    private var statusColor: Color {
+        switch model.connection {
+        case .connected: WatchTheme.ok
+        case .revoked, .unpaired: WatchTheme.danger
+        case .searching, .paused, .waiting: WatchTheme.warn
+        }
+    }
+
     var body: some View {
         List {
-            if let mac = model.paired {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(mac.macName).font(.headline).lineLimit(2)
-                    Text("\(mac.lastHost) · \(String(mac.lastPort))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+            Section {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Circle().fill(statusColor).frame(width: 8, height: 8)
+                        Text(model.stateText)
+                            .font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let mac = model.paired {
+                        Text(mac.macName)
+                            .font(.footnote)
+                            .lineLimit(2)
+                        Text("\(mac.lastHost) · \(String(mac.lastPort))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    if case .waiting(_, let reason) = model.connection {
+                        Text(reason)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-            }
-            if case .waiting(_, let reason) = model.connection {
-                Text(reason)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("watch.settings.status")
+                if model.connection == .revoked {
+                    Button("Pair Again") { model.unpair() }
+                } else if model.connection != .connected {
+                    Button {
+                        model.reconnect()
+                    } label: {
+                        Label("Reconnect", systemImage: "arrow.clockwise")
+                    }
+                    .accessibilityIdentifier("watch.reconnect")
+                }
             }
             Section {
                 Toggle("Stay connected in background", isOn: Binding(

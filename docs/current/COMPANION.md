@@ -269,17 +269,16 @@ a glanceable app, as in Weather or Activity):
    percentage left and the reset ("in 2h 14m", or the provider's own words),
    the plan, and "Not refreshed · 18m ago" for stale figures.
 
-The header sits in the clock's row: the Uncoil mark, the Mac's name, and the
-connection dot — green, or amber/red with a word (*Offline*, *Connecting*,
-*Revoked*) only when not connected — in the leading corner, and a **gear**
-(`gearshape`, labelled "Settings" for VoiceOver) in the trailing corner that
-opens Settings directly. Tapping the header shows the connection, a Reconnect
-button and Settings as well. With both corners taken watchOS centres the clock,
-so the header gets only the room left of it (half the screen less 36 pt);
-where that is too narrow for the name or the word — a 40 mm watch — it shows
-just the mark and the dot (`ViewThatFits`), and the state stays in its
-accessibility label and in the sheet it opens. Wider, and watchOS drops the
-clock from that row, which an app that stays on screen cannot afford.
+The header sits in the clock's row, in the leading corner: the Uncoil mark,
+the Mac's name, the connection dot — green, or amber/red with a word
+(*Offline*, *Connecting*, *Revoked*) only when not connected — and a small gear.
+The whole header is one button that opens Settings, which starts with the
+connection: its state, the Mac's name and address, the last error, and
+Reconnect (or Pair Again once revoked). The header stays within 47% of the
+screen; where that is too narrow for the name or the word — a 40 mm watch — it
+shows just the mark, the dot and the gear (`ViewThatFits`), and the state stays
+in its accessibility label. Wider, and watchOS drops the clock from that row,
+which an app that stays on screen cannot afford.
 
 **Scroll indicator.** The bar beside the crown was the vertical pager's page
 indicator, which also tracks each page's own scrolling and otherwise stays on

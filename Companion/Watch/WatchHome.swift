@@ -10,11 +10,10 @@ import WatchKit
 /// 2. **Events** — the recent notifications, newest first.
 /// 3. **Limits** — every account's windows with bars and reset times.
 ///
-/// The header is the system toolbar: the Uncoil mark, the Mac's name and a
-/// status dot that only grows a word when something is wrong (tap: the
-/// connection) in the leading corner, and a gear (tap: Settings) in the
-/// trailing one. With both corners taken watchOS centres the clock, so the
-/// leading item is kept to the room left of it (`WatchHeader.maxWidth`).
+/// The header is the system toolbar's leading item: the Uncoil mark, the
+/// Mac's name, a status dot that only grows a word when something is wrong,
+/// and a small gear. The whole of it is one button that opens Settings, which
+/// starts with the connection's state.
 struct WatchHomeView: View {
     enum Page: Hashable {
         case overview
@@ -24,9 +23,7 @@ struct WatchHomeView: View {
 
     @EnvironmentObject private var model: WatchModel
     @State private var page: Page = .overview
-    @State private var showStatus = false
     @State private var showSettings = false
-    @State private var tipAfterSheet = false
 
     var body: some View {
         TabView(selection: $page) {
@@ -53,19 +50,8 @@ struct WatchHomeView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                WatchHeader { showStatus = true }
+                WatchHeader { showSettings = true }
                     .modifier(WatchAlwaysOnOverride())
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(WatchTheme.textDim)
-                }
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("watch.home.settings")
             }
         }
         .navigationDestination(isPresented: $showSettings) {
@@ -79,20 +65,6 @@ struct WatchHomeView: View {
             WatchSettingsView()
             #endif
         }
-        .sheet(isPresented: $showStatus, onDismiss: {
-            if tipAfterSheet {
-                tipAfterSheet = false
-                model.openTip()
-            }
-        }) {
-            WatchConnectionSheet(openSettings: {
-                showStatus = false
-                showSettings = true
-            }, openTip: {
-                tipAfterSheet = true
-                showStatus = false
-            })
-        }
         #if DEBUG
         .onAppear {
             if let start = WatchAutomation.startPage { page = start }
@@ -104,24 +76,21 @@ struct WatchHomeView: View {
 
 // MARK: - Status
 
-/// The header, in the clock's row: the Uncoil mark, the Mac's name and the
-/// connection dot — with a word only when not connected. Tapping it shows
-/// the connection (and a second way to Settings, beside the gear).
+/// The header, in the clock's row: the Uncoil mark, the Mac's name, the
+/// connection dot — with a word only when not connected — and a small gear.
+/// All of it is one button: Settings, which shows the connection first.
 ///
-/// The gear in the other corner puts the clock in the middle of the row, so
-/// the header gets the room left of it. Where that is too narrow for the
-/// name or the word — a 40 mm watch — it drops to the mark and the dot; the
-/// state is still in the accessibility label and in the sheet it opens.
+/// Where the row is too narrow for the name or the word, it drops to the
+/// mark, the dot and the gear; the state is still in the accessibility label
+/// and at the top of Settings.
 struct WatchHeader: View {
     @EnvironmentObject private var model: WatchModel
     @Environment(\.isLuminanceReduced) private var dimmed
     let action: () -> Void
 
     /// Any wider and watchOS drops the clock from the row to make room — on
-    /// a watch Uncoil keeps on screen, the clock must stay. With the gear in
-    /// the trailing corner the clock is centred: half the screen, less half
-    /// the clock's width and the corner's inset.
-    static var maxWidth: CGFloat { max(40, (WKInterfaceDevice.current().screenBounds.width / 2 - 36).rounded()) }
+    /// a watch Uncoil keeps on screen, the clock must stay.
+    static var maxWidth: CGFloat { (WKInterfaceDevice.current().screenBounds.width * 0.47).rounded() }
 
     private var color: Color {
         switch model.connection {
@@ -143,7 +112,7 @@ struct WatchHeader: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(model.paired?.macName ?? "Mac"), \(model.stateText)")
-        .accessibilityHint("Shows the connection and settings")
+        .accessibilityHint("Opens Settings and the connection")
         .accessibilityIdentifier("watch.status")
     }
 
@@ -176,7 +145,14 @@ struct WatchHeader: View {
                     .frame(minWidth: 24, idealWidth: 24, alignment: .leading)
                 dot
             }
+            gear
         }
+    }
+
+    private var gear: some View {
+        Image(systemName: "gearshape.fill")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(WatchTheme.textDim)
     }
 
     /// Too narrow for words: the mark and the dot.
@@ -184,68 +160,7 @@ struct WatchHeader: View {
         HStack(spacing: 4) {
             UncoilMark(size: 16, dimmed: dimmed)
             dot
-        }
-    }
-}
-
-/// What the status dot opens: the state in words and a way to act on it.
-struct WatchConnectionSheet: View {
-    @EnvironmentObject private var model: WatchModel
-    @Environment(\.dismiss) private var dismiss
-    let openSettings: () -> Void
-    var openTip: () -> Void = {}
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(model.stateText)
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let mac = model.paired {
-                    Text(mac.macName)
-                        .font(.footnote)
-                        .foregroundStyle(WatchTheme.textDim)
-                    Text("\(mac.lastHost) · \(String(mac.lastPort))")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(WatchTheme.textDim)
-                }
-                if case .waiting(_, let reason) = model.connection {
-                    Text(reason)
-                        .font(.caption2)
-                        .foregroundStyle(WatchTheme.textDim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if model.connection == .revoked {
-                    Text("The Mac revoked this watch.")
-                        .font(.caption2)
-                        .foregroundStyle(WatchTheme.textDim)
-                    Button("Pair Again") {
-                        dismiss()
-                        model.unpair()
-                    }
-                } else if model.connection != .connected {
-                    Button {
-                        model.reconnect()
-                        dismiss()
-                    } label: {
-                        Label("Reconnect", systemImage: "arrow.clockwise")
-                    }
-                    .accessibilityIdentifier("watch.reconnect")
-                }
-                Button {
-                    openSettings()
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .accessibilityIdentifier("watch.settings")
-                Button {
-                    openTip()
-                } label: {
-                    Label("How to keep Uncoil on screen", systemImage: "applewatch")
-                }
-                .accessibilityIdentifier("watch.tip")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            gear
         }
     }
 }
