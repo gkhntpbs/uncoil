@@ -256,7 +256,9 @@ a glanceable app, as in Weather or Activity):
      page; they are remembered by the report's stable account id, and an
      account the Mac starts reporting later is shown until hidden — if every
      account is hidden, both places say so and point to this screen), and
-     whether the attention tiles and the latest event are shown.
+     whether the attention tiles and the latest event are shown. It lists
+     only the accounts the Mac sends: which those are is the Mac's choice
+     (Usage on Devices, below), and this is a second, per-watch layer on top.
 2. **Events** — **Waiting on you** first: the permission requests and the
    sessions waiting for input right now, from `/v1/status`, with **Allow** /
    **Deny** or **Reply** where this watch may use them (see Actions from the
@@ -269,10 +271,15 @@ a glanceable app, as in Weather or Activity):
 
 The header sits in the clock's row: the Uncoil mark, the Mac's name, and the
 connection dot — green, or amber/red with a word (*Offline*, *Connecting*,
-*Revoked*) only when not connected. Tapping it shows the connection, a
-Reconnect button and Settings. The header is kept narrow on purpose: wider,
-and watchOS drops the clock from that row, which an app that stays on screen
-cannot afford.
+*Revoked*) only when not connected — in the leading corner, and a **gear**
+(`gearshape`, labelled "Settings" for VoiceOver) in the trailing corner that
+opens Settings directly. Tapping the header shows the connection, a Reconnect
+button and Settings as well. With both corners taken watchOS centres the clock,
+so the header gets only the room left of it (half the screen less 36 pt);
+where that is too narrow for the name or the word — a 40 mm watch — it shows
+just the mark and the dot (`ViewThatFits`), and the state stays in its
+accessibility label and in the sheet it opens. Wider, and watchOS drops the
+clock from that row, which an app that stays on screen cannot afford.
 
 **Scroll indicator.** The bar beside the crown was the vertical pager's page
 indicator, which also tracks each page's own scrolling and otherwise stays on
@@ -351,6 +358,22 @@ transcript and no tool input is ever sent.
 `GET /v1/usage` and the stream's `usage` event carry the same body, built by
 `CompanionUsageMapper` from the usage store — the figures the Mac already has.
 Reading them refreshes nothing.
+
+**Usage on Devices.** Settings › Watch & iPhone lists every account the usage
+layer knows — each installed (and usage-supported) agent provider's accounts,
+its default login when no account stands for it, and any account already
+read — each on its own switch. The choice is stored in `settings.json` as
+`companion.hiddenUsageAccounts`: the report account ids
+(`<provider>.<account UUID | default>`, `CompanionUsageMapper.accountID`) that
+are **not** sent, so an account added later is sent until it is turned off.
+The bridge applies it in one place (`deviceUsageReport`, through
+`CompanionUsageMapper.filtered`) for both `GET /v1/usage` and the `usage`
+event, so a hidden account never leaves the Mac. A change goes out at once:
+`usageFilterChanged()` resets the usage throttle and pushes the filtered
+report to every connected device. The whole `companion` key is excluded from
+interface presets, so the setting needs no classification of its own.
+Attention and events are not filtered here — which events reach a device is
+already chosen per event with the Watch/iPhone channel in Settings › Attention.
 
 **Refresh from the watch.** `POST /v1/usage/refresh` asks the usage store to
 read the accounts again and answers at once. It reads only the accounts the

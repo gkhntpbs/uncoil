@@ -98,6 +98,9 @@ final class CompanionBridge: ObservableObject {
     /// Every account's usage, for `GET /v1/usage` and the `usage` events.
     /// Nil until the app wires the usage store in.
     var usageReport: ((_ redact: Bool) -> CompanionUsageReport)?
+    /// Accounts whose usage is never sent to a device (Settings › Watch &
+    /// iPhone › Usage on Devices), by report account id.
+    var hiddenUsageAccounts: () -> Set<String> = { [] }
     /// Starts a usage refresh within the usage store's policy and returns
     /// how many accounts it reads. Nil until the app wires it in; then the
     /// bridge lists `usageRefresh`.
@@ -336,7 +339,7 @@ final class CompanionBridge: ObservableObject {
             guard let device = auth.device else { return .respond(auth.failure) }
             guard let usageReport else { return .respond(.error(404, "not found")) }
             devices.touch(device.id, now: clock())
-            return .respond(.json(200, usageReport(redactDetails())))
+            return .respond(.json(200, deviceUsageReport(usageReport)))
         case ("GET", CompanionWire.eventsPath):
             let auth = authorize(request)
             guard let device = auth.device else { return .respond(auth.failure) }
@@ -787,7 +790,7 @@ final class CompanionBridge: ObservableObject {
     /// collapses into one report at most every `usagePushInterval` seconds.
     func usageChanged() {
         guard isRunning || !streams.isEmpty, let usageReport else { return }
-        let report = usageReport(redactDetails())
+        let report = deviceUsageReport(usageReport)
         let encoder = CompanionWire.makeEncoder()
         guard let content = try? encoder.encode(report.accounts) else { return }
         let now = clock()
@@ -814,6 +817,22 @@ final class CompanionBridge: ObservableObject {
                 entry.client.write(data)
             }
         }
+    }
+
+    /// Which accounts are sent changed: the new report goes out at once,
+    /// not after the throttle's interval — hiding an account is a privacy
+    /// choice, and a device should not keep showing it for twenty seconds.
+    func usageFilterChanged() {
+        usageTimer?.invalidate()
+        usageTimer = nil
+        usageThrottle.reset()
+        usageChanged()
+    }
+
+    /// The one place a usage report is made for a device: redacted as the
+    /// settings say, and without the accounts the Mac keeps to itself.
+    private func deviceUsageReport(_ make: (_ redact: Bool) -> CompanionUsageReport) -> CompanionUsageReport {
+        CompanionUsageMapper.filtered(make(redactDetails()), hiding: hiddenUsageAccounts())
     }
 
     func sendHeartbeat() {

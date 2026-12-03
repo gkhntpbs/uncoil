@@ -10,8 +10,11 @@ import WatchKit
 /// 2. **Events** — the recent notifications, newest first.
 /// 3. **Limits** — every account's windows with bars and reset times.
 ///
-/// The header is the system toolbar: the Uncoil mark (Settings), the Mac's
-/// name, and a status dot that only grows a word when something is wrong.
+/// The header is the system toolbar: the Uncoil mark, the Mac's name and a
+/// status dot that only grows a word when something is wrong (tap: the
+/// connection) in the leading corner, and a gear (tap: Settings) in the
+/// trailing one. With both corners taken watchOS centres the clock, so the
+/// leading item is kept to the room left of it (`WatchHeader.maxWidth`).
 struct WatchHomeView: View {
     enum Page: Hashable {
         case overview
@@ -53,6 +56,17 @@ struct WatchHomeView: View {
                 WatchHeader { showStatus = true }
                     .modifier(WatchAlwaysOnOverride())
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(WatchTheme.textDim)
+                }
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("watch.home.settings")
+            }
         }
         .navigationDestination(isPresented: $showSettings) {
             #if DEBUG
@@ -92,15 +106,22 @@ struct WatchHomeView: View {
 
 /// The header, in the clock's row: the Uncoil mark, the Mac's name and the
 /// connection dot — with a word only when not connected. Tapping it shows
-/// the connection and the way to Settings.
+/// the connection (and a second way to Settings, beside the gear).
+///
+/// The gear in the other corner puts the clock in the middle of the row, so
+/// the header gets the room left of it. Where that is too narrow for the
+/// name or the word — a 40 mm watch — it drops to the mark and the dot; the
+/// state is still in the accessibility label and in the sheet it opens.
 struct WatchHeader: View {
     @EnvironmentObject private var model: WatchModel
     @Environment(\.isLuminanceReduced) private var dimmed
     let action: () -> Void
 
     /// Any wider and watchOS drops the clock from the row to make room — on
-    /// a watch Uncoil keeps on screen, the clock must stay.
-    static var maxWidth: CGFloat { (WKInterfaceDevice.current().screenBounds.width * 0.47).rounded() }
+    /// a watch Uncoil keeps on screen, the clock must stay. With the gear in
+    /// the trailing corner the clock is centred: half the screen, less half
+    /// the clock's width and the corner's inset.
+    static var maxWidth: CGFloat { max(40, (WKInterfaceDevice.current().screenBounds.width / 2 - 36).rounded()) }
 
     private var color: Color {
         switch model.connection {
@@ -112,27 +133,9 @@ struct WatchHeader: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                UncoilMark(size: 16, dimmed: dimmed)
-                if let word = model.stateWord {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 7, height: 7)
-                    Text(word)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(color)
-                        .lineLimit(1)
-                        .fixedSize()
-                } else {
-                    Text(model.paired?.macName ?? "Uncoil")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(dimmed ? WatchTheme.textDim : WatchTheme.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Circle()
-                        .fill(color.opacity(dimmed ? 0.6 : 1))
-                        .frame(width: 7, height: 7)
-                }
+            ViewThatFits(in: .horizontal) {
+                full
+                compact
             }
             .frame(maxWidth: Self.maxWidth, minHeight: 38, alignment: .leading)
             .contentShape(Rectangle())
@@ -142,6 +145,46 @@ struct WatchHeader: View {
         .accessibilityLabel("\(model.paired?.macName ?? "Mac"), \(model.stateText)")
         .accessibilityHint("Shows the connection and settings")
         .accessibilityIdentifier("watch.status")
+    }
+
+    private var dot: some View {
+        Circle()
+            .fill(model.stateWord == nil ? color.opacity(dimmed ? 0.6 : 1) : color)
+            .frame(width: 7, height: 7)
+    }
+
+    /// Mark, then the word when something is wrong, or the Mac's name.
+    @ViewBuilder private var full: some View {
+        HStack(spacing: 4) {
+            UncoilMark(size: 16, dimmed: dimmed)
+            if let word = model.stateWord {
+                dot
+                Text(word)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .fixedSize()
+            } else {
+                Text(model.paired?.macName ?? "Uncoil")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(dimmed ? WatchTheme.textDim : WatchTheme.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    // Measured at a few letters, so a long name truncates
+                    // rather than forcing the compact form; with less room
+                    // than that, the compact form it is.
+                    .frame(minWidth: 24, idealWidth: 24, alignment: .leading)
+                dot
+            }
+        }
+    }
+
+    /// Too narrow for words: the mark and the dot.
+    private var compact: some View {
+        HStack(spacing: 4) {
+            UncoilMark(size: 16, dimmed: dimmed)
+            dot
+        }
     }
 }
 

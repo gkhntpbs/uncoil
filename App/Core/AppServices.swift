@@ -39,6 +39,7 @@ final class AppServices {
     private var activationObserver: NSObjectProtocol?
     private var companionObservation: AnyCancellable?
     private var companionUsageObservation: AnyCancellable?
+    private var companionUsageFilterObservation: AnyCancellable?
     private var companionReplyObservation: AnyCancellable?
     /// Delivers device replies one per session, re-checked at each step.
     private var companionReplies: CompanionReplyCoordinator?
@@ -171,15 +172,11 @@ final class AppServices {
             }
             return chosen.count
         }
+        bridge.hiddenUsageAccounts = { [weak settings] in Set(settings?.companion.hiddenUsageAccounts ?? []) }
         bridge.usageReport = { [weak usage, weak settings] redact in
             CompanionUsageMapper.report(
                 entries: usage?.entries ?? [:],
-                canonical: { key in
-                    guard key.accountID == nil,
-                          let profile = settings?.accounts(for: key.provider).first(where: { $0.directoryName == nil })
-                    else { return key }
-                    return UsageKey(provider: key.provider, accountID: profile.id)
-                },
+                canonical: { key in settings.map { CompanionUsageMapper.canonical(key, accounts: $0.accounts) } ?? key },
                 accountName: { key in
                     // Named only when the provider has more than one account:
                     // "Claude · Default" beside nothing else says nothing.
@@ -196,6 +193,18 @@ final class AppServices {
             .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { _ in
                 MainActor.assumeIsolated { bridge.usageChanged() }
+            }
+        // Hiding or showing an account on the Mac goes out at once.
+        companionUsageFilterObservation = settings.$companion
+            .map(\.hiddenUsageAccounts)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in
+                // `@Published` fires before the value is stored; read it on
+                // the next turn, when the bridge's closure sees it.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { bridge.usageFilterChanged() }
+                }
             }
     }
 

@@ -53,7 +53,7 @@ enum CompanionUsageMapper {
         if let secondary = snapshot.secondaryWindow { windows.append(window(secondary, kind: .weekly)) }
         windows += snapshot.extraWindows.map { window($0, kind: .other) }
         return CompanionUsageAccount(
-            id: "\(key.provider.rawValue).\(key.accountID?.uuidString ?? "default")",
+            id: accountID(key),
             provider: key.provider.rawValue,
             providerName: key.provider.displayName,
             accountName: name,
@@ -64,6 +64,33 @@ enum CompanionUsageMapper {
             updatedAt: snapshot.updatedAt,
             unavailable: snapshot.unavailable.map(reason),
             bestEffort: snapshot.source.isBestEffort
+        )
+    }
+
+    /// The provider-default key (`accountID == nil`) stands for the account
+    /// with no directory of its own, when there is one; any other key is
+    /// itself.
+    static func canonical(_ key: UsageKey, accounts: [AccountProfile]) -> UsageKey {
+        guard key.accountID == nil,
+              let profile = accounts.first(where: { $0.provider == key.provider && $0.directoryName == nil })
+        else { return key }
+        return UsageKey(provider: key.provider, accountID: profile.id)
+    }
+
+    /// The account's id in a report — stable across reads, and what both the
+    /// Mac's "send to devices" list and the watch's own layout key on.
+    static func accountID(_ key: UsageKey) -> String {
+        "\(key.provider.rawValue).\(key.accountID?.uuidString ?? "default")"
+    }
+
+    /// The report with the accounts the Mac keeps to itself taken out. Applied
+    /// to everything a device is sent — `GET /v1/usage` and the `usage`
+    /// event — so a hidden account never leaves the Mac.
+    static func filtered(_ report: CompanionUsageReport, hiding hidden: Set<String>) -> CompanionUsageReport {
+        guard !hidden.isEmpty else { return report }
+        return CompanionUsageReport(
+            generatedAt: report.generatedAt,
+            accounts: report.accounts.filter { !hidden.contains($0.id) }
         )
     }
 
@@ -96,6 +123,62 @@ enum CompanionUsageMapper {
     private static func clean(_ value: String?) -> String? {
         guard let line = CompanionEventMapper.clean(value) else { return nil }
         return line.count > 40 ? String(line.prefix(39)) + "…" : line
+    }
+}
+
+/// One row of Settings › Watch & iPhone › Usage on Devices: an account the
+/// Mac could send, whether or not it has been read yet.
+struct CompanionUsageAccountOption: Identifiable, Equatable {
+    let id: String
+    let provider: AgentProvider
+    /// The account's name in Uncoil, or nil for a provider's default login
+    /// that has no profile of its own.
+    let accountName: String?
+
+    var title: String {
+        accountName.map { "\(provider.displayName) · \($0)" } ?? provider.displayName
+    }
+
+    /// Every account the usage layer knows of: each agent provider that is
+    /// installed, has an account in Uncoil, or has been read — with its
+    /// accounts, plus its default login when no account stands for it (the
+    /// same set `POST /v1/usage/refresh` reads). Ordered like a report.
+    ///
+    /// - Parameter reported: usage keys already read, mapped through the same
+    ///   `canonical` the report uses, so a reading of the default login lands
+    ///   on the account that stands for it.
+    static func all(
+        installed: Set<AgentProvider>,
+        accounts: [AccountProfile],
+        reported: [UsageKey]
+    ) -> [CompanionUsageAccountOption] {
+        let reportedProviders = Set(reported.map(\.provider))
+        var options: [CompanionUsageAccountOption] = []
+        let providers = CompanionUsageMapper.providerOrder
+            + AgentProvider.agents.filter { !CompanionUsageMapper.providerOrder.contains($0) }
+        for provider in providers where provider.isAgent {
+            let profiles = accounts.filter { $0.provider == provider }
+            guard installed.contains(provider) || !profiles.isEmpty || reportedProviders.contains(provider) else { continue }
+            var keys: [(UsageKey, String?)] = []
+            if !profiles.contains(where: { $0.directoryName == nil }) {
+                keys.append((UsageKey(provider: provider, accountID: nil), nil))
+            }
+            keys += profiles.map { (UsageKey(provider: provider, accountID: $0.id), $0.displayName) }
+            // Read once under an account that is gone from the list: still
+            // shown, so it can be hidden.
+            for key in reported where key.provider == provider && !keys.contains(where: { $0.0 == key }) {
+                keys.append((key, String(localized: "Removed account")))
+            }
+            // A bare provider name is clear alone; beside its other accounts
+            // the default login needs a name too.
+            if keys.count > 1, let index = keys.firstIndex(where: { $0.0.accountID == nil }) {
+                keys[index].1 = String(localized: "Default")
+            }
+            options += keys.map {
+                CompanionUsageAccountOption(id: CompanionUsageMapper.accountID($0.0), provider: provider, accountName: $0.1)
+            }
+        }
+        return options
     }
 }
 

@@ -1,6 +1,50 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Usage on Devices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlarda kullanım"
+          }
+        }
+      }
+    },
+    "No account has usage to send yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz gönderilecek kullanımı olan bir hesap yok."
+          }
+        }
+      }
+    },
+    "Hidden accounts are never sent to devices. New accounts are sent until you turn them off here; a watch can also hide accounts on its own Home Screen." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlenen hesaplar hiçbir zaman cihazlara gönderilmez. Yeni hesaplar, burada kapatana kadar gönderilir; saat de kendi Ana Ekran ayarında hesapları gizleyebilir."
+          }
+        }
+      }
+    },
+    "Removed account" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaldırılmış hesap"
+          }
+        }
+      }
+    },
     "Answer requests" : {
       "extractionState" : "manual",
       "localizations" : {

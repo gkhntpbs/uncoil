@@ -210,8 +210,8 @@ struct WatchSettingsView: View {
     }
 }
 
-/// Settings › Home Screen: which accounts the overview's rings and the Limits
-/// page show, and whether the overview has the attention counts and the
+/// Settings › Home Screen: which of the accounts the Mac sends the overview's
+/// rings and the Limits page show, and whether the overview has the attention counts and the
 /// latest event.
 struct WatchHomeLayoutView: View {
     @EnvironmentObject private var model: WatchModel
@@ -243,7 +243,7 @@ struct WatchHomeLayoutView: View {
             } header: {
                 Text("Accounts")
             } footer: {
-                Text("New accounts are shown until you hide them.")
+                Text("The Mac chooses which accounts are sent, in Settings › Watch & iPhone. Here you hide them on this watch only; new ones show until you do.")
             }
             Section {
                 Toggle("Attention counts", isOn: Binding(

@@ -16,23 +16,30 @@ struct CompanionSettings: Codable, Equatable, Sendable {
     /// The replies a device may send. Only these: a device names one by id
     /// and never sends text of its own.
     var quickReplies: [CompanionQuickReply] = CompanionQuickReply.defaults
+    /// Usage accounts never sent to a device, by the report's account id
+    /// (`CompanionUsageMapper.accountID`). Kept as what is *hidden*, so an
+    /// account added later is sent until it is hidden here. Sorted, so the
+    /// settings file does not churn.
+    var hiddenUsageAccounts: [String] = []
 
     init(
         enabled: Bool = false,
         redactDetails: Bool = false,
         allowPermissionAnswers: Bool = false,
         allowQuickReplies: Bool = false,
-        quickReplies: [CompanionQuickReply] = CompanionQuickReply.defaults
+        quickReplies: [CompanionQuickReply] = CompanionQuickReply.defaults,
+        hiddenUsageAccounts: [String] = []
     ) {
         self.enabled = enabled
         self.redactDetails = redactDetails
         self.allowPermissionAnswers = allowPermissionAnswers
         self.allowQuickReplies = allowQuickReplies
         self.quickReplies = quickReplies
+        self.hiddenUsageAccounts = Self.normalized(hiddenUsageAccounts)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, redactDetails, allowPermissionAnswers, allowQuickReplies, quickReplies
+        case enabled, redactDetails, allowPermissionAnswers, allowQuickReplies, quickReplies, hiddenUsageAccounts
     }
 
     /// Lenient: a missing or mistyped field takes its default rather than
@@ -50,6 +57,24 @@ struct CompanionSettings: Codable, Equatable, Sendable {
         } else {
             quickReplies = CompanionQuickReply.defaults
         }
+        hiddenUsageAccounts = Self.normalized(
+            (try? c.decodeIfPresent([String].self, forKey: .hiddenUsageAccounts)) ?? [])
+    }
+
+    /// Whether an account's usage is sent to paired devices.
+    func sendsUsage(of accountID: String) -> Bool {
+        !hiddenUsageAccounts.contains(accountID)
+    }
+
+    mutating func setSendsUsage(of accountID: String, _ sends: Bool) {
+        var hidden = Set(hiddenUsageAccounts)
+        if sends { hidden.remove(accountID) } else { hidden.insert(accountID) }
+        hiddenUsageAccounts = Self.normalized(Array(hidden))
+    }
+
+    /// Unique, non-empty, sorted.
+    private static func normalized(_ ids: [String]) -> [String] {
+        Set(ids.filter { !$0.isEmpty }).sorted()
     }
 
     /// The presets as a device sees them, only the valid ones.

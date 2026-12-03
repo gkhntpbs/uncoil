@@ -9,6 +9,7 @@ import SwiftUI
 /// a guarantee it does not make.
 struct CompanionSettingsPage: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var usage: UsageStore
     @ObservedObject private var bridge = CompanionBridge.shared
     @ObservedObject private var devices = CompanionBridge.shared.devices
     @State private var testSent = false
@@ -48,6 +49,12 @@ struct CompanionSettingsPage: View {
             }
 
             devicesSection
+
+            CompanionUsageAccountsSection(
+                options: usageAccountOptions,
+                isSent: { companion.sendsUsage(of: $0) },
+                setSent: { id, sent in update { $0.setSendsUsage(of: id, sent) } }
+            )
 
             actionsSection
 
@@ -218,6 +225,20 @@ struct CompanionSettingsPage: View {
         .settingsID("companion.grant.replies.\(device.id.uuidString)")
     }
 
+    // MARK: Usage on devices
+
+    /// Every account the usage layer could report, read yet or not.
+    private var usageAccountOptions: [CompanionUsageAccountOption] {
+        let accounts = settings.accounts
+        return CompanionUsageAccountOption.all(
+            installed: settings.installedProviders.filter { usage.isSupported($0) },
+            accounts: accounts,
+            reported: usage.entries.compactMap { key, entry in
+                entry.snapshot == nil ? nil : CompanionUsageMapper.canonical(key, accounts: accounts)
+            }
+        )
+    }
+
     // MARK: Actions from devices
 
     private func update(_ change: (inout CompanionSettings) -> Void) {
@@ -360,6 +381,44 @@ struct CompanionSettingsPage: View {
 
     static func clock(_ seconds: Int) -> String {
         String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// Settings › Watch & iPhone › Usage on Devices: which accounts' usage the
+/// bridge sends. A switch per account, on unless turned off — the Mac's
+/// choice, applied before anything is sent; a watch can hide more on its own.
+struct CompanionUsageAccountsSection: View {
+    let options: [CompanionUsageAccountOption]
+    let isSent: (String) -> Bool
+    let setSent: (String, Bool) -> Void
+
+    var body: some View {
+        Section {
+            if options.isEmpty {
+                Text("No account has usage to send yet.")
+                    .foregroundStyle(Theme.textDim)
+            }
+            ForEach(options) { option in
+                Toggle(isOn: Binding(
+                    get: { isSent(option.id) },
+                    set: { setSent(option.id, $0) }
+                )) {
+                    HStack(spacing: 8) {
+                        ProviderMark(provider: option.provider, size: 14)
+                        Text(option.title)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(option.title)
+                    }
+                }
+                .accessibilityLabel(option.title)
+                .settingsID("companion.usage.\(option.id)")
+            }
+        } header: {
+            Text("Usage on Devices")
+        } footer: {
+            SettingsNote(String(localized: "Hidden accounts are never sent to devices. New accounts are sent until you turn them off here; a watch can also hide accounts on its own Home Screen."))
+        }
     }
 }
 
