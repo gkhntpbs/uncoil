@@ -11,6 +11,16 @@
 	-->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Uncoil connects to your Mac on the local network to receive notifications from your coding agents.</string>
+	<!--
+	  Background time: an extended runtime session keeps the app (and its
+	  event stream) running for up to an hour after it leaves the screen.
+	  Physical therapy is the only session type that runs in the background
+	  without being scheduled; it needs no special entitlement.
+	-->
+	<key>WKBackgroundModes</key>
+	<array>
+		<string>physical-therapy</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

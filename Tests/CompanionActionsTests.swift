@@ -657,7 +657,9 @@ final class CompanionActionRouteTests: XCTestCase {
         let (dev, token) = try device(bridge)
         var request = signedRequest("GET", "/v1/status", deviceID: dev.id, token: token)
         var signature = try XCTUnwrap(request.headers["x-uncoil-signature"])
-        signature = String(signature.dropLast()) + (signature.hasSuffix("A") ? "B" : "A")
+        // The first character: the last one of 32 bytes in base64url carries
+        // two padding bits, so changing it could leave the bytes as they were.
+        signature = (signature.hasPrefix("A") ? "B" : "A") + String(signature.dropFirst())
         request.headers["x-uncoil-signature"] = signature
         XCTAssertEqual(respond(bridge, request).status, 401)
         // Signed with a token that is not this device's.

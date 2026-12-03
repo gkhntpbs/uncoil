@@ -135,6 +135,9 @@ targets:
       # The actions' pure parts: the once-only tip flag, refresh progress,
       # what an answer says.
       - path: ../Shared/CompanionWatchActions.swift
+      # Home layout, the on-screen alert queue, the connection log, and when
+      # to ask for background time.
+      - path: ../Shared/CompanionWatchPrefs.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
     settings:

@@ -38,13 +38,33 @@ struct WatchHomeView: View {
                 .tag(Page.usage)
         }
         .tabViewStyle(.verticalPage)
+        // The bar beside the crown — the pager's page indicator, which also
+        // tracks each page's own scrolling — otherwise stays on screen for as
+        // long as a page is shown. Hidden, it comes up only while the crown
+        // turns. The environment value reaches every page's ScrollView too.
+        .scrollIndicators(.hidden)
+        .onChange(of: model.requestedPage) { _, requested in
+            guard let requested else { return }
+            page = requested
+            model.requestedPage = nil
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 WatchHeader { showStatus = true }
                     .modifier(WatchAlwaysOnOverride())
             }
         }
-        .navigationDestination(isPresented: $showSettings) { WatchSettingsView() }
+        .navigationDestination(isPresented: $showSettings) {
+            #if DEBUG
+            switch WatchAutomation.settingsScreen {
+            case "home": WatchHomeLayoutView()
+            case "log": WatchConnectionLogView()
+            default: WatchSettingsView()
+            }
+            #else
+            WatchSettingsView()
+            #endif
+        }
         .sheet(isPresented: $showStatus, onDismiss: {
             if tipAfterSheet {
                 tipAfterSheet = false
@@ -60,7 +80,10 @@ struct WatchHomeView: View {
             })
         }
         #if DEBUG
-        .onAppear { if let start = WatchAutomation.startPage { page = start } }
+        .onAppear {
+            if let start = WatchAutomation.startPage { page = start }
+            if WatchAutomation.settingsScreen != nil { showSettings = true }
+        }
         #endif
     }
 }
@@ -197,13 +220,15 @@ struct WatchOverviewPage: View {
                 if model.connection == .revoked {
                     revoked
                 }
-                Button { open(.events) } label: {
-                    WatchAttentionTiles(summary: model.attention, live: model.connection == .connected)
+                if model.homeLayout.showAttention {
+                    Button { open(.events) } label: {
+                        WatchAttentionTiles(summary: model.attention, live: model.connection == .connected)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows what is waiting, with the answers this watch may give")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows what is waiting, with the answers this watch may give")
-                WatchUsageOverview(report: model.usage, supported: usageSupported) { open(.usage) }
-                if let latest = model.events.first {
+                WatchUsageOverview(report: model.usage, layout: model.homeLayout, supported: usageSupported) { open(.usage) }
+                if model.homeLayout.showLatestEvent, let latest = model.events.first {
                     Button { open(.events) } label: {
                         WatchLatestEvent(event: latest)
                     }
@@ -329,6 +354,7 @@ struct WatchLatestEvent: View {
 /// first.
 struct WatchUsageOverview: View {
     let report: CompanionUsageReport?
+    var layout = CompanionWatchHomeLayout()
     let supported: Bool
     let openDetail: () -> Void
     @Environment(\.isLuminanceReduced) private var dimmed
@@ -344,7 +370,7 @@ struct WatchUsageOverview: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     Spacer(minLength: 2)
-                    if let report, !report.accounts.isEmpty {
+                    if let report, case .accounts = layout.usageContent(report) {
                         Text(freshness(report, now: context.date))
                             .font(.caption2)
                             .foregroundStyle(WatchTheme.textDim)
@@ -353,18 +379,21 @@ struct WatchUsageOverview: View {
                     }
                 }
             }
-            if let report, !report.accounts.isEmpty {
+            switch layout.usageContent(report) {
+            case .accounts(let accounts):
                 Button(action: openDetail) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 46, maximum: 70), spacing: 4, alignment: .top)],
                               alignment: .leading, spacing: 6) {
-                        ForEach(report.accounts) { account in
+                        ForEach(accounts) { account in
                             WatchUsageRingCell(account: account)
                         }
                     }
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Shows every limit")
-            } else {
+            case .allHidden:
+                WatchAllAccountsHiddenNote()
+            case .noFigures:
                 Text(supported ? "No figures yet. They appear once Uncoil on the Mac has read an account's usage."
                                : "Update Uncoil on the Mac to see limits here.")
                     .font(.caption2)
@@ -378,7 +407,7 @@ struct WatchUsageOverview: View {
     /// figure that could be wrong.
     private func freshness(_ report: CompanionUsageReport, now: Date) -> String {
         // Stale accounts carry their own badge; this is the age of the rest.
-        guard let oldest = report.accounts.filter({ $0.unavailable == nil && !$0.stale }).map(\.updatedAt).min()
+        guard let oldest = layout.visibleAccounts(report.accounts).filter({ $0.unavailable == nil && !$0.stale }).map(\.updatedAt).min()
         else { return "" }
         return WatchTime.ago(oldest, now: now)
     }
@@ -494,15 +523,18 @@ struct WatchUsagePage: View {
                 if model.offers(CompanionWire.capabilityUsageRefresh) {
                     WatchUsageRefreshControl()
                 }
-                if let report = model.usage, !report.accounts.isEmpty {
+                switch model.homeLayout.usageContent(model.usage) {
+                case .accounts(let accounts):
                     TimelineView(.everyMinute) { context in
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(report.accounts) { account in
+                            ForEach(accounts) { account in
                                 WatchUsageCard(account: account, now: context.date)
                             }
                         }
                     }
-                } else {
+                case .allHidden:
+                    WatchAllAccountsHiddenNote()
+                case .noFigures:
                     Text("No figures yet.")
                         .font(.footnote)
                         .foregroundStyle(WatchTheme.textDim)
@@ -511,6 +543,17 @@ struct WatchUsagePage: View {
             .padding(.leading, 2).padding(.trailing, 8)
         }
         .containerBackground(WatchTheme.pageBackground(dimmed: dimmed), for: .tabView)
+    }
+}
+
+/// Every account is hidden in Settings › Home Screen: say so, and where.
+struct WatchAllAccountsHiddenNote: View {
+    var body: some View {
+        Text("All accounts are hidden. Show them in Settings › Home Screen.")
+            .font(.caption2)
+            .foregroundStyle(WatchTheme.textDim)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("watch.usage.allHidden")
     }
 }
 
@@ -760,6 +803,24 @@ struct WatchAutomationEnvironment: ViewModifier {
 }
 
 extension WatchAutomation {
+    /// `-uncoil-settings home|log|main`: open on that Settings screen.
+    static var settingsScreen: String? { value(after: "-uncoil-settings") }
+
+    /// `-uncoil-hide-accounts id,id`: hide those accounts, as Settings ›
+    /// Home Screen would.
+    static var hiddenAccounts: [String]? {
+        value(after: "-uncoil-hide-accounts").map { $0.split(separator: ",").map(String.init) }
+    }
+
+    /// `-uncoil-alert-demo`: put sample events up as full-screen alerts.
+    static var alertDemo: Bool { ProcessInfo.processInfo.arguments.contains("-uncoil-alert-demo") }
+
+    private static func value(after flag: String) -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+        return args[index + 1]
+    }
+
     static var startPage: WatchHomeView.Page? {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-uncoil-page"), index + 1 < args.count else { return nil }

@@ -115,11 +115,52 @@ the Mac again the same way the iPhone does, minus Bonjour: the last address,
 the Mac's `.local` name, then the rest of the port range, each identified by the
 `X-Uncoil-Mac-ID` header before any signed request is sent.
 
+### Staying connected in the background
+
+The watch receives events **while the Uncoil watch app runs**. watchOS
+suspends an ordinary app soon after it leaves the screen — the wrist goes down,
+another app comes to the front — and a suspended app's stream carries nothing.
+
+**Stay connected in background** (watch Settings, on by default) asks watchOS
+for background time with an extended runtime session
+(`WKExtendedRuntimeSession`, `Companion/Watch/WatchBackground.swift`). Checked
+against the watchOS 27.2 SDK in Xcode 27.2 and Apple's
+[Using extended runtime sessions](https://developer.apple.com/documentation/watchkit/using-extended-runtime-sessions):
+
+- `WKBackgroundModes` takes one session type per app: `self-care`,
+  `mindfulness`, `physical-therapy` or `alarm` (Xcode's
+  `DVTCorePlistStructDefs` lists them with `workout-processing` and
+  `underwater-depth`). Self care (10 minutes) and mindfulness (1 hour) run only
+  while the app stays frontmost; a smart alarm (30 minutes) must be scheduled
+  ahead and has to sound. **Physical therapy runs in the background for up to
+  1 hour** — "even if the user dismisses the app or launches another app" — and
+  is the one used (`Companion/Watch/Info.plist`).
+- It needs **no special entitlement**, only the Info.plist key: the watch app
+  signs with an ordinary development profile. App Review may still ask what an
+  app does with a physical-therapy session; for a build you sign yourself that
+  does not apply.
+- A session can only be **started while the app is active**, and only one runs
+  at a time (`WKExtendedRuntimeSessionErrorMustBeActiveToStartOrSchedule`,
+  `…InvalidationReasonSessionInProgress` in `WKExtendedRuntimeSession.h`).
+  Sustained high CPU use can end it; an idle stream is not that.
+
+So `CompanionBackgroundRuntimePlanner` (shared, unit-tested) decides each time
+the app becomes active: start a session if none runs, and swap a running one
+for a fresh hour once less than 40 minutes of it are left. Looking at Uncoil
+now and then keeps it connected indefinitely; **an hour after it was last
+opened** the session ends, watchOS suspends the app, and the next time it is
+opened it reconnects, gets the missed events replayed, and starts a new hour.
+Every start, renewal and end (with watchOS's reason) goes to the connection log.
+
+While the app is in the background, an event is posted as a local
+notification and watchOS shows it as its own full notification (short look,
+then long look with **Allow…** / **Deny** for an answerable request) — the
+app is not asked how to present it.
+
 ### Staying open: Return to App
 
-The watch receives events **while the Uncoil watch app is open**. With the
-wrist down, watchOS may suspend it, and a suspended app's connection carries
-nothing. To keep it in front:
+Return to App still helps: it brings Uncoil back when the wrist comes up, so
+the session is renewed and what arrived is on screen. To set it:
 
 > On the watch: **Settings › General › Return to Clock › Uncoil › Return to
 > App** (on).
@@ -143,13 +184,49 @@ Each event:
    input, problems and the test; `.success` for a finished turn;
    `.directionUp` for a background wait);
 2. goes to the top of the watch's list (the last 50 are kept);
-3. is posted as a local notification from the watch app, so it is seen even if
-   the app went inactive. While the app is on screen the notification only goes
-   to Notification Center (the haptic and the list already said it).
+3. with the app on screen — active, or dimmed by Always On under Return to
+   App — comes up as a **full-screen card** (`WatchAlertCard`): the headline,
+   project and session, what the agent asks (for a permission request), and
+   what can be done about it: **Allow…** (asks once more) and **Deny** for a
+   request this watch may answer, bound to the request's handle when the
+   event arrived; the Mac's **quick replies** for a session waiting for input;
+   **Open** (the events page) and **Dismiss**. Several events queue
+   (`CompanionAlertQueue`, at most 10): the newest is shown with "+2 more",
+   and **Next** brings up the one under it. In Always On the card stays,
+   dimmed, with its buttons hidden until the wrist comes up;
+4. is posted as a local notification from the watch app. In the foreground
+   the system's small banner is never added on top of the card
+   (`userNotificationCenter(_:willPresent:)` answers `[.list]` while active,
+   `[.sound, .list]` while inactive so a lowered wrist still feels it); in
+   the background watchOS shows it full screen by itself. Tapping a
+   notification opens the app on that event's card.
 
 The watch reports its own presence (`appState: watchDirect` while it is on
 screen, `inactive`/`background` with the wrist down), and the Mac shows it as
 **Watch connected directly** (or **… (screen off)**).
+
+### Connection log
+
+Both ends now say what the connection did, so a watch that "will not stay
+connected" can be diagnosed instead of guessed at.
+
+- **On the watch: Settings › Connection Log** — the last 200 lines
+  (`CompanionConnectionLog`, kept across launches): the app launching and
+  moving between active, inactive and background; the Mac found at an address
+  or not found and why; the stream opening (and resuming); it ending, with the
+  error and its `URLError` code; each retry and its delay; a stream dropped
+  for silence; the background session starting, renewing and ending with
+  watchOS's reason.
+- **On the Mac: `companion.log`** in `~/Library/Application Support/Uncoil/Logs/`
+  (Settings › About › Open Logs Folder, and the debug bundle) — the bridge starting
+  and on which port; every stream opening and closing per device (name and
+  the id's first eight characters, client kind, how long it was open, and
+  why it closed: the device hung up, a send failed, replaced by a new stream,
+  revoked, the bridge stopped); and signed requests it refused (unknown device
+  or bad signature, clock skew, replay, rate limit), at most once a minute per
+  device, path and reason. Probes without credentials are not logged.
+
+Neither log ever holds a token, a signature or a request body.
 
 ### The watch's screens
 
@@ -174,6 +251,12 @@ a glanceable app, as in Weather or Activity):
      figures that are no longer being refreshed, a red badge an account the
      provider refuses; an account with no figures is a dashed ring.
    - The **latest event**, one line; tapping it opens the events page.
+   - **Settings › Home Screen** chooses what the overview shows: each account
+     on its own switch (hidden accounts leave both the rings and the Limits
+     page; they are remembered by the report's stable account id, and an
+     account the Mac starts reporting later is shown until hidden — if every
+     account is hidden, both places say so and point to this screen), and
+     whether the attention tiles and the latest event are shown.
 2. **Events** — **Waiting on you** first: the permission requests and the
    sessions waiting for input right now, from `/v1/status`, with **Allow** /
    **Deny** or **Reply** where this watch may use them (see Actions from the
@@ -190,6 +273,12 @@ connection dot — green, or amber/red with a word (*Offline*, *Connecting*,
 Reconnect button and Settings. The header is kept narrow on purpose: wider,
 and watchOS drops the clock from that row, which an app that stays on screen
 cannot afford.
+
+**Scroll indicator.** The bar beside the crown was the vertical pager's page
+indicator, which also tracks each page's own scrolling and otherwise stays on
+screen for as long as a page is shown. The pager sets
+`.scrollIndicators(.hidden)`, which reaches every page's `ScrollView`, so the
+bar is not drawn at rest.
 
 **Always On.** With the wrist down (`isLuminanceReduced`) the pages lose the
 violet gradient and the panel fills, colours drop to about half, nothing
@@ -209,8 +298,10 @@ older Mac the Limits section says to update Uncoil there.
   has not been verified; if the watch only connects with the iPhone away (or
   only with it near), that is why. TN3135 recommends testing both, with the
   iPhone's Wi-Fi and Bluetooth turned off in Settings (not Control Center).
-- **Not in the background.** Delivery is while the app is open (or just
-  lowered). Nothing here keeps it running with another app in front.
+- **An hour in the background.** With Stay connected in background, delivery
+  continues for up to an hour after Uncoil was last opened, with the wrist
+  down or another app in front; after that it waits for the app to be opened
+  again (see Staying connected in the background).
 - The `.local` name is resolved by the system's URL loading; whether watchOS
   resolves `.local` names on every network has not been verified, so the IPv4
   address is the one to type.
@@ -954,9 +1045,12 @@ xcodebuild -project UncoilCompanion.xcodeproj -scheme UncoilCompanionWatch \
   listed networks (the name must match exactly, including case), and the build
   must carry the Local Push entitlement — the screen says so when it does not.
 - **Nothing arrives on the watch.** Check that the event's **Watch/iPhone**
-  channel is on in Settings › Attention, keep Uncoil open on the watch (Return
-  to App), and use **Send test notification**. The Mac's device row should say
-  **Watch connected directly**.
+  channel is on in Settings › Attention, keep Stay connected in background on
+  (and Return to App), and use **Send test notification**. The Mac's device row
+  should say **Watch connected directly**. Then read both logs: the watch's
+  Settings › Connection Log says whether it found the Mac and why its stream
+  ended; the Mac's `companion.log` whether a stream opened at all, and why
+  requests were refused.
 - **Find Mac finds nothing.** The bridge must be on, the watch on the same
   Wi-Fi as the Mac (not only connected through its iPhone), and the network
   must not isolate clients. **This watch has no Wi-Fi address to scan from**

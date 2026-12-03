@@ -117,6 +117,14 @@ final class CompanionBridge: ObservableObject {
     var sendReply: ((_ sessionID: UUID, _ text: String, _ deviceID: UUID) -> CompanionReplyOutcome)?
     /// Where action decisions are written (the app's audit log).
     var audit: (CompanionAuditEntry) -> Void = { _ in }
+    /// One line per connection event — a stream opened or closed and why, a
+    /// signed request refused — for the app's `companion.log`. Device ids
+    /// and names, paths and reasons only: never a token, a signature or a
+    /// request body.
+    var log: (String) -> Void = { _ in }
+    /// When each kind of refusal was last logged, so a device retrying every
+    /// few seconds writes one line a minute, not hundreds.
+    private var refusalLogged: [String: Date] = [:]
     lazy var macName: String = Host.current().localizedName ?? "Mac"
     /// The Mac's Bonjour host name, offered to the phone as a fallback.
     lazy var localHostName: String? = CompanionIdentityStore.localHostName()
@@ -150,7 +158,7 @@ final class CompanionBridge: ObservableObject {
     /// Every byte a connection received, before parsing — for the loopback
     /// test that proves a token never crosses the network. Nil in the app.
     var rawRequestTap: ((Data) -> Void)?
-    private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String)] = [:]
+    private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String, openedAt: Date)] = [:]
     private var ring: [(seq: Int, frame: String)] = []
     private var sequence = 0
     /// Distinguishes this run's event ids from a previous run's, so a client
@@ -209,7 +217,10 @@ final class CompanionBridge: ObservableObject {
             macID: macID,
             bridge: self
         )
-        listener.onState = { [weak self] state in self?.runState = state }
+        listener.onState = { [weak self] state in
+            if self?.runState != state { self?.log("bridge \(Self.describe(state))") }
+            self?.runState = state
+        }
         self.listener = listener
         listener.start()
         heartbeat?.invalidate()
@@ -219,6 +230,7 @@ final class CompanionBridge: ObservableObject {
     }
 
     func stop() {
+        if listener != nil { log("bridge stopping; closing \(streams.count) stream(s)") }
         heartbeat?.invalidate()
         heartbeat = nil
         usageTimer?.invalidate()
@@ -655,20 +667,78 @@ final class CompanionBridge: ObservableObject {
         lastEventID: String?,
         kind: String = CompanionWire.clientApp
     ) {
+        let now = clock()
         for (key, entry) in streams where entry.deviceID == deviceID && entry.kind == kind && entry.client !== client {
             streams.removeValue(forKey: key)
+            logClosed(entry, reason: "replaced by a new stream from the same device", now: now)
             entry.client.close()
         }
-        streams[ObjectIdentifier(client)] = (client, deviceID, kind)
+        streams[ObjectIdentifier(client)] = (client, deviceID, kind, now)
         recount()
         var opening = CompanionSSE.retry(milliseconds: 3000) + CompanionSSE.comment("uncoil \(CompanionWire.version)")
-        for entry in replay(after: lastEventID) { opening += entry }
+        let replayed = replay(after: lastEventID)
+        for entry in replayed { opening += entry }
+        log("stream open: \(deviceLabel(deviceID)) client=\(kind)"
+            + (lastEventID == nil ? "" : " resuming, \(replayed.count) replayed")
+            + "; \(streams.count) open")
         client.write(Data(opening.utf8))
     }
 
-    func detach(_ client: CompanionStreamClient) {
-        guard streams.removeValue(forKey: ObjectIdentifier(client)) != nil else { return }
+    /// A stream ended on the connection's side: `reason` says how (the
+    /// device hung up, a send failed, …).
+    func detach(_ client: CompanionStreamClient, reason: String = "closed") {
+        guard let entry = streams.removeValue(forKey: ObjectIdentifier(client)) else { return }
+        logClosed(entry, reason: reason, now: clock())
         recount()
+    }
+
+    private func logClosed(
+        _ entry: (client: CompanionStreamClient, deviceID: UUID, kind: String, openedAt: Date),
+        reason: String,
+        now: Date
+    ) {
+        let seconds = max(0, Int(now.timeIntervalSince(entry.openedAt)))
+        log("stream closed: \(deviceLabel(entry.deviceID)) client=\(entry.kind) after \(seconds) s — \(reason)")
+    }
+
+    /// "Apple Watch (3201617C)": the name the user gave and the id's start.
+    func deviceLabel(_ id: UUID) -> String {
+        let short = String(id.uuidString.prefix(8))
+        guard let name = devices.devices.first(where: { $0.id == id })?.name else { return "device \(short)" }
+        return "\(name) (\(short))"
+    }
+
+    /// Logs a refused request with credentials, at most once a minute per
+    /// device, path and status.
+    func logRefusal(_ request: CompanionHTTPRequest, _ response: CompanionHTTPResponse) {
+        let claimed = request.header(CompanionSigning.deviceHeader).flatMap(UUID.init(uuidString:))
+        let who = claimed.map(deviceLabel) ?? "unknown device"
+        let key = "\(who)|\(request.path)|\(response.status)"
+        let now = clock()
+        if let last = refusalLogged[key], now.timeIntervalSince(last) < 60 { return }
+        refusalLogged[key] = now
+        if refusalLogged.count > 64 { refusalLogged = refusalLogged.filter { now.timeIntervalSince($0.value) < 60 } }
+        let why: String
+        if response.headers.contains(where: { $0.0 == CompanionSigning.authErrorHeader }) {
+            why = "clock skew: the device's clock is more than two minutes from the Mac's"
+        } else {
+            switch response.status {
+            case 401: why = "unknown device or bad signature (revoked, or paired with another Mac)"
+            case 409: why = "replayed request"
+            case 429: why = "rate limited"
+            default: why = "HTTP \(response.status)"
+            }
+        }
+        log("refused \(request.method) \(request.path) from \(who): \(why)")
+    }
+
+    private static func describe(_ state: RunState) -> String {
+        switch state {
+        case .off: "off"
+        case .starting: "starting"
+        case .running(let port): "listening on port \(port)"
+        case .failed(let reason): "failed: \(reason)"
+        }
     }
 
     /// Derives the published connection sets from the live streams.
@@ -754,6 +824,7 @@ final class CompanionBridge: ObservableObject {
     private func closeStreams(for deviceID: UUID) {
         for (key, entry) in streams where entry.deviceID == deviceID {
             streams.removeValue(forKey: key)
+            logClosed(entry, reason: "device revoked or replaced", now: clock())
             entry.client.close()
         }
         recount()

@@ -23,13 +23,17 @@ struct UncoilCompanionWatchApp: App {
 
 /// The watch app: it connects to the Mac itself.
 ///
-/// While the app is open — and with **Return to App** set for Uncoil in the
-/// watch's settings it stays open — it holds the Mac's event stream over Wi-Fi
-/// with plain URLSession, the only networking watchOS gives an ordinary app.
-/// Every event plays a haptic, lands in the list, and is posted as a local
-/// notification so it is still seen if the app went inactive. When the app
-/// comes back to the front it reconnects at once, and the Mac replays what was
-/// missed in the meantime (`Last-Event-ID`).
+/// While the app runs it holds the Mac's event stream over Wi-Fi with plain
+/// URLSession, the only networking watchOS gives an ordinary app. With
+/// **Stay connected in background** (on by default) an extended runtime
+/// session keeps it running for up to an hour after it was last opened
+/// (`WatchBackgroundRuntime`), so the stream survives the wrist going down.
+///
+/// An event that arrives with the app on screen comes up as a full-screen
+/// card (`alerts`); one that arrives with the app in the background is a
+/// local notification, which watchOS shows as its own full notification.
+/// When the app comes back to the front it reconnects at once if needed, and
+/// the Mac replays what was missed in the meantime (`Last-Event-ID`).
 ///
 /// The iPhone is only a helper: it can hand over the Mac's address, or a
 /// token of the watch's own, over WatchConnectivity. Without it, the address is
@@ -64,6 +68,22 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     /// handle, never whatever is pending in the session by then.
     @Published var confirmAllow: CompanionPermissionTarget?
     @Published private(set) var isActive = true
+    /// Events waiting to be shown full screen.
+    @Published private(set) var alerts = CompanionAlertQueue()
+    /// The permission request each alert's event was about, bound once, when
+    /// it arrived — the card's Allow and Deny answer that one and no other.
+    @Published private(set) var alertTargets: [String: CompanionPermissionTarget] = [:]
+    /// A page the home screen should turn to (an alert's Open).
+    @Published var requestedPage: WatchHomeView.Page?
+    /// Settings › Home Screen.
+    @Published private(set) var homeLayout: CompanionWatchHomeLayout
+    /// Settings › Connection Log.
+    @Published private(set) var connectionLog: CompanionConnectionLog
+    /// Settings › Stay connected in background.
+    @Published private(set) var stayConnected: Bool
+    /// Until when watchOS keeps the app running in the background; nil when
+    /// no session runs.
+    @Published private(set) var backgroundUntil: Date?
     /// The Mac's attention snapshot, as last read. Kept while disconnected
     /// and shown dimmed: the last known state, not the current one.
     @Published private(set) var status: CompanionStatus?
@@ -75,6 +95,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     private let session = CompanionBridgeClient.makeSession()
     private var lastHaptic: Date?
     private var appState: CompanionAppState = .watchDirect
+    private var phase: ScenePhase = .active
+    private let background = WatchBackgroundRuntime()
+    private var logSave: Task<Void, Never>?
     private var statusRefresh: Task<Void, Never>?
     private var refreshTicker: Task<Void, Never>?
     /// How often the attention counts are re-read while the app is on screen.
@@ -86,7 +109,17 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         events = WatchDefaults.loadEvents()
         endpoint = WatchDefaults.loadEndpoint()
         usage = WatchDefaults.loadUsage()
+        homeLayout = WatchDefaults.homeLayout.load()
+        connectionLog = WatchDefaults.loadConnectionLog()
+        stayConnected = WatchDefaults.stayConnected
         super.init()
+        link.onLog = { [weak self] line in self?.log(line) }
+        background.onLog = { [weak self] line in self?.log(line) }
+        background.onChange = { [weak self] in
+            guard let self else { return }
+            self.backgroundUntil = self.background.expiresAt
+        }
+        log("app launched")
         if let mac = WatchPairingStore.load(), WatchTokenStore.read() != nil {
             paired = mac
             connection = .paused
@@ -99,6 +132,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         }
         link.onUsage = { [weak self] report in
             self?.usage = report
+            self?.pruneLayout(report)
             self?.usageRefresh.received(report)
             WatchDefaults.saveUsage(report)
         }
@@ -113,17 +147,35 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             WCSession.default.activate()
         }
         if paired != nil { link.start() }
+        #if DEBUG
+        if let hidden = WatchAutomation.hiddenAccounts {
+            homeLayout.hiddenAccountIDs = Set(hidden)
+            WatchDefaults.homeLayout.save(homeLayout)
+        }
+        if WatchAutomation.alertDemo {
+            let now = Date()
+            alerts.push(CompanionEvent(id: "demo-done", ts: now.addingTimeInterval(-90), kind: .turnDone,
+                                       projectName: "api", sessionTitle: "Tests", sessionID: "demo-1"))
+            alerts.push(CompanionEvent(id: "demo-input", ts: now.addingTimeInterval(-40), kind: .input,
+                                       projectName: "uncoil", sessionTitle: "Watch", sessionID: "demo-2"))
+            alerts.push(CompanionEvent(id: "demo-permission", ts: now, kind: .permission, projectName: "uncoil",
+                                       sessionTitle: "Release notes for the next edge build", sessionID: "demo-3"))
+        }
+        #endif
     }
 
     // MARK: Lifecycle
 
     func scenePhaseChanged(_ phase: ScenePhase) {
+        if phase != self.phase { log("app \(Self.describe(phase))") }
+        self.phase = phase
         switch phase {
         case .active:
             isActive = true
             appState = .watchDirect
             if paired != nil, connection != .revoked { link.wakeOrRefresh() }
             startStatusRefresh()
+            updateBackgroundRuntime()
         case .inactive:
             isActive = false
             appState = .inactive
@@ -151,6 +203,99 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         }
     }
 
+    private static func describe(_ phase: ScenePhase) -> String {
+        switch phase {
+        case .active: "active"
+        case .inactive: "inactive (screen dimmed or covered)"
+        case .background: "in the background"
+        @unknown default: "in an unknown state"
+        }
+    }
+
+    // MARK: Background time
+
+    /// Starts, renews or ends the background session for the current state.
+    private func updateBackgroundRuntime() {
+        background.update(enabled: stayConnected, paired: paired != nil && connection != .revoked,
+                          active: phase == .active)
+        backgroundUntil = background.expiresAt
+    }
+
+    func setStayConnected(_ on: Bool) {
+        stayConnected = on
+        WatchDefaults.stayConnected = on
+        log(on ? "stay connected in background: on" : "stay connected in background: off")
+        updateBackgroundRuntime()
+    }
+
+    // MARK: Connection log
+
+    func log(_ line: String) {
+        connectionLog.append(line)
+        // Written a moment later, once per burst: a reconnect writes several
+        // lines in a row.
+        logSave?.cancel()
+        logSave = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            WatchDefaults.saveConnectionLog(self.connectionLog)
+        }
+    }
+
+    func clearConnectionLog() {
+        connectionLog.removeAll()
+        WatchDefaults.saveConnectionLog(connectionLog)
+    }
+
+    // MARK: Home layout
+
+    func setAccountVisible(_ id: String, _ visible: Bool) {
+        homeLayout.setVisible(id, visible)
+        WatchDefaults.homeLayout.save(homeLayout)
+    }
+
+    func setShowAttention(_ on: Bool) {
+        homeLayout.showAttention = on
+        WatchDefaults.homeLayout.save(homeLayout)
+    }
+
+    func setShowLatestEvent(_ on: Bool) {
+        homeLayout.showLatestEvent = on
+        WatchDefaults.homeLayout.save(homeLayout)
+    }
+
+    private func pruneLayout(_ report: CompanionUsageReport) {
+        var next = homeLayout
+        next.prune(keeping: report.accounts)
+        guard next != homeLayout else { return }
+        homeLayout = next
+        WatchDefaults.homeLayout.save(next)
+    }
+
+    // MARK: Alerts
+
+    func dismissAlert() {
+        alerts.dismissCurrent()
+        trimAlertTargets()
+    }
+
+    func dismissAllAlerts() {
+        alerts.removeAll()
+        trimAlertTargets()
+    }
+
+    private func trimAlertTargets() {
+        let queued = Set(alerts.events.map(\.id))
+        alertTargets = alertTargets.filter { queued.contains($0.key) }
+    }
+
+    /// An alert's Open: the events page, where what is waiting is listed.
+    func openFromAlert() {
+        alerts.removeAll()
+        trimAlertTargets()
+        requestedPage = .events
+    }
+
     /// What the attention tiles count, from the Mac's snapshot.
     var attention: WatchAttentionSummary? {
         status.map(WatchAttentionSummary.init)
@@ -168,11 +313,15 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         case .searching: connection = .searching
         case .connected:
             connection = .connected
+            updateBackgroundRuntime()
             // Claimed — and saved — before it is shown: however the sheet is
             // then closed, it does not come back on the next connection.
             if WatchDefaults.returnTip.claim() { showTip = true }
         case .waiting(let seconds, let reason): connection = .waiting(seconds: seconds, reason: reason)
-        case .revoked: connection = .revoked
+        case .revoked:
+            connection = .revoked
+            // Nothing left to stay connected to.
+            updateBackgroundRuntime()
         case .unpaired: connection = .unpaired
         }
     }
@@ -344,7 +493,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         let ask = true
         #endif
         if ask { Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) } }
+        log("paired with \(mac.macName)")
         link.start()
+        updateBackgroundRuntime()
     }
 
     func setManualEndpoint(host: String, port: UInt16) {
@@ -355,6 +506,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     }
 
     func unpair() {
+        log("unpaired")
         link.stop()
         WatchTokenStore.delete()
         WatchPairingStore.delete()
@@ -362,7 +514,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         connection = .unpaired
         status = nil
         usage = nil
+        alerts.removeAll()
         WatchDefaults.saveUsage(nil)
+        updateBackgroundRuntime()
     }
 
     func clearEvents() {
@@ -379,6 +533,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         if events.count > WatchDefaults.maxEvents { events.removeLast(events.count - WatchDefaults.maxEvents) }
         WatchDefaults.saveEvents(events)
         playHaptic(for: event.kind)
+        // On screen (even dimmed, with Return to App): a full-screen card.
+        // In the background the notification below is what is seen.
+        if phase != .background { alerts.push(event) }
         guard event.kind == .permission, let sessionID = event.sessionID else {
             return postNotification(event, target: nil)
         }
@@ -390,6 +547,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             let target = self.offers(CompanionWire.capabilityPermissions)
                 ? self.pending(sessionID).flatMap(CompanionPermissionTarget.init(item:))
                 : nil
+            // The card answers the same request the notification does.
+            if let target { self.alertTargets[event.id] = target }
             self.postNotification(event, target: target)
         }
     }
@@ -433,15 +592,27 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
 
     // MARK: UNUserNotificationCenterDelegate
 
-    /// While the app is on screen the haptic and the list already say it; the
-    /// notification only goes to Notification Center. Otherwise it shows.
+    /// Asked only while the app is in the foreground. The full-screen card
+    /// already shows the event there, so the system's small banner is never
+    /// added on top: active, the card and the haptic say it; inactive (wrist
+    /// down with Return to App), the sound and haptic do, and the card is
+    /// there when the wrist comes up. In the background watchOS shows the
+    /// notification itself, full screen, without asking.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         Task { @MainActor in
-            completionHandler(self.isActive ? [.list] : [.banner, .sound, .list])
+            completionHandler(Self.presentation(for: self.phase))
+        }
+    }
+
+    static func presentation(for phase: ScenePhase) -> UNNotificationPresentationOptions {
+        switch phase {
+        case .active: [.list]
+        case .inactive: [.sound, .list]
+        default: [.banner, .sound, .list]
         }
     }
 
@@ -465,8 +636,16 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     ) {
         let action = response.actionIdentifier
         let target = CompanionPermissionTarget(userInfo: response.notification.request.content.userInfo)
+        let eventID = response.notification.request.identifier
         Task { @MainActor in
             defer { completionHandler() }
+            // The notification itself was tapped: the app opens on its card,
+            // with the answers it offers.
+            if action == UNNotificationDefaultActionIdentifier,
+               let event = self.events.first(where: { $0.id == eventID }) {
+                if let target { self.alertTargets[event.id] = target }
+                self.alerts.push(event)
+            }
             guard let target else { return }
             switch action {
             case Self.denyAction:

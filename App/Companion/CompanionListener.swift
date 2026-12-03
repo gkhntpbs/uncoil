@@ -151,7 +151,8 @@ final class CompanionConnection: CompanionStreamClient {
         connection.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
                 switch state {
-                case .failed, .cancelled: self?.finish()
+                case .failed(let error): self?.finish(reason: "connection failed: \(error.localizedDescription)")
+                case .cancelled: self?.finish(reason: "connection cancelled")
                 default: break
                 }
             }
@@ -171,8 +172,10 @@ final class CompanionConnection: CompanionStreamClient {
             MainActor.assumeIsolated {
                 guard let self, !self.isClosed else { return }
                 if let data, !data.isEmpty, !self.isStreaming { self.consume(data) }
-                if isComplete || error != nil {
-                    self.close()
+                if let error {
+                    self.close(reason: "receive failed: \(error.localizedDescription)")
+                } else if isComplete {
+                    self.close(reason: "the device closed the connection")
                 } else if !self.isClosed {
                     // A stream keeps reading so a hang-up is noticed at once.
                     self.receive()
@@ -213,23 +216,27 @@ final class CompanionConnection: CompanionStreamClient {
     func write(_ data: Data) {
         guard !isClosed else { return }
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
-            guard error != nil else { return }
-            MainActor.assumeIsolated { self?.close() }
+            guard let error else { return }
+            MainActor.assumeIsolated { self?.close(reason: "send failed: \(error.localizedDescription)") }
         })
     }
 
     func close() {
-        guard !isClosed else { return }
-        connection.cancel()
-        finish()
+        close(reason: "closed by the Mac")
     }
 
-    private func finish() {
+    private func close(reason: String) {
+        guard !isClosed else { return }
+        connection.cancel()
+        finish(reason: reason)
+    }
+
+    private func finish(reason: String) {
         guard !isClosed else { return }
         isClosed = true
         timeout?.invalidate()
         timeout = nil
-        bridge?.detach(self)
+        bridge?.detach(self, reason: reason)
         onClose()
     }
 }

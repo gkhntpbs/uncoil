@@ -454,6 +454,10 @@ final class CompanionLink {
     /// After this much silence on an open stream (the Mac sends a heartbeat
     /// every 15 s), `wakeOrRefresh()` treats it as dead and reconnects.
     var staleAfter: TimeInterval = 40
+    /// One line per thing the connection did — found, opened, closed and
+    /// why, waiting, restarted — for a log the user can read. Addresses,
+    /// states and error descriptions only: never a token or a signature.
+    var onLog: (String) -> Void = { _ in }
 
     private(set) var state: State = .idle {
         didSet { if state != oldValue { onState(state) } }
@@ -471,6 +475,9 @@ final class CompanionLink {
     private var presenceTask: Task<Void, Never>?
     private var wakeup: CheckedContinuation<Void, Never>?
     private var wakeTimer: Task<Void, Never>?
+    /// Which `pause` the pending wake-up belongs to. A cancelled loop's
+    /// late wake-up must not cut short the next loop's wait.
+    private var pauseGeneration = 0
     private var current: (host: String, port: UInt16)?
 
     init(
@@ -498,11 +505,13 @@ final class CompanionLink {
 
     func start() {
         guard loop == nil else { return wake() }
+        onLog("start")
         monitor?.start { [weak self] in self?.networkChanged() }
         loop = Task { [weak self] in await self?.run() }
     }
 
     func stop() {
+        if loop != nil { onLog("stop") }
         loop?.cancel()
         loop = nil
         stopPresence()
@@ -525,8 +534,18 @@ final class CompanionLink {
     func wakeOrRefresh(now: Date = Date()) {
         guard loop != nil else { return start() }
         if case .connected = state {
-            if let lastActivity, now.timeIntervalSince(lastActivity) > staleAfter { restart() }
+            if let lastActivity, now.timeIntervalSince(lastActivity) > staleAfter {
+                onLog("stream silent for \(Int(now.timeIntervalSince(lastActivity))) s; reconnecting")
+                restart()
+            }
             return
+        }
+        // A loop that ended (revoked, or no pairing then) has nothing to
+        // wake: start it again, so a fresh pairing or a Mac that took the
+        // device back is tried.
+        if state == .unpaired || state == .revoked, !isLooping {
+            loop = nil
+            return start()
         }
         fireWake()
     }
@@ -544,6 +563,7 @@ final class CompanionLink {
     /// A new network is the most common reason the Mac moved.
     func networkChanged() {
         guard loop != nil else { return }
+        onLog("network changed")
         if case .connected = state { restart() } else { wake() }
     }
 
@@ -558,10 +578,17 @@ final class CompanionLink {
 
     // MARK: Loop
 
+    /// True while `run()` is executing; false once it returned for good
+    /// (revoked, unpaired) even though `loop` still holds its task.
+    private var isLooping = false
+
     private func run() async {
+        isLooping = true
+        defer { isLooping = false }
         var failures = 0
         while !Task.isCancelled {
             guard let mac = storage.loadPairing(), let credential = storage.credential() else {
+                onLog("no pairing or token; stopped")
                 state = .unpaired
                 return
             }
@@ -570,7 +597,9 @@ final class CompanionLink {
             switch await locate(mac) {
             case .notFound(let why):
                 reason = why
+                if !Task.isCancelled { onLog("Mac not found: \(why)") }
             case .found(let host, let port, let serviceName):
+                onLog("Mac found at \(host):\(port)")
                 do {
                     let status = try await fetchStatus(host: host, port: port, credential: credential)
                     let updated = CompanionReconnectPlanner.remember(
@@ -580,17 +609,22 @@ final class CompanionLink {
                     await fetchUsage(host: host, port: port, credential: credential)
                     try await stream(host: host, port: port, credential: credential) { failures = 0 }
                     reason = "The Mac closed the connection."
+                    if !Task.isCancelled { onLog("stream ended: the Mac closed it") }
                 } catch CompanionLinkError.unauthorized {
+                    onLog("401 from the Mac: this device was revoked")
                     state = .revoked
                     return
                 } catch {
                     reason = CompanionBridgeClient.describe(error)
+                    if !Task.isCancelled { onLog("disconnected: \(Self.logDescription(error))") }
                 }
             }
             if Task.isCancelled { return }
             current = nil
             failures += 1
-            await pause(seconds: CompanionReconnectPlanner.backoff(failures: failures), reason: reason)
+            let seconds = CompanionReconnectPlanner.backoff(failures: failures)
+            onLog("retry in \(seconds) s (attempt \(failures))")
+            await pause(seconds: seconds, reason: reason)
         }
     }
 
@@ -655,18 +689,44 @@ final class CompanionLink {
     /// Waits for the backoff, or less if `wake()` comes first.
     private func pause(seconds: Int, reason: String) async {
         state = .waiting(seconds: seconds, reason: reason)
+        pauseGeneration += 1
+        let generation = pauseGeneration
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 if Task.isCancelled { return continuation.resume() }
                 wakeup = continuation
                 wakeTimer = Task { [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
-                    self?.fireWake()
+                    self?.fireWake(generation: generation)
                 }
             }
         } onCancel: { [weak self] in
-            Task { @MainActor in self?.fireWake() }
+            // Runs later, on the main actor: by then `restart()` may have
+            // started a new loop that is pausing on its own. Wake only this
+            // pause, never that one.
+            Task { @MainActor in self?.fireWake(generation: generation) }
         }
+    }
+
+    /// Wakes the pause numbered `generation`, if it is still the one waiting.
+    private func fireWake(generation: Int) {
+        guard generation == pauseGeneration else { return }
+        fireWake()
+    }
+
+    /// For tests: how many pauses have begun.
+    var pauseCount: Int { pauseGeneration }
+
+    /// An error, for the log: the description plus the URL error code, which
+    /// says more than the sentence when reading a log afterwards.
+    static func logDescription(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            return "\(CompanionBridgeClient.describe(error)) (URLError \(urlError.code.rawValue))"
+        }
+        if let linkError = error as? CompanionLinkError, case .http(let status, _) = linkError {
+            return "HTTP \(status)"
+        }
+        return CompanionBridgeClient.describe(error)
     }
 
     private func fireWake() {
@@ -735,6 +795,7 @@ final class CompanionLink {
             onOpen: {
                 current = (host, port)
                 lastActivity = Date()
+                onLog("stream open at \(host):\(port)\(lastEventID == nil ? "" : ", resuming")")
                 state = .connected(host: host, port: port)
                 onOpen()
                 startPresence()

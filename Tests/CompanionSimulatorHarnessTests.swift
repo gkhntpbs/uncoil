@@ -130,7 +130,7 @@ final class CompanionSimulatorHarnessTests: XCTestCase {
                 write("PUBLISHED test event")
             }
             if take("events") {
-                for event in Self.fixtureEvents() { bridge.publish(event) }
+                for event in Self.fixtureEvents(answerable: fixture ? ids[0].uuidString : nil) { bridge.publish(event) }
                 write("PUBLISHED fixture events")
             }
             if take("usage") {
@@ -218,7 +218,10 @@ final class CompanionSimulatorHarnessTests: XCTestCase {
     }
 
     /// Every event kind, with names long enough to wrap.
-    static func fixtureEvents() -> [CompanionEvent] {
+    /// `answerable`: the session of the fixture's answerable permission
+    /// request, given to the newest permission event so its full-screen card
+    /// on the watch offers Allow and Deny.
+    static func fixtureEvents(answerable: String? = nil) -> [CompanionEvent] {
         let now = Date()
         let samples: [(CompanionEventKind, String?, String?, TimeInterval)] = [
             (.problem, "uncoil", "Nightly build", -40 * 60),
@@ -233,7 +236,8 @@ final class CompanionSimulatorHarnessTests: XCTestCase {
         ]
         return samples.map { kind, project, title, offset in
             CompanionEvent(ts: now.addingTimeInterval(offset), kind: kind, projectName: project, sessionTitle: title,
-                           sessionID: kind == .test ? nil : UUID().uuidString)
+                           sessionID: kind == .test ? nil
+                               : (offset == -30 ? answerable ?? UUID().uuidString : UUID().uuidString))
         }
     }
 }

@@ -1303,10 +1303,10 @@ struct SidebarOutline: NSViewRepresentable {
         func emptyAreaMenu() -> NSMenu? {
             guard let environment else { return nil }
             let menu = NSMenu()
-            add(to: menu, title: String(localized: "New Project Folder…")) { environment.actions.createProjectFolder() }
             add(to: menu, title: String(localized: "New Project…")) {
                 environment.actions.addProject()
             }
+            add(to: menu, title: String(localized: "New Project Folder…")) { environment.actions.createProjectFolder() }
             menu.addItem(.separator())
             // The other way in, for whoever right-clicks before reaching for
             // the palette.

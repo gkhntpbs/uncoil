@@ -73,6 +73,8 @@ enum WatchDefaults {
     private static let endpointKey = "watch.handoffEndpoint"
     private static let tipKey = "watch.returnToAppTipShown"
     private static let usageKey = "watch.usage"
+    private static let stayConnectedKey = "watch.stayConnectedInBackground"
+    private static let connectionLogKey = "watch.connectionLog"
     static let maxEvents = 50
 
     static func loadEvents() -> [CompanionEvent] {
@@ -106,6 +108,28 @@ enum WatchDefaults {
     static func saveUsage(_ report: CompanionUsageReport?) {
         UserDefaults.standard.set(report.flatMap { try? CompanionWire.makeEncoder().encode($0) }, forKey: usageKey)
     }
+
+    /// Settings › Stay connected in background. On unless turned off.
+    static var stayConnected: Bool {
+        get { UserDefaults.standard.object(forKey: stayConnectedKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: stayConnectedKey) }
+    }
+
+    /// The connection log, kept across launches: what happened while the app
+    /// was away is the part worth reading.
+    static func loadConnectionLog() -> CompanionConnectionLog {
+        guard let data = UserDefaults.standard.data(forKey: connectionLogKey),
+              let log = try? JSONDecoder().decode(CompanionConnectionLog.self, from: data)
+        else { return CompanionConnectionLog() }
+        return log
+    }
+
+    static func saveConnectionLog(_ log: CompanionConnectionLog) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(log), forKey: connectionLogKey)
+    }
+
+    /// Settings › Home Screen.
+    static let homeLayout = CompanionWatchHomeLayoutStore()
 
     /// The Return to App tip: shown by itself once, ever.
     static var returnTip: CompanionOnceFlag { CompanionOnceFlag(key: tipKey) }

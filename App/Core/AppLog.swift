@@ -18,6 +18,9 @@ enum AppLog {
         case usage
         /// Sessions: launch, exit, background commands.
         case sessions
+        /// The Watch & iPhone bridge: streams opening and closing per device,
+        /// and why; signed requests refused.
+        case companion
         /// Everything else worth a line.
         case app
     }
@@ -45,9 +48,10 @@ enum AppLog {
         return formatter
     }()
 
-    /// Logs are off under UI tests so a test run does not write into the
-    /// user's real log folder.
+    /// Logs are off under UI tests and the unit suite so a test run does not
+    /// write into the user's real log folder.
     static var isEnabled: Bool = !ProcessInfo.processInfo.arguments.contains("-ui-testing")
+        && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
 
     static func log(_ category: Category, _ message: @autoclosure () -> String) {
         guard isEnabled else { return }

@@ -119,9 +119,14 @@ extension CompanionBridge {
         let signatureHeaders = [CompanionSigning.deviceHeader, CompanionSigning.timestampHeader,
                                 CompanionSigning.nonceHeader, CompanionSigning.signatureHeader]
         if signatureHeaders.contains(where: { request.header($0) != nil }) {
-            return verifySignature(request)
+            let result = verifySignature(request)
+            if result.device == nil { logRefusal(request, result.failure) }
+            return result
         }
         guard let token = request.bearerToken, let device = devices.authenticate(token: token) else {
+            // A request with no credential at all is a probe looking for the
+            // Mac — every reconnect sends a few — not worth a line.
+            if request.bearerToken != nil { logRefusal(request, .error(401, "unauthorized")) }
             return .refused(.error(401, "unauthorized"))
         }
         return CompanionRequestAuthResult(device: device, signed: false)

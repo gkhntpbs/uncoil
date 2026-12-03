@@ -22,6 +22,23 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- Apple Watch keeps receiving in the background: "Stay connected in
+  background" (on by default, in the watch's Settings) keeps the connection to
+  the Mac for up to an hour after Uncoil was last opened, with the wrist down
+  or another app in front. watchOS allows no more than that; opening Uncoil
+  starts a new hour. Notifications that arrive meanwhile show as the watch's
+  full notifications.
+- Full-screen alerts on the Apple Watch: an event that arrives while Uncoil is
+  on screen comes up as a full-screen card instead of the small banner at the
+  bottom, with Allow… and Deny, quick replies, Open and Dismiss where they
+  apply. Several events queue, newest first.
+- Edit the Apple Watch home screen: Settings › Home Screen on the watch hides
+  accounts you do not use from the usage rings and the Limits page, and can
+  hide the attention counts or the latest event.
+- Connection logs for the Apple Watch: the watch keeps a log of its
+  connection (Settings › Connection Log), and the Mac writes every stream
+  opening and closing, with the reason, to `companion.log`.
+
 - Refresh usage from the Apple Watch: the Limits page has a Refresh button
   with its progress and how long ago the newest figures were read. The Mac
   reads only the accounts its own refresh policy allows now — an account whose
@@ -250,6 +267,11 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Fixed
 
+- The scroll bar beside the Digital Crown no longer stays on screen on the
+  Apple Watch.
+- An Apple Watch whose connection gave up because its pairing could not be
+  read (before the first unlock after a restart) tries again when the app is
+  opened, instead of waiting for a relaunch.
 - The Apple Watch no longer shows "Keep Uncoil open" every time it connects to
   the Mac. The tip is shown once, at the first connection after installing,
   however it is closed, and stays available under Settings › How to keep

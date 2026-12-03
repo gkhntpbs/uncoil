@@ -33,6 +33,20 @@ struct WatchRootView: View {
             }
         }
         .tint(WatchTheme.highlight)
+        // An event that arrives with the app on screen: full screen, not the
+        // system's small banner at the bottom.
+        .fullScreenCover(isPresented: Binding(
+            get: { model.paired != nil && model.alerts.current != nil },
+            set: { if !$0 { model.dismissAlert() } }
+        )) {
+            if let event = model.alerts.current {
+                WatchAlertCard(event: event)
+                    .id(event.id)
+                    .environmentObject(model)
+                    .tint(WatchTheme.highlight)
+                    .modifier(WatchAlwaysOnOverride())
+            }
+        }
         .sheet(isPresented: $model.showTip) {
             WatchReturnTipView { model.dismissTip() }
         }
@@ -160,6 +174,24 @@ struct WatchSettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            Section {
+                Toggle("Stay connected in background", isOn: Binding(
+                    get: { model.stayConnected },
+                    set: { model.setStayConnected($0) }
+                ))
+                .accessibilityIdentifier("watch.settings.stayConnected")
+            } footer: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Keeps receiving for up to an hour after you last opened Uncoil; watchOS allows no more. Opening it starts a new hour.")
+                    if model.stayConnected, let until = model.backgroundUntil {
+                        Text("Running until \(until.formatted(date: .omitted, time: .shortened))")
+                    }
+                }
+            }
+            NavigationLink("Home Screen") { WatchHomeLayoutView() }
+                .accessibilityIdentifier("watch.settings.home")
+            NavigationLink("Connection Log") { WatchConnectionLogView() }
+                .accessibilityIdentifier("watch.settings.log")
             NavigationLink("How to keep Uncoil on screen") {
                 ScrollView { WatchReturnTipText() }
             }
@@ -175,6 +207,86 @@ struct WatchSettingsView: View {
         } message: {
             Text("Also revoke it on the Mac, in Settings › Watch & iPhone.")
         }
+    }
+}
+
+/// Settings › Home Screen: which accounts the overview's rings and the Limits
+/// page show, and whether the overview has the attention counts and the
+/// latest event.
+struct WatchHomeLayoutView: View {
+    @EnvironmentObject private var model: WatchModel
+
+    var body: some View {
+        List {
+            Section {
+                if let accounts = model.usage?.accounts, !accounts.isEmpty {
+                    ForEach(accounts) { account in
+                        Toggle(isOn: Binding(
+                            get: { model.homeLayout.isVisible(account.id) },
+                            set: { model.setAccountVisible(account.id, $0) }
+                        )) {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(WatchTheme.color(provider: account.provider))
+                                    .frame(width: 6, height: 6)
+                                Text(account.displayName)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .accessibilityIdentifier("watch.layout.account.\(account.id)")
+                    }
+                } else {
+                    Text("Accounts appear here once the Mac has sent their usage.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Accounts")
+            } footer: {
+                Text("New accounts are shown until you hide them.")
+            }
+            Section {
+                Toggle("Attention counts", isOn: Binding(
+                    get: { model.homeLayout.showAttention },
+                    set: { model.setShowAttention($0) }
+                ))
+                Toggle("Latest event", isOn: Binding(
+                    get: { model.homeLayout.showLatestEvent },
+                    set: { model.setShowLatestEvent($0) }
+                ))
+            } header: {
+                Text("Overview")
+            }
+        }
+        .navigationTitle("Home Screen")
+    }
+}
+
+/// Settings › Connection Log: what the connection did, newest first.
+struct WatchConnectionLogView: View {
+    @EnvironmentObject private var model: WatchModel
+
+    var body: some View {
+        List {
+            if model.connectionLog.entries.isEmpty {
+                Text("Nothing logged yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button("Clear Log", role: .destructive) { model.clearConnectionLog() }
+            }
+            ForEach(model.connectionLog.newestFirst) { entry in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.at.formatted(.dateTime.month(.abbreviated).day().hour().minute().second()))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Text(entry.text)
+                        .font(.caption2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .navigationTitle("Connection Log")
     }
 }
 
