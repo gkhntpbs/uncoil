@@ -217,6 +217,8 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Changed
 
+- Right-clicking the empty part of the sidebar now offers New Project… first,
+  above New Project Folder….
 - Gemini CLI is now a legacy agent: it stopped serving Google AI Pro/Ultra and
   free accounts on 18 June 2026 and still works with paid API keys and Code
   Assist Standard/Enterprise. New-session menus, the launcher, onboarding and
@@ -280,6 +282,8 @@ the Edge builds at `/edge/`, straight from the signed feed.
 - An Apple Watch whose connection gave up because its pairing could not be
   read (before the first unlock after a restart) tries again when the app is
   opened, instead of waiting for a relaunch.
+- An Apple Watch reconnecting after a drop no longer cuts its wait between
+  attempts short when an earlier attempt's timer fires late.
 - The Apple Watch no longer shows "Keep Uncoil open" every time it connects to
   the Mac. The tip is shown once, at the first connection after installing,
   however it is closed, and stays available under Settings › How to keep
