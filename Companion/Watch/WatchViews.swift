@@ -203,6 +203,12 @@ struct WatchSettingsView: View {
                         Label("Reconnect", systemImage: "arrow.clockwise")
                     }
                     .accessibilityIdentifier("watch.reconnect")
+                    Button {
+                        model.findMacAgain()
+                    } label: {
+                        Label("Find Mac Again", systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    .accessibilityIdentifier("watch.findMacAgain")
                 }
             }
             Section {

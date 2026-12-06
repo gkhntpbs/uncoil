@@ -104,6 +104,13 @@ enum CompanionInterfaces {
         return []
         #endif
     }
+
+    /// The subnet key of this device's Wi-Fi (`en0`), or of its first
+    /// interface when it has no `en0`; nil with no address at all.
+    static func networkKey(_ interfaces: [CompanionInterfaceAddress] = ipv4()) -> String? {
+        guard let first = interfaces.first(where: { $0.name == "en0" }) ?? interfaces.first else { return nil }
+        return CompanionNetworkKey.key(address: first.address.value, netmask: first.netmask.value)
+    }
 }
 
 /// What one `GET /v1/hello` came back with.
@@ -228,6 +235,10 @@ final class CompanionScanner {
     private let probe: Probe
 
     var onFound: (CompanionFoundMac) -> Void = { _ in }
+    /// Ends the scan at the first Mac this returns true for — a paired
+    /// device looking for its own Mac by id stops there.
+    var stopWhen: ((CompanionFoundMac) -> Bool)?
+    private var stopped = false
     var onProgress: (CompanionScanProgress) -> Void = { _ in }
 
     private(set) var found: [CompanionFoundMac] = []
@@ -280,7 +291,7 @@ final class CompanionScanner {
             var inFlight = 0
             while true {
                 // Top up to the bound, the other ports of answering hosts first.
-                while inFlight < concurrency, !Task.isCancelled, !(urgent.isEmpty && main.isEmpty) {
+                while inFlight < concurrency, !Task.isCancelled, !stopped, !(urgent.isEmpty && main.isEmpty) {
                     let (host, port) = urgent.isEmpty ? main.removeFirst() : urgent.removeFirst()
                     inFlight += 1
                     probesSent += 1
@@ -310,7 +321,7 @@ final class CompanionScanner {
                     progress.phase = 2
                 }
                 onProgress(progress)
-                if Task.isCancelled { group.cancelAll() }
+                if Task.isCancelled || stopped { group.cancelAll() }
             }
         }
         return found
@@ -320,5 +331,6 @@ final class CompanionScanner {
         guard !found.contains(where: { $0.macID == mac.macID }) else { return }
         found.append(mac)
         onFound(mac)
+        if stopWhen?(mac) == true { stopped = true }
     }
 }

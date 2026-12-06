@@ -57,6 +57,7 @@ targets:
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
       - path: ../Shared/CompanionLink.swift
+      - path: ../Shared/CompanionRediscovery.swift
       - path: ../Shared/CompanionSigning.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
@@ -105,6 +106,7 @@ targets:
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
       - path: ../Shared/CompanionLink.swift
+      - path: ../Shared/CompanionRediscovery.swift
       - path: ../Shared/CompanionSigning.swift
     settings:
       base:
@@ -128,6 +130,7 @@ targets:
       - path: ../Shared/CompanionProtocol.swift
       - path: ../Shared/CompanionReconnect.swift
       - path: ../Shared/CompanionLink.swift
+      - path: ../Shared/CompanionRediscovery.swift
       - path: ../Shared/CompanionSigning.swift
       # Find Mac: the subnet scan and pairing by approval.
       - path: ../Shared/CompanionScan.swift

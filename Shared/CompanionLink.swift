@@ -474,6 +474,14 @@ final class CompanionLink {
     /// why, waiting, restarted — for a log the user can read. Addresses,
     /// states and error descriptions only: never a token or a signature.
     var onLog: (String) -> Void = { _ in }
+    /// This device's current subnet key (`CompanionInterfaces.networkKey()`),
+    /// nil without Wi-Fi. Set only where the device can read it and has no
+    /// Bonjour (the watch): it is what decides a subnet scan and remembers
+    /// which address worked on which network.
+    var currentNetwork: (() -> String?)?
+    /// Scans the subnet for the Mac with this id and returns where it
+    /// answered. The watch supplies `CompanionScanner`; nil never scans.
+    var rescan: ((_ macID: String) async -> (host: String, port: UInt16)?)?
     /// More to say when a connection ends — the watch adds its scene phase,
     /// whether it has Wi-Fi, and its battery. Never a secret.
     var diagnosticsContext: () -> String? = { nil }
@@ -500,6 +508,13 @@ final class CompanionLink {
     /// late wake-up must not cut short the next loop's wait.
     private var pauseGeneration = 0
     private var current: (host: String, port: UInt16)?
+    private(set) var rediscovery = CompanionRediscoveryState()
+    /// The network the last round ran on, to notice a change between rounds.
+    private var lastNetwork: String??
+    /// The next round was asked for by the user (app opened, Reconnect).
+    private var userInitiated = false
+    /// Find Mac Again: scan on the next round whatever the schedule says.
+    private var forceScan = false
 
     init(
         clientKind: String,
@@ -546,7 +561,15 @@ final class CompanionLink {
     /// stream is left alone.
     func wake() {
         if case .connected = state { return }
+        userInitiated = true
         fireWake()
+    }
+
+    /// Find Mac Again: try now, and scan the subnet if the direct steps fail.
+    func rescanNow() {
+        forceScan = true
+        guard loop != nil else { return start() }
+        wake()
     }
 
     /// What to do when the app comes back to the front: try at once if not
@@ -555,6 +578,11 @@ final class CompanionLink {
     func wakeOrRefresh(now: Date = Date()) {
         guard loop != nil else { return start() }
         if case .connected = state {
+            // Joined another network while away from the screen: the open
+            // connection belongs to the old one.
+            if let currentNetwork, let lastNetwork, lastNetwork != currentNetwork() {
+                return networkChanged()
+            }
             if let lastActivity, now.timeIntervalSince(lastActivity) > staleAfter {
                 onLog("stream silent for \(Int(now.timeIntervalSince(lastActivity))) s; reconnecting")
                 restart()
@@ -568,6 +596,7 @@ final class CompanionLink {
             loop = nil
             return start()
         }
+        userInitiated = true
         fireWake()
     }
 
@@ -614,8 +643,9 @@ final class CompanionLink {
                 return
             }
             state = .searching
+            let network = noteNetwork()
             let reason: String
-            switch await locate(mac) {
+            switch await locate(mac, network: network) {
             case .notFound(let why):
                 reason = why
                 if !Task.isCancelled { onLog("Mac not found: \(why)") }
@@ -624,9 +654,11 @@ final class CompanionLink {
                 do {
                     let status = try await fetchStatus(host: host, port: port, credential: credential)
                     let updated = CompanionReconnectPlanner.remember(
-                        storage.loadPairing() ?? mac, host: host, port: port, serviceName: serviceName, status: status
+                        storage.loadPairing() ?? mac, host: host, port: port, serviceName: serviceName, status: status,
+                        network: network ?? nil
                     )
                     if updated != storage.loadPairing() { storage.savePairing(updated) }
+                    rediscovery.connected()
                     await fetchUsage(host: host, port: port, credential: credential)
                     try await stream(host: host, port: port, credential: credential) { failures = 0 }
                     reason = "The Mac closed the connection."
@@ -643,7 +675,7 @@ final class CompanionLink {
             if Task.isCancelled { return }
             current = nil
             failures += 1
-            let seconds = CompanionReconnectPlanner.backoff(failures: failures)
+            let seconds = CompanionReconnectPlanner.backoff(failures: failures, away: rediscovery.missedScans)
             onLog("retry in \(seconds) s (attempt \(failures))")
             await pause(seconds: seconds, reason: reason)
         }
@@ -656,42 +688,110 @@ final class CompanionLink {
 
     private static let notReachable = "The Mac is not reachable. Is Uncoil running with the bridge on, on the same Wi-Fi?"
 
-    /// Walks the planner's steps: Bonjour (where there is any), the last
-    /// address, the `.local` name, then the port range all at once.
-    private func locate(_ mac: CompanionPairedMac) async -> Located {
+    /// Reads the network before a round; a change since the last round
+    /// starts the scan schedule over. Returns nil when this link does not
+    /// track networks, `.some(nil)` with no Wi-Fi.
+    private func noteNetwork() -> String?? {
+        guard let currentNetwork else { return nil }
+        let now = currentNetwork()
+        if let lastNetwork, lastNetwork != now {
+            onLog("network changed: \(lastNetwork ?? "no Wi-Fi") → \(now ?? "no Wi-Fi")")
+            rediscovery.networkChanged()
+        }
+        lastNetwork = .some(now)
+        return .some(now)
+    }
+
+    /// Walks the planner's steps: Bonjour (where there is any), then every
+    /// remembered address at once, then the port range on the main hosts,
+    /// then — when `CompanionRediscoveryPlanner` says so — a subnet scan for
+    /// the Mac's id.
+    private func locate(_ mac: CompanionPairedMac, network: String?? = nil) async -> Located {
+        let userAsked = userInitiated
+        userInitiated = false
         let sightings = await discovery?.browse() ?? []
         let steps = CompanionReconnectPlanner.plan(
-            for: mac, sightings: sightings, scanPorts: true, portRange: portRange
+            for: mac, sightings: sightings, scanPorts: true, portRange: portRange, currentNetwork: network ?? nil
         )
 
-        for step in steps where step.source != .portScan {
+        for case .bonjour(let name) in steps {
             if Task.isCancelled { return .notFound("Cancelled.") }
-            let target: (host: String, port: UInt16, service: String?)
-            switch step {
-            case .bonjour(let name):
-                guard let resolved = await discovery?.resolve(name) else { continue }
-                target = (resolved.host, resolved.port, name)
-            case .direct(let host, let port, _):
-                target = (host, port, nil)
-            }
-            let probe = await CompanionBridgeClient.probe(host: target.host, port: target.port, session: session, timeout: 4)
-            if CompanionReconnectPlanner.identify(probe, expectedMacID: mac.macID, source: step.source) == .pairedMac {
-                return .found(host: target.host, port: target.port, serviceName: target.service)
+            guard let resolved = await discovery?.resolve(name) else { continue }
+            let probe = await CompanionBridgeClient.probe(host: resolved.host, port: resolved.port, session: session, timeout: 4)
+            if CompanionReconnectPlanner.identify(probe, expectedMacID: mac.macID, source: .bonjour) == .pairedMac {
+                return .found(host: resolved.host, port: resolved.port, serviceName: name)
             }
         }
 
-        let scan = steps.compactMap { step -> (String, UInt16)? in
-            guard case .direct(let host, let port, .portScan) = step else { return nil }
-            return (host, port)
+        // Every remembered address at once, short timeout: a dead address
+        // costs two seconds, not four per address in a row.
+        let direct = steps.compactMap { step -> (String, UInt16, CompanionCandidateSource)? in
+            guard case .direct(let host, let port, let source) = step, source != .portScan else { return nil }
+            return (host, port, source)
         }
-        guard !scan.isEmpty, !Task.isCancelled else { return .notFound(Self.notReachable) }
+        if let hit = await firstPairedMac(direct, expected: mac.macID, timeout: 2) {
+            return .found(host: hit.0, port: hit.1, serviceName: nil)
+        }
+
+        let scan = steps.compactMap { step -> (String, UInt16, CompanionCandidateSource)? in
+            guard case .direct(let host, let port, .portScan) = step else { return nil }
+            return (host, port, .portScan)
+        }
+        if !scan.isEmpty, !Task.isCancelled,
+           let hit = await firstPairedMac(scan, expected: mac.macID, timeout: 2) {
+            return .found(host: hit.0, port: hit.1, serviceName: nil)
+        }
+        if Task.isCancelled { return .notFound("Cancelled.") }
+
+        let force = forceScan
+        forceScan = false
+        let decision = CompanionRediscoveryPlanner.decide(
+            hasMacID: mac.macID != nil, tracksNetwork: currentNetwork != nil && rescan != nil,
+            currentNetwork: network ?? nil, state: rediscovery, userInitiated: userAsked, now: Date()
+        )
+        switch decision {
+        case .noWifi:
+            return .notFound("No Wi-Fi. The watch is using the iPhone's connection, where it cannot look for the Mac.")
+        case .directOnly where !force:
+            if let net = network ?? nil, rediscovery.lastScanNetwork == net, rediscovery.missedScans > 0 {
+                return .notFound("Mac not found on \(net).")
+            }
+            return .notFound(Self.notReachable)
+        case .scan, .directOnly:
+            guard let macID = mac.macID, let rescan, let net = network ?? nil else { return .notFound(Self.notReachable) }
+            onLog("scanning \(net) for the Mac")
+            let found = await rescan(macID)
+            if Task.isCancelled { return .notFound("Cancelled.") }
+            if let found {
+                // The scan matched the id from an unsigned hello; the probe
+                // proves it again before anything signed is sent there.
+                let probe = await CompanionBridgeClient.probe(host: found.host, port: found.port, session: session, timeout: 2)
+                if CompanionReconnectPlanner.identify(probe, expectedMacID: macID, source: .subnetScan) == .pairedMac {
+                    rediscovery.scanned(network: net, at: Date(), found: true)
+                    onLog("scan found the Mac at \(found.host):\(found.port)")
+                    return .found(host: found.host, port: found.port, serviceName: nil)
+                }
+            }
+            rediscovery.scanned(network: net, at: Date(), found: false)
+            onLog("scan of \(net) found no Mac with this id")
+            return .notFound("Mac not found on \(net).")
+        }
+    }
+
+    /// Probes these at once and returns the first that proves to be the
+    /// paired Mac.
+    private func firstPairedMac(
+        _ targets: [(String, UInt16, CompanionCandidateSource)],
+        expected: String?,
+        timeout: TimeInterval
+    ) async -> (String, UInt16)? {
+        guard !targets.isEmpty else { return nil }
         let session = self.session
-        let expected = mac.macID
-        let hit: (String, UInt16)? = await withTaskGroup(of: (String, UInt16)?.self) { group in
-            for (host, port) in scan {
+        return await withTaskGroup(of: (String, UInt16)?.self) { group in
+            for (host, port, source) in targets {
                 group.addTask {
-                    let probe = await CompanionBridgeClient.probe(host: host, port: port, session: session, timeout: 2)
-                    let verdict = CompanionReconnectPlanner.identify(probe, expectedMacID: expected, source: .portScan)
+                    let probe = await CompanionBridgeClient.probe(host: host, port: port, session: session, timeout: timeout)
+                    let verdict = CompanionReconnectPlanner.identify(probe, expectedMacID: expected, source: source)
                     return verdict == .pairedMac ? (host, port) : nil
                 }
             }
@@ -703,8 +803,6 @@ final class CompanionLink {
             }
             return nil
         }
-        if let hit { return .found(host: hit.0, port: hit.1, serviceName: nil) }
-        return .notFound(Self.notReachable)
     }
 
     /// Waits for the backoff, or less if `wake()` comes first.

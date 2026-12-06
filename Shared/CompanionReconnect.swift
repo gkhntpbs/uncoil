@@ -34,6 +34,17 @@ struct CompanionPairedMac: Codable, Equatable, Sendable {
     /// The Mac's `.local` name, e.g. `Studio.local` — survives an address change
     /// on the same network even where Bonjour browsing is filtered.
     var localHostName: String?
+    /// Other addresses the Mac had, most recent first, at most
+    /// `maxKnownHosts`: every interface it reported, and every address that
+    /// worked. A Mac on Wi-Fi and Ethernet at once is found on either.
+    var knownHosts: [String] = []
+    /// Which address worked on which network, most recent first, at most
+    /// `maxNetworks` — so coming home tries the home address first, whatever
+    /// address worked at the office since.
+    var networks: [CompanionNetworkHint] = []
+
+    static let maxKnownHosts = 6
+    static let maxNetworks = 8
 
     init(
         macID: String?,
@@ -42,8 +53,12 @@ struct CompanionPairedMac: Codable, Equatable, Sendable {
         serviceName: String? = nil,
         lastHost: String,
         lastPort: UInt16,
-        localHostName: String? = nil
+        localHostName: String? = nil,
+        knownHosts: [String] = [],
+        networks: [CompanionNetworkHint] = []
     ) {
+        self.knownHosts = knownHosts
+        self.networks = networks
         self.macID = macID
         self.deviceID = deviceID
         self.macName = macName
@@ -54,7 +69,7 @@ struct CompanionPairedMac: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case macID, deviceID, macName, serviceName, lastHost, lastPort, localHostName
+        case macID, deviceID, macName, serviceName, lastHost, lastPort, localHostName, knownHosts, networks
         // The first version stored only these two, plus macName and deviceID.
         case host, port
     }
@@ -68,6 +83,8 @@ struct CompanionPairedMac: Codable, Equatable, Sendable {
         macID = (try? c.decodeIfPresent(String.self, forKey: .macID)) ?? nil
         serviceName = (try? c.decodeIfPresent(String.self, forKey: .serviceName)) ?? nil
         localHostName = (try? c.decodeIfPresent(String.self, forKey: .localHostName)) ?? nil
+        knownHosts = (try? c.decodeIfPresent([String].self, forKey: .knownHosts)) ?? []
+        networks = (try? c.decodeIfPresent([CompanionNetworkHint].self, forKey: .networks)) ?? []
         if let host = try c.decodeIfPresent(String.self, forKey: .lastHost) {
             lastHost = host
         } else {
@@ -89,7 +106,22 @@ struct CompanionPairedMac: Codable, Equatable, Sendable {
         try c.encode(lastHost, forKey: .lastHost)
         try c.encode(lastPort, forKey: .lastPort)
         try c.encodeIfPresent(localHostName, forKey: .localHostName)
+        if !knownHosts.isEmpty { try c.encode(knownHosts, forKey: .knownHosts) }
+        if !networks.isEmpty { try c.encode(networks, forKey: .networks) }
     }
+
+    /// The address that last worked on this network, if any.
+    func host(onNetwork network: String?) -> String? {
+        guard let network else { return nil }
+        return networks.first { $0.network == network }?.host
+    }
+}
+
+/// "On 192.168.1.0/24 the Mac was at 192.168.1.20."
+struct CompanionNetworkHint: Codable, Equatable, Hashable, Sendable {
+    /// A subnet key, `CompanionNetworkKey.key(...)`.
+    var network: String
+    var host: String
 }
 
 /// A Bonjour browse result, as far as the planner cares.
@@ -110,6 +142,10 @@ enum CompanionCandidateSource: String, Equatable, Sendable {
     case localHostName
     /// Another port of the bridge's range on a known host.
     case portScan
+    /// Another address the Mac reported or that worked before.
+    case knownHost
+    /// Found by scanning the subnet, by the Mac's id.
+    case subnetScan
 }
 
 /// One thing to try, in order.
@@ -170,12 +206,19 @@ enum CompanionReconnectPlanner {
         for mac: CompanionPairedMac,
         sightings: [CompanionServiceSighting],
         scanPorts: Bool,
-        portRange: ClosedRange<UInt16> = CompanionWire.portRange
+        portRange: ClosedRange<UInt16> = CompanionWire.portRange,
+        currentNetwork: String? = nil
     ) -> [CompanionReconnectStep] {
         var steps: [CompanionReconnectStep] = []
-        var seen = Set<CompanionReconnectStep>()
+        var seen = Set<String>()
+        // One probe per address and port, whatever the reason to try it.
         func add(_ step: CompanionReconnectStep) {
-            if seen.insert(step).inserted { steps.append(step) }
+            let key: String
+            switch step {
+            case .bonjour(let name): key = "bonjour:\(name)"
+            case .direct(let host, let port, _): key = "\(host.lowercased()):\(port)"
+            }
+            if seen.insert(key).inserted { steps.append(step) }
         }
 
         for sighting in sightings.sorted(by: { $0.name < $1.name }) where isPairedMac(sighting, mac) {
@@ -183,13 +226,29 @@ enum CompanionReconnectPlanner {
         }
         let lastHost = mac.lastHost.trimmingCharacters(in: .whitespaces)
         let localName = mac.localHostName?.trimmingCharacters(in: .whitespaces)
+        // What worked on this very network comes first; the hosts it and
+        // the last address are on get the rest of the port range below.
+        let networkHost = mac.host(onNetwork: currentNetwork)?.trimmingCharacters(in: .whitespaces)
         var hosts: [String] = []
-        if !lastHost.isEmpty { hosts.append(lastHost) }
-        if let localName, !localName.isEmpty, localName.lowercased() != lastHost.lowercased() {
-            hosts.append(localName)
+        func addHost(_ host: String?) {
+            guard let host, !host.isEmpty, !hosts.contains(where: { $0.lowercased() == host.lowercased() }) else { return }
+            hosts.append(host)
+        }
+        addHost(networkHost)
+        addHost(lastHost)
+        addHost(localName)
+        if let networkHost, !networkHost.isEmpty {
+            add(.direct(host: networkHost, port: mac.lastPort, source: .lastKnown))
         }
         if !lastHost.isEmpty {
             add(.direct(host: lastHost, port: mac.lastPort, source: .lastKnown))
+        }
+        // Other addresses the Mac had: only for a pairing that knows the
+        // Mac's id, since nothing else tells this Mac from another there.
+        if mac.macID != nil {
+            for host in mac.knownHosts where !host.isEmpty {
+                add(.direct(host: host, port: mac.lastPort, source: .knownHost))
+            }
         }
         if let localName, !localName.isEmpty {
             add(.direct(host: localName, port: mac.lastPort, source: .localHostName))
@@ -230,7 +289,7 @@ enum CompanionReconnectPlanner {
         // the address it paired with, and a Bonjour service matched by name.
         switch source {
         case .lastKnown, .bonjour: return .pairedMac
-        case .localHostName, .portScan: return .otherMac
+        case .localHostName, .portScan, .knownHost, .subnetScan: return .otherMac
         }
     }
 
@@ -249,15 +308,36 @@ enum CompanionReconnectPlanner {
         min(30, 1 << min(max(failures, 1), 5))
     }
 
+    /// The same, once a scan of this network found nothing — the Mac is not
+    /// here, so asking every 30 s all day only drains the battery: 60 s,
+    /// 5 min, then 15 min. An activation or a network change cuts it short.
+    static func backoff(failures: Int, away: Int) -> Int {
+        switch away {
+        case ..<1: backoff(failures: failures)
+        case 1: 60
+        case 2: 300
+        default: 900
+        }
+    }
+
     /// The pairing, updated with what a successful connection learned.
     static func remember(
         _ mac: CompanionPairedMac,
         host: String,
         port: UInt16,
         serviceName: String?,
-        status: CompanionStatus
+        status: CompanionStatus,
+        network: String? = nil
     ) -> CompanionPairedMac {
         var next = mac
+        if let network {
+            next.networks.removeAll { $0.network == network }
+            next.networks.insert(CompanionNetworkHint(network: network, host: host), at: 0)
+            if next.networks.count > CompanionPairedMac.maxNetworks {
+                next.networks.removeLast(next.networks.count - CompanionPairedMac.maxNetworks)
+            }
+        }
+        next.knownHosts = mergedHosts(next.knownHosts, adding: [host] + (status.addresses ?? []))
         next.lastHost = host
         next.lastPort = port
         if let serviceName { next.serviceName = serviceName }
@@ -265,5 +345,18 @@ enum CompanionReconnectPlanner {
         if let local = status.localHostName, !local.isEmpty { next.localHostName = local }
         next.macName = status.macName
         return next
+    }
+
+    /// `adding` first, in its order, then what was known; no duplicates,
+    /// no `.local` names (those have a field of their own), capped.
+    static func mergedHosts(_ known: [String], adding: [String]) -> [String] {
+        var out: [String] = []
+        for host in adding + known {
+            let trimmed = host.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.lowercased().hasSuffix(".local"),
+                  !out.contains(where: { $0.lowercased() == trimmed.lowercased() }) else { continue }
+            out.append(trimmed)
+        }
+        return Array(out.prefix(CompanionPairedMac.maxKnownHosts))
     }
 }

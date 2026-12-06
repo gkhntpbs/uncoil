@@ -142,6 +142,9 @@ final class CompanionBridge: ObservableObject {
     /// The Mac's Bonjour host name, offered to the phone as a fallback.
     lazy var localHostName: String? = CompanionIdentityStore.localHostName()
     var clock: () -> Date = Date.init
+    /// This Mac's IPv4 addresses, sent in `/v1/status` so a device knows
+    /// every interface it can be reached on.
+    var interfaceAddresses: () -> [String] = { CompanionInterfaces.ipv4().map(\.address.description) }
 
     private var pairLimiter = CompanionRateLimiter(limit: 5, window: 60)
     /// Across all addresses: a second bound, against one host posing as many.
@@ -346,7 +349,8 @@ final class CompanionBridge: ObservableObject {
                 localHostName: localHostName,
                 doneSessionIDs: unseenDoneSessions(),
                 quickReplies: granted.contains(CompanionWire.capabilityQuickReplies)
-                    ? actionSettings().quickReplyPresets : nil
+                    ? actionSettings().quickReplyPresets : nil,
+                addresses: interfaceAddresses()
             )))
         case ("GET", CompanionWire.usagePath):
             let auth = authorize(request)

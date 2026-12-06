@@ -118,6 +118,10 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         super.init()
         link.onLog = { [weak self] line in self?.log(line) }
         link.diagnosticsContext = { [weak self] in self?.diagnosticsLine() }
+        // No Bonjour on the watch: it reads its own subnet, and when no
+        // remembered address answers it asks the subnet for the Mac's id.
+        link.currentNetwork = { CompanionInterfaces.networkKey() }
+        link.rescan = { macID in await Self.scan(for: macID) }
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
         background.onLog = { [weak self] line in self?.log(line) }
         background.onChange = { [weak self] in
@@ -527,7 +531,29 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
 
     /// Addresses worth scanning first: where the Mac was last.
     var scanHints: [String] {
-        [paired?.lastHost, endpoint?.host].compactMap { $0 }
+        [paired?.lastHost, endpoint?.host].compactMap { $0 } + (paired?.knownHosts ?? [])
+    }
+
+    /// Asks the subnet for the paired Mac and stops at the first answer
+    /// with its id.
+    private static func scan(for macID: String) async -> (host: String, port: UInt16)? {
+        let mac = WatchPairingStore.load()
+        let hints = ([mac?.lastHost].compactMap { $0 } + (mac?.knownHosts ?? []))
+        let plan = CompanionScanPlan.forInterfaces(CompanionInterfaces.ipv4().filter { $0.name == "en0" }, hints: hints)
+        guard !plan.hosts.isEmpty else { return nil }
+        let session = CompanionScanner.makeSession()
+        defer { session.finishTasksAndInvalidate() }
+        let scanner = CompanionScanner.live(plan: plan, session: session)
+        scanner.stopWhen = { $0.macID == macID }
+        let found = await scanner.run()
+        return found.first { $0.macID == macID }.map { ($0.host, $0.port) }
+    }
+
+    /// Settings › Find Mac Again: try every address now, then the subnet.
+    func findMacAgain() {
+        guard paired != nil, connection != .revoked else { return }
+        log("find Mac again")
+        link.rescanNow()
     }
 
     /// A pairing the iPhone asked the Mac for on the watch's behalf.
@@ -731,6 +757,16 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
               let handoff = try? JSONDecoder().decode(CompanionWatchHandoff.self, from: data) else { return }
         endpoint = handoff
         WatchDefaults.saveEndpoint(handoff)
+        // The iPhone knows where the paired Mac is now: a hint for the link,
+        // never a reason to trust that address without its id.
+        if var mac = WatchPairingStore.load(), let id = mac.macID, id == handoff.macID,
+           !mac.knownHosts.contains(handoff.host), mac.lastHost != handoff.host {
+            mac.knownHosts = CompanionReconnectPlanner.mergedHosts(mac.knownHosts, adding: [handoff.host])
+            WatchPairingStore.save(mac)
+            paired = mac
+            log("the iPhone says the Mac is at \(handoff.host)")
+            link.wake()
+        }
     }
 
     nonisolated private static func pairing(from payload: [String: Any]) -> CompanionWatchHandoff? {
