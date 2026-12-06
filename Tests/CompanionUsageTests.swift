@@ -278,7 +278,11 @@ final class CompanionUsageBridgeTests: XCTestCase {
         bridge.usageChanged()
         XCTAssertEqual(watch.written.components(separatedBy: "event: usage").count - 1, 1, "a change too soon waits")
 
+        // A watch's stream waits a minute, not the iPhone's twenty seconds.
         now = t0.addingTimeInterval(CompanionBridge.usagePushInterval + 1)
+        bridge.usageChanged()
+        XCTAssertEqual(watch.written.components(separatedBy: "event: usage").count - 1, 1)
+        now = t0.addingTimeInterval(CompanionBridge.watchUsagePushInterval + 1)
         bridge.usageChanged()
         XCTAssertEqual(watch.written.components(separatedBy: "event: usage").count - 1, 2)
 

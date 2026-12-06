@@ -107,6 +107,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     /// Answering a request on the Mac sends no event, so without this the
     /// counts would only move with the next one.
     static let statusRefreshInterval: TimeInterval = 30
+    /// Events older than this when they arrive play no haptic.
+    static let hapticFreshness: TimeInterval = 2 * 60
 
     override init() {
         events = WatchDefaults.loadEvents()
@@ -122,6 +124,11 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         // remembered address answers it asks the subnet for the Mac's id.
         link.currentNetwork = { CompanionInterfaces.networkKey() }
         link.rescan = { macID in await Self.scan(for: macID) }
+        // A stream only while the app is on screen; polls otherwise, one
+        // request each. Presence rides on the polls.
+        link.adaptiveTransport = true
+        link.presenceRepeats = false
+        link.lowPower = { ProcessInfo.processInfo.isLowPowerModeEnabled }
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
         background.onLog = { [weak self] line in self?.log(line) }
         background.onChange = { [weak self] in
@@ -183,6 +190,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         case .active:
             isActive = true
             appState = .watchDirect
+            link.setTransportState(.active)
             if paired != nil, connection != .revoked { link.wakeOrRefresh() }
             startStatusRefresh()
             updateBackgroundRuntime()
@@ -190,10 +198,12 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             isActive = false
             appState = .inactive
             // Return to App keeps an inactive app on screen, wrist down:
-            // the counts there should still move, so keep refreshing.
+            // polls keep the counts moving without a stream to hold.
+            link.setTransportState(.inactive)
         case .background:
             isActive = false
             appState = .background
+            link.setTransportState(.background)
             statusRefresh?.cancel()
             statusRefresh = nil
         @unknown default:
@@ -208,6 +218,13 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(Self.statusRefreshInterval * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
+                // A Mac that sends status frames, or answers polls, keeps
+                // the counts current itself: nothing to re-read.
+                let caps = self.link.capabilities
+                if caps.contains(CompanionWire.capabilityStatusFrames) || caps.contains(CompanionWire.capabilityPoll) {
+                    self.statusRefresh = nil
+                    return
+                }
                 if self.connection == .connected { await self.link.refreshStatus() }
             }
         }
@@ -623,7 +640,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         events.sort { $0.ts > $1.ts }
         if events.count > WatchDefaults.maxEvents { events.removeLast(events.count - WatchDefaults.maxEvents) }
         WatchDefaults.saveEvents(events)
-        playHaptic(for: event.kind)
+        // Replayed after a gap, an old event is listed and notified, but
+        // does not tap the wrist as if it had just happened.
+        if Date().timeIntervalSince(event.ts) < Self.hapticFreshness { playHaptic(for: event.kind) }
         // On screen (even dimmed, with Return to App): a full-screen card.
         // In the background the notification below is what is seen.
         if phase != .background { alerts.push(event) }

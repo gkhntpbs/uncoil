@@ -39,6 +39,7 @@ final class AppServices {
     private var activationObserver: NSObjectProtocol?
     private var companionObservation: AnyCancellable?
     private var companionUsageObservation: AnyCancellable?
+    private var companionStatusObservation: AnyCancellable?
     private var companionUsageFilterObservation: AnyCancellable?
     private var companionReplyObservation: AnyCancellable?
     /// Delivers device replies one per session, re-checked at each step.
@@ -112,6 +113,15 @@ final class AppServices {
         bridge.unseenDoneSessions = { [weak sessionStore] in
             sessionStore.map { CompanionEventMapper.unseenDone($0.attentionLedger) } ?? []
         }
+        bridge.runningSessions = { [weak sessionStore] in
+            sessionStore?.statuses.values.filter(CompanionEventMapper.isWorking).count ?? 0
+        }
+        // A session starting, finishing or asking: watches holding a stream
+        // get the new snapshot as a frame, deduplicated by the bridge.
+        companionStatusObservation = sessionStore.$statuses
+            .map { _ in () }
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { _ in MainActor.assumeIsolated { bridge.statusChanged() } }
         if let usage {
             startCompanionUsage(bridge: bridge, usage: usage, settings: settings)
         }

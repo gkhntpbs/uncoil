@@ -61,6 +61,10 @@ final class CompanionBridge: ObservableObject {
     static let pairRequestGlobalLimit = 10
     /// The shortest gap between two `usage` events on the streams.
     static let usagePushInterval: TimeInterval = 20
+    /// The same for a watch's stream, which compares what it would show
+    /// rather than the bytes: a watch on battery needs no twenty-second
+    /// updates of figures that look the same.
+    static let watchUsagePushInterval: TimeInterval = 60
     /// Log uploads one device may send per minute.
     static let diagnosticsLimit = 3
     /// The most text one upload may carry (the request body limit is 64 KB).
@@ -99,6 +103,10 @@ final class CompanionBridge: ObservableObject {
     var attentionSnapshot: (_ redact: Bool) -> [CompanionAttentionItem] = { _ in [] }
     /// Sessions with a finished turn nobody has looked at, for `/v1/status`.
     var unseenDoneSessions: () -> [String] = { [] }
+    /// Agent sessions working right now, for `CompanionActivity`.
+    var runningSessions: () -> Int = { 0 }
+    /// When a session last worked or a permission request last waited.
+    private(set) var lastBusyAt: Date?
     /// Every account's usage, for `GET /v1/usage` and the `usage` events.
     /// Nil until the app wires the usage store in.
     var usageReport: ((_ redact: Bool) -> CompanionUsageReport)?
@@ -175,7 +183,14 @@ final class CompanionBridge: ObservableObject {
     /// test that proves a token never crosses the network. Nil in the app.
     var rawRequestTap: ((Data) -> Void)?
     private var streams: [ObjectIdentifier: (client: CompanionStreamClient, deviceID: UUID, kind: String, openedAt: Date)] = [:]
-    private var ring: [(seq: Int, frame: String)] = []
+    private var ring: [(seq: Int, frame: String, event: CompanionEvent)] = []
+    /// The last status frame each stream was sent, without its clock: an
+    /// unchanged snapshot is not sent again.
+    private var statusSent: [ObjectIdentifier: CompanionStatus] = [:]
+    /// When each device last polled, and the cadence it was told — a device
+    /// that polls on time counts as connected.
+    private var lastPoll: [UUID: (at: Date, next: Int)] = [:]
+    private(set) var watchUsageThrottle = CompanionUsageThrottle(interval: watchUsagePushInterval)
     private var sequence = 0
     /// Distinguishes this run's event ids from a previous run's, so a client
     /// reconnecting after the Mac restarted is not "replayed" stale numbers.
@@ -252,6 +267,9 @@ final class CompanionBridge: ObservableObject {
         usageTimer?.invalidate()
         usageTimer = nil
         usageThrottle.reset()
+        watchUsageThrottle.reset()
+        lastPoll = [:]
+        statusSent = [:]
         for entry in streams.values { entry.client.close() }
         streams.removeAll()
         connectedDeviceIDs = [:]
@@ -305,7 +323,7 @@ final class CompanionBridge: ObservableObject {
             enabled: enabled,
             runState: runState,
             devices: devices.devices,
-            connected: Set(connectedDeviceIDs.keys),
+            connected: Set(connectedDeviceIDs.keys).union(polledRecently(now: now ?? clock())),
             backgroundDelivery: backgroundDeliveryDeviceIDs,
             presence: presence,
             pendingPairRequests: isRunning ? pairRequests.pending(now: now ?? clock()).count : 0,
@@ -338,20 +356,9 @@ final class CompanionBridge: ObservableObject {
             let auth = authorize(request)
             guard let device = auth.device else { return .respond(auth.failure) }
             devices.touch(device.id, now: clock())
-            let redact = redactDetails()
-            let granted = capabilities(for: device)
-            return .respond(.json(200, CompanionStatus(
-                macName: macName,
-                serverTime: clock(),
-                attention: attention(for: device, redact: redact),
-                capabilities: granted,
-                macID: macID,
-                localHostName: localHostName,
-                doneSessionIDs: unseenDoneSessions(),
-                quickReplies: granted.contains(CompanionWire.capabilityQuickReplies)
-                    ? actionSettings().quickReplyPresets : nil,
-                addresses: interfaceAddresses()
-            )))
+            return .respond(.json(200, status(for: device)))
+        case ("GET", CompanionWire.pollPath):
+            return .respond(pollRoute(request))
         case ("GET", CompanionWire.usagePath):
             let auth = authorize(request)
             guard let device = auth.device else { return .respond(auth.failure) }
@@ -410,7 +417,7 @@ final class CompanionBridge: ObservableObject {
         case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath),
              (_, CompanionWire.presencePath), (_, CompanionWire.watchTokenPath), (_, CompanionWire.helloPath),
              (_, CompanionWire.pairRequestPath), (_, CompanionWire.usagePath), (_, CompanionWire.usageRefreshPath),
-             (_, CompanionWire.diagnosticsPath):
+             (_, CompanionWire.diagnosticsPath), (_, CompanionWire.pollPath):
             return .respond(.error(405, "method not allowed"))
         case (_, let path) where path.hasPrefix(CompanionWire.pairRequestPrefix)
             || Self.permissionHandle(path) != nil || Self.replySessionID(path) != nil:
@@ -452,7 +459,91 @@ final class CompanionBridge: ObservableObject {
         CompanionWire.capabilityPresence,
         CompanionWire.capabilityWatchToken,
         CompanionWire.capabilityApprovalPairing,
+        CompanionWire.capabilityPoll,
+        CompanionWire.capabilityStatusFrames,
     ]
+
+    /// `/v1/status` for one device: what it may see and do.
+    func status(for device: CompanionDevice) -> CompanionStatus {
+        let redact = redactDetails()
+        let granted = capabilities(for: device)
+        let attention = attention(for: device, redact: redact)
+        return CompanionStatus(
+            macName: macName,
+            serverTime: clock(),
+            attention: attention,
+            capabilities: granted,
+            macID: macID,
+            localHostName: localHostName,
+            doneSessionIDs: unseenDoneSessions(),
+            quickReplies: granted.contains(CompanionWire.capabilityQuickReplies)
+                ? actionSettings().quickReplyPresets : nil,
+            addresses: interfaceAddresses(),
+            activity: activity(pendingPermissions: attention.filter { $0.kind == .permission }.count)
+        )
+    }
+
+    /// How busy the Mac is now; remembers the last busy moment.
+    func activity(pendingPermissions: Int) -> CompanionActivity {
+        let running = runningSessions()
+        if running > 0 || pendingPermissions > 0 { lastBusyAt = clock() }
+        return CompanionActivity(runningSessions: running, lastActiveAt: lastBusyAt)
+    }
+
+    /// `GET /v1/poll`: one signed request instead of a stream open, a status
+    /// read, a usage read and a presence report. Counts as presence.
+    private func pollRoute(_ request: CompanionHTTPRequest) -> CompanionHTTPResponse {
+        let auth = authorize(request)
+        guard let device = auth.device else { return auth.failure }
+        let now = clock()
+        devices.touch(device.id, now: now)
+        let snapshot = status(for: device)
+        var answer = CompanionPollResponse(
+            events: pollEvents(after: request.header("last-event-id")),
+            lastEventID: sequence == 0 ? nil : "\(epoch).\(sequence)",
+            status: snapshot,
+            usage: nil,
+            usageTag: nil,
+            nextPollSeconds: CompanionPollCadence.seconds(activity: snapshot.activity,
+                                                          pendingPermissions: snapshot.pendingPermissions,
+                                                          lowPower: false, now: now)
+        )
+        if let usageReport {
+            let report = deviceUsageReport(usageReport)
+            let tag = CompanionUsageProjection(report).tag
+            answer.usageTag = tag
+            if request.header(CompanionWire.usageTagHeader) != tag { answer.usage = report }
+        }
+        let state = request.header(CompanionWire.appStateHeader).flatMap(CompanionTransportState.init(rawValue:))
+        let appState: CompanionAppState = switch state {
+        case .inactive: .inactive
+        case .background: .background
+        case .active, nil: .watchDirect
+        }
+        presence[device.id] = CompanionPresenceRecord(
+            presence: CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil, appState: appState),
+            receivedAt: now
+        )
+        lastPoll[device.id] = (now, answer.nextPollSeconds)
+        return .json(200, answer)
+    }
+
+    /// The events after an id from this run, oldest first; none for a
+    /// missing id, another run's id, or one older than the ring.
+    func pollEvents(after lastEventID: String?) -> [CompanionPollEvent] {
+        guard let lastEventID else { return [] }
+        let parts = lastEventID.split(separator: ".", maxSplits: 1)
+        guard parts.count == 2, String(parts[0]) == epoch, let seq = Int(parts[1]) else { return [] }
+        return ring.filter { $0.seq > seq }.map { CompanionPollEvent(id: "\(epoch).\($0.seq)", event: $0.event) }
+    }
+
+    /// Devices whose last poll is recent enough for the cadence they were
+    /// told: twice the interval and half a minute of slack.
+    func polledRecently(now: Date) -> Set<UUID> {
+        Set(lastPoll.compactMap { id, poll in
+            now.timeIntervalSince(poll.at) <= TimeInterval(poll.next * 2 + 30) ? id : nil
+        })
+    }
 
     /// `POST /v1/devices/watch-token`: a paired iPhone asks for a token its
     /// Apple Watch can connect with, so the watch need not type a code.
@@ -702,6 +793,19 @@ final class CompanionBridge: ObservableObject {
         streams[ObjectIdentifier(client)] = (client, deviceID, kind, now)
         recount()
         var opening = CompanionSSE.retry(milliseconds: 3000) + CompanionSSE.comment("uncoil \(CompanionWire.version)")
+        // What the device would otherwise read before opening the stream:
+        // the snapshot and the figures, in the stream itself.
+        if kind != CompanionWire.clientPushProvider,
+           let device = devices.devices.first(where: { $0.id == deviceID }) {
+            let snapshot = status(for: device)
+            if let frame = Self.frame(CompanionSSE.statusEventName, snapshot) {
+                opening += frame
+                statusSent[ObjectIdentifier(client)] = snapshot.shownPart
+            }
+            if let usageReport, let frame = Self.frame(CompanionSSE.usageEventName, deviceUsageReport(usageReport)) {
+                opening += frame
+            }
+        }
         let replayed = replay(after: lastEventID)
         for entry in replayed { opening += entry }
         countTraffic(.stream, device: deviceID)
@@ -715,6 +819,7 @@ final class CompanionBridge: ObservableObject {
     /// A stream ended on the connection's side: `reason` says how (the
     /// device hung up, a send failed, …).
     func detach(_ client: CompanionStreamClient, reason: String = "closed") {
+        statusSent[ObjectIdentifier(client)] = nil
         guard let entry = streams.removeValue(forKey: ObjectIdentifier(client)) else { return }
         logClosed(entry, reason: reason, now: clock())
         recount()
@@ -832,10 +937,30 @@ final class CompanionBridge: ObservableObject {
         else { return }
         sequence += 1
         let frame = CompanionSSE.frame(id: "\(epoch).\(sequence)", event: CompanionSSE.eventName, data: text)
-        ring.append((sequence, frame))
+        ring.append((sequence, frame, event))
         if ring.count > Self.ringCapacity { ring.removeFirst(ring.count - Self.ringCapacity) }
         let data = Data(frame.utf8)
         for entry in streams.values { entry.client.write(data) }
+        statusChanged()
+    }
+
+    /// The attention snapshot may have changed: every stream that saw a
+    /// different one gets a `status` frame. Safe to call often — an
+    /// unchanged snapshot (the clock aside) is not sent again.
+    func statusChanged() {
+        for (key, entry) in streams where entry.kind != CompanionWire.clientPushProvider {
+            guard let device = devices.devices.first(where: { $0.id == entry.deviceID }) else { continue }
+            let snapshot = status(for: device)
+            guard statusSent[key] != snapshot.shownPart, let frame = Self.frame(CompanionSSE.statusEventName, snapshot) else { continue }
+            statusSent[key] = snapshot.shownPart
+            entry.client.write(Data(frame.utf8))
+        }
+    }
+
+    /// A state frame (no id, never replayed).
+    private static func frame<T: Encodable>(_ name: String, _ value: T) -> String? {
+        guard let json = try? CompanionWire.makeEncoder().encode(value), let text = String(data: json, encoding: .utf8) else { return nil }
+        return CompanionSSE.frame(event: name, data: text)
     }
 
     /// "Send test notification".
@@ -852,30 +977,46 @@ final class CompanionBridge: ObservableObject {
         guard isRunning || !streams.isEmpty, let usageReport else { return }
         let report = deviceUsageReport(usageReport)
         let encoder = CompanionWire.makeEncoder()
-        guard let content = try? encoder.encode(report.accounts) else { return }
+        guard let content = try? encoder.encode(report.accounts),
+              let shown = try? encoder.encode(CompanionUsageProjection(report)) else { return }
         let now = clock()
-        switch usageThrottle.decide(content, now: now) {
-        case .skip:
-            return
-        case .wait(let seconds):
+        // Two audiences: the iPhone app gets every change of the figures at
+        // most every 20 s; a watch only a change it would show, at most
+        // every minute.
+        let phone = usageThrottle.decide(content, now: now)
+        let watch = watchUsageThrottle.decide(shown, now: now)
+        var data: Data?
+        func frame() -> Data? {
+            if data == nil, let json = try? encoder.encode(report), let text = String(data: json, encoding: .utf8) {
+                data = Data(CompanionSSE.frame(event: CompanionSSE.usageEventName, data: text).utf8)
+            }
+            return data
+        }
+        if phone == .send, let frame = frame() {
+            usageThrottle.sent(content, at: now)
+            // Not to the iPhone's Local Push extension: it shows events, not
+            // figures, and every frame wakes it.
+            for entry in streams.values where entry.kind == CompanionWire.clientApp { entry.client.write(frame) }
+        }
+        if watch == .send, let frame = frame() {
+            watchUsageThrottle.sent(shown, at: now)
+            for entry in streams.values where entry.kind == CompanionWire.clientWatch { entry.client.write(frame) }
+        }
+        let waits = [phone, watch].compactMap { decision -> TimeInterval? in
+            if case .wait(let seconds) = decision { return seconds }
+            return nil
+        }
+        if let soonest = waits.min() {
             guard usageTimer == nil else { return }
-            usageTimer = Timer.scheduledTimer(withTimeInterval: seconds + 0.05, repeats: false) { [weak self] _ in
+            usageTimer = Timer.scheduledTimer(withTimeInterval: soonest + 0.05, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.usageTimer = nil
                     self?.usageChanged()
                 }
             }
-        case .send:
+        } else {
             usageTimer?.invalidate()
             usageTimer = nil
-            guard let json = try? encoder.encode(report), let text = String(data: json, encoding: .utf8) else { return }
-            usageThrottle.sent(content, at: now)
-            let data = Data(CompanionSSE.frame(event: CompanionSSE.usageEventName, data: text).utf8)
-            // Not to the iPhone's Local Push extension: it shows events, not
-            // figures, and every frame wakes it.
-            for entry in streams.values where entry.kind != CompanionWire.clientPushProvider {
-                entry.client.write(data)
-            }
         }
     }
 
@@ -886,6 +1027,7 @@ final class CompanionBridge: ObservableObject {
         usageTimer?.invalidate()
         usageTimer = nil
         usageThrottle.reset()
+        watchUsageThrottle.reset()
         usageChanged()
     }
 

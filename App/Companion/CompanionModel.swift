@@ -196,6 +196,14 @@ enum CompanionEventMapper {
 
     /// The snapshot `GET /v1/status` returns: sessions waiting on the user,
     /// permission requests first.
+    /// A session doing work right now, for the Mac's activity.
+    static func isWorking(_ status: AgentSessionStatus) -> Bool {
+        switch status {
+        case .thinking, .running, .waitingForSubagents, .waitingForBackground: true
+        default: false
+        }
+    }
+
     static func attention(
         statuses: [UUID: AgentSessionStatus],
         describe: (UUID) -> (project: String?, title: String?),

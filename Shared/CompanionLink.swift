@@ -310,6 +310,32 @@ enum CompanionBridgeClient {
                                     host: host, port: port, credential: credential, session: session)
     }
 
+    /// `GET /v1/poll`, signed: what changed since `lastEventID`.
+    static func poll(
+        host: String,
+        port: UInt16,
+        credential: CompanionCredential,
+        lastEventID: String?,
+        usageTag: String?,
+        state: CompanionTransportState,
+        session: URLSession
+    ) async throws -> CompanionPollResponse {
+        guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
+        var request = URLRequest(url: base.appendingPathComponent(String(CompanionWire.pollPath.dropFirst())))
+        request.timeoutInterval = 10
+        if let lastEventID { request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID") }
+        if let usageTag { request.setValue(usageTag, forHTTPHeaderField: CompanionWire.usageTagHeader) }
+        request.setValue(state.rawValue, forHTTPHeaderField: CompanionWire.appStateHeader)
+        let (data, http) = try await signedData(request, credential: credential, session: session)
+        let code = http?.statusCode ?? 0
+        switch CompanionReconnectPlanner.outcome(status: code) {
+        case .revoked: throw CompanionLinkError.unauthorized
+        case .retry: throw CompanionLinkError.http(code, nil)
+        case .connected: break
+        }
+        return try CompanionWire.makeDecoder().decode(CompanionPollResponse.self, from: data)
+    }
+
     /// `POST /v1/diagnostics`: the device's connection log, on the user's tap.
     static func sendDiagnostics(_ text: String, host: String, port: UInt16, credential: CompanionCredential, session: URLSession) async throws -> ActionOutcome {
         let body = try JSONEncoder().encode(CompanionDiagnosticsUpload(text: text))
@@ -482,6 +508,15 @@ final class CompanionLink {
     /// Scans the subnet for the Mac with this id and returns where it
     /// answered. The watch supplies `CompanionScanner`; nil never scans.
     var rescan: ((_ macID: String) async -> (host: String, port: UInt16)?)?
+    /// Stream only while the app is on screen and poll otherwise, with a
+    /// Mac that offers `poll`. Off (always stream, as before) unless set —
+    /// the watch sets it.
+    var adaptiveTransport = false
+    /// Repeat the presence report every minute while a stream is open. The
+    /// watch sends one on open and on change only: a poll already says it.
+    var presenceRepeats = true
+    /// Low Power Mode: polls are spaced twice as far.
+    var lowPower: () -> Bool = { false }
     /// More to say when a connection ends — the watch adds its scene phase,
     /// whether it has Wi-Fi, and its battery. Never a secret.
     var diagnosticsContext: () -> String? = { nil }
@@ -509,6 +544,19 @@ final class CompanionLink {
     private var pauseGeneration = 0
     private var current: (host: String, port: UInt16)?
     private(set) var rediscovery = CompanionRediscoveryState()
+    /// What the app is doing, for the transport.
+    private(set) var transportState: CompanionTransportState = .active
+    private(set) var deafStreams = CompanionDeafStreamTracker()
+    /// The stream being read, while one is; cancelled to switch to polls.
+    private var streamTask: Task<Void, Error>?
+    private var switchingTransport = false
+    /// Sleeping between polls.
+    private var isPollWaiting = false
+    private var pollSeconds = CompanionPollCadence.busy
+    private var usageTag: String?
+    /// Requests sent, for tests and the log: polls and streams opened.
+    private(set) var pollCount = 0
+    private(set) var streamOpenCount = 0
     /// The network the last round ran on, to notice a change between rounds.
     private var lastNetwork: String??
     /// The next round was asked for by the user (app opened, Reconnect).
@@ -560,9 +608,41 @@ final class CompanionLink {
     /// Try again now: the app came to the front, or the user asked. A live
     /// stream is left alone.
     func wake() {
-        if case .connected = state { return }
+        if case .connected = state {
+            // Between polls: ask now.
+            if isPollWaiting { fireWake() }
+            return
+        }
         userInitiated = true
         fireWake()
+    }
+
+    /// The app went on or off screen. With `adaptiveTransport` an open
+    /// stream gives way to polls, or the next poll gives way to a stream.
+    func setTransportState(_ next: CompanionTransportState) {
+        guard next != transportState else { return }
+        transportState = next
+        guard adaptiveTransport, isConnected else { return }
+        let wanted = decideTransport()
+        if streamTask != nil, wanted != .stream {
+            onLog("switching to polls (\(next.rawValue))")
+            switchingTransport = true
+            streamTask?.cancel()
+        } else if streamTask == nil, isPollWaiting, wanted == .stream || next == .active {
+            fireWake()
+        }
+    }
+
+    private func decideTransport(now: Date = Date()) -> CompanionTransport {
+        guard adaptiveTransport else { return .stream }
+        return CompanionTransportPlanner.decide(
+            state: transportState,
+            macSupportsPoll: capabilities.contains(CompanionWire.capabilityPoll),
+            pollSeconds: lowPower() ? pollSeconds * 2 : pollSeconds,
+            demotedUntil: deafStreams.demotedUntil,
+            lowPower: lowPower(),
+            now: now
+        )
     }
 
     /// Find Mac Again: try now, and scan the subnet if the direct steps fail.
@@ -581,7 +661,13 @@ final class CompanionLink {
             // Joined another network while away from the screen: the open
             // connection belongs to the old one.
             if let currentNetwork, let lastNetwork, lastNetwork != currentNetwork() {
+                deafStreams.reset()
                 return networkChanged()
+            }
+            if streamTask == nil {
+                // Polling: the next poll now, and a stream if it is due.
+                if isPollWaiting { fireWake() }
+                return
             }
             if let lastActivity, now.timeIntervalSince(lastActivity) > staleAfter {
                 onLog("stream silent for \(Int(now.timeIntervalSince(lastActivity))) s; reconnecting")
@@ -651,16 +737,28 @@ final class CompanionLink {
                 if !Task.isCancelled { onLog("Mac not found: \(why)") }
             case .found(let host, let port, let serviceName):
                 onLog("Mac found at \(host):\(port)")
-                do {
-                    let status = try await fetchStatus(host: host, port: port, credential: credential)
+                let remember: (CompanionStatus) -> Void = { [weak self] status in
+                    guard let self else { return }
                     let updated = CompanionReconnectPlanner.remember(
-                        storage.loadPairing() ?? mac, host: host, port: port, serviceName: serviceName, status: status,
+                        self.storage.loadPairing() ?? mac, host: host, port: port, serviceName: serviceName, status: status,
                         network: network ?? nil
                     )
-                    if updated != storage.loadPairing() { storage.savePairing(updated) }
+                    if updated != self.storage.loadPairing() { self.storage.savePairing(updated) }
+                }
+                do {
+                    // A Mac known to put the snapshot in the stream, or to
+                    // answer polls, needs no reads before them: the probe
+                    // already proved its id.
+                    let known = capabilities
+                    let skipReads = adaptiveTransport
+                        && (known.contains(CompanionWire.capabilityPoll) || known.contains(CompanionWire.capabilityStatusFrames))
+                    if !skipReads {
+                        let status = try await fetchStatus(host: host, port: port, credential: credential)
+                        remember(status)
+                        await fetchUsage(host: host, port: port, credential: credential)
+                    }
                     rediscovery.connected()
-                    await fetchUsage(host: host, port: port, credential: credential)
-                    try await stream(host: host, port: port, credential: credential) { failures = 0 }
+                    try await hold(host: host, port: port, credential: credential, remember: remember) { failures = 0 }
                     reason = "The Mac closed the connection."
                     if !Task.isCancelled { onLog("stream ended: the Mac closed it") }
                 } catch CompanionLinkError.unauthorized {
@@ -806,8 +904,8 @@ final class CompanionLink {
     }
 
     /// Waits for the backoff, or less if `wake()` comes first.
-    private func pause(seconds: Int, reason: String) async {
-        state = .waiting(seconds: seconds, reason: reason)
+    private func pause(seconds: Int, reason: String?) async {
+        if let reason { state = .waiting(seconds: seconds, reason: reason) }
         pauseGeneration += 1
         let generation = pauseGeneration
         await withTaskCancellationHandler {
@@ -912,8 +1010,130 @@ final class CompanionLink {
         _ = try? await fetchStatus(host: current.host, port: current.port, credential: credential)
     }
 
-    private func stream(host: String, port: UInt16, credential: CompanionCredential, onOpen: () -> Void) async throws {
+    /// Holds the connection: a stream or polls, as `decideTransport` says,
+    /// switching between them without finding the Mac again. Returns when
+    /// the Mac closed a stream; throws when a request failed.
+    private func hold(
+        host: String,
+        port: UInt16,
+        credential: CompanionCredential,
+        remember: @escaping (CompanionStatus) -> Void,
+        onUp: @escaping () -> Void
+    ) async throws {
+        while !Task.isCancelled {
+            switch decideTransport() {
+            case .stream:
+                do {
+                    try await streamOnce(host: host, port: port, credential: credential, remember: remember, onOpen: onUp)
+                    if switchingTransport {
+                        switchingTransport = false
+                        continue
+                    }
+                    return
+                } catch where switchingTransport {
+                    switchingTransport = false
+                    continue
+                } catch let error as URLError where error.code == .timedOut && adaptiveTransport {
+                    deafStreams.streamEnded(timedOut: true, heartbeats: streamHeartbeats, at: Date())
+                    let demoted = deafStreams.isDemoted(at: Date())
+                    onLog("stream timed out\(disconnectDetails())"
+                          + (demoted ? "; streams are deaf here, polling for 10 min" : ""))
+                    // A Mac that offers polls is asked again at once — by
+                    // poll when streams turned out deaf.
+                    guard capabilities.contains(CompanionWire.capabilityPoll) else { throw error }
+                    continue
+                }
+            case .poll(let seconds):
+                try await pollOnce(host: host, port: port, credential: credential, remember: remember)
+                onUp()
+                isPollWaiting = true
+                await pause(seconds: seconds, reason: nil)
+                isPollWaiting = false
+            }
+        }
+    }
+
+    /// One `GET /v1/poll`: events, snapshot, usage when it changed.
+    private func pollOnce(
+        host: String,
+        port: UInt16,
+        credential: CompanionCredential,
+        remember: (CompanionStatus) -> Void
+    ) async throws {
+        let answer = try await CompanionBridgeClient.poll(
+            host: host, port: port, credential: credential, lastEventID: lastEventID,
+            usageTag: usageTag, state: transportState, session: session
+        )
+        pollCount += 1
+        let wasConnected = isConnected
+        current = (host, port)
+        lastActivity = Date()
+        capabilities = Set(answer.status.capabilities)
+        pollSeconds = CompanionPollCadence.clamp(answer.nextPollSeconds)
+        if !wasConnected {
+            onLog("polling \(host):\(port) every \(pollSeconds) s")
+            state = .connected(host: host, port: port)
+        }
+        onStatus(answer.status)
+        remember(answer.status)
+        if let usage = answer.usage { onUsage?(usage) }
+        usageTag = answer.usageTag
+        for item in answer.events {
+            lastEventID = item.id
+            onEvent(item.event)
+        }
+        if let latest = answer.lastEventID { lastEventID = latest }
+    }
+
+    /// Asks the Mac once — for a background refresh. Finds it first when
+    /// not connected. False when it could not be reached.
+    @discardableResult
+    func pollNow() async -> Bool {
+        guard let credential = storage.credential() else { return false }
+        guard let target = await findMac() else { return false }
+        do {
+            try await pollOnce(host: target.host, port: target.port, credential: credential) { _ in }
+            return true
+        } catch {
+            onLog("refresh failed: \(Self.logDescription(error))")
+            return false
+        }
+    }
+
+    /// Reads one stream until it ends, in a task of its own so that a
+    /// switch to polls can end it without ending the loop.
+    private func streamOnce(
+        host: String,
+        port: UInt16,
+        credential: CompanionCredential,
+        remember: @escaping (CompanionStatus) -> Void,
+        onOpen: @escaping () -> Void
+    ) async throws {
+        let task = Task { [weak self] in
+            guard let self else { return }
+            try await self.stream(host: host, port: port, credential: credential, remember: remember, onOpen: onOpen)
+        }
+        streamTask = task
+        defer { streamTask = nil }
+        try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if adaptiveTransport, !switchingTransport {
+            deafStreams.streamEnded(timedOut: false, heartbeats: streamHeartbeats, at: Date())
+        }
+    }
+
+    private func stream(
+        host: String,
+        port: UInt16,
+        credential: CompanionCredential,
+        remember: @escaping (CompanionStatus) -> Void,
+        onOpen: @escaping () -> Void
+    ) async throws {
         defer { stopPresence() }
+        let frames = capabilities.contains(CompanionWire.capabilityStatusFrames)
         try await CompanionBridgeClient.streamEvents(
             host: host,
             port: port,
@@ -925,6 +1145,7 @@ final class CompanionLink {
                 current = (host, port)
                 lastActivity = Date()
                 streamHeartbeats = 0
+                streamOpenCount += 1
                 onLog("stream open at \(host):\(port)\(lastEventID == nil ? "" : ", resuming")")
                 state = .connected(host: host, port: port)
                 onOpen()
@@ -933,11 +1154,19 @@ final class CompanionLink {
             onActivity: { lastActivity = Date() },
             onHeartbeat: { streamHeartbeats += 1 },
             onUsage: { report in onUsage?(report) },
+            onStatus: { status in
+                capabilities = Set(status.capabilities)
+                onStatus(status)
+                remember(status)
+            },
             onEvent: { event, id in
                 if let id { lastEventID = id }
                 onEvent(event)
-                // Keep the snapshot honest: an answered request leaves the list.
-                _ = try? await fetchStatus(host: host, port: port, credential: credential)
+                // Keep the snapshot honest: an answered request leaves the
+                // list. A Mac that sends status frames says so itself.
+                if !frames && !capabilities.contains(CompanionWire.capabilityStatusFrames) {
+                    _ = try? await fetchStatus(host: host, port: port, credential: credential)
+                }
             }
         )
     }
@@ -946,9 +1175,11 @@ final class CompanionLink {
 
     private func startPresence() {
         presenceTask?.cancel()
+        let repeats = presenceRepeats
         presenceTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.sendPresence()
+                guard repeats else { return }
                 try? await Task.sleep(nanoseconds: UInt64(CompanionWire.presenceInterval * 1_000_000_000))
             }
         }
@@ -962,7 +1193,8 @@ final class CompanionLink {
     /// A one-off report, for a watch or app-state change. Nothing is sent
     /// while no stream is open.
     func reportPresence() {
-        guard case .connected = state else { return }
+        // A poll carries the state itself.
+        guard case .connected = state, streamTask != nil || !adaptiveTransport else { return }
         Task { [weak self] in await self?.sendPresence() }
     }
 
