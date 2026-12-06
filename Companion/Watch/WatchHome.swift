@@ -522,7 +522,9 @@ struct WatchUsageRefreshControl: View {
     @Environment(\.isLuminanceReduced) private var dimmed
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: dimmed ? 60 : 1)) { context in
+        // Once a second only while a refresh is counting down; otherwise
+        // the line changes once a minute at most.
+        TimelineView(.periodic(from: .now, by: model.usageRefresh.isBusy && !dimmed ? 1 : 60)) { context in
             HStack(spacing: 6) {
                 Button {
                     model.refreshUsageNow()

@@ -313,10 +313,11 @@ struct WatchHomeLayoutView: View {
 /// Settings › Connection Log: what the connection did, newest first.
 struct WatchConnectionLogView: View {
     @EnvironmentObject private var model: WatchModel
+    @ObservedObject private var store = WatchModel.shared.logStore
 
     var body: some View {
         List {
-            if model.connectionLog.entries.isEmpty {
+            if store.log.entries.isEmpty {
                 Text("Nothing logged yet.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -336,7 +337,7 @@ struct WatchConnectionLogView: View {
                 }
                 Button("Clear Log", role: .destructive) { model.clearConnectionLog() }
             }
-            ForEach(model.connectionLog.newestFirst) { entry in
+            ForEach(store.log.newestFirst) { entry in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.at.formatted(.dateTime.month(.abbreviated).day().hour().minute().second()))
                         .font(.caption2.monospacedDigit())

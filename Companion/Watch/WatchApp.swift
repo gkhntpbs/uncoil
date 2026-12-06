@@ -82,8 +82,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     @Published var requestedPage: WatchHomeView.Page?
     /// Settings › Home Screen.
     @Published private(set) var homeLayout: CompanionWatchHomeLayout
-    /// Settings › Connection Log.
-    @Published private(set) var connectionLog: CompanionConnectionLog
+    /// Settings › Connection Log — its own object, so a log line redraws
+    /// the log screen and nothing else.
+    let logStore = WatchLogStore()
     /// Settings › In Background.
     @Published private(set) var backgroundMode: CompanionBackgroundMode
     /// Until when watchOS keeps the app running in the background; nil when
@@ -102,7 +103,6 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     private var appState: CompanionAppState = .watchDirect
     private var phase: ScenePhase = .active
     private let background = WatchBackgroundRuntime()
-    private var logSave: Task<Void, Never>?
     private var statusRefresh: Task<Void, Never>?
     private var refreshTicker: Task<Void, Never>?
     private var batterySampler: Task<Void, Never>?
@@ -120,7 +120,6 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         endpoint = WatchDefaults.loadEndpoint()
         usage = WatchDefaults.loadUsage()
         homeLayout = WatchDefaults.homeLayout.load()
-        connectionLog = WatchDefaults.loadConnectionLog()
         backgroundMode = WatchDefaults.backgroundMode
         super.init()
         link.onLog = { [weak self] line in self?.log(line) }
@@ -148,15 +147,23 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         link.onState = { [weak self] state in self?.linkStateChanged(state) }
         link.onEvent = { [weak self] event in self?.receive(event) }
         link.onStatus = { [weak self] status in
-            self?.noteActivity(status)
-            self?.status = status
-            self?.paired = WatchPairingStore.load() ?? self?.paired
+            guard let self else { return }
+            self.noteActivity(status)
+            // Every read carries a new clock; only a snapshot that would
+            // show differently is published, so nothing redraws for nothing.
+            if self.status?.shownPart != status.shownPart { self.status = status }
+            let pairing = WatchPairingStore.load() ?? self.paired
+            if pairing != self.paired { self.paired = pairing }
         }
         link.onUsage = { [weak self] report in
-            self?.usage = report
-            self?.pruneLayout(report)
-            self?.usageRefresh.received(report)
-            WatchDefaults.saveUsage(report)
+            guard let self else { return }
+            let changed = self.usage.map(CompanionUsageProjection.init) != CompanionUsageProjection(report)
+            self.usage = report
+            self.pruneLayout(report)
+            self.usageRefresh.received(report)
+            // Written to the watch's storage only when it would show
+            // differently.
+            if changed { WatchDefaults.saveUsage(report) }
         }
         link.presence = { [weak self] in
             CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil,
@@ -191,6 +198,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
 
     func scenePhaseChanged(_ phase: ScenePhase) {
         if phase != self.phase { log("app \(Self.describe(phase))") }
+        logStore.save()
         self.phase = phase
         switch phase {
         case .active:
@@ -311,15 +319,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     // MARK: Connection log
 
     func log(_ line: String) {
-        connectionLog.append(line)
-        // Written a moment later, once per burst: a reconnect writes several
-        // lines in a row.
-        logSave?.cancel()
-        logSave = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard let self, !Task.isCancelled else { return }
-            WatchDefaults.saveConnectionLog(self.connectionLog)
-        }
+        logStore.append(line)
     }
 
     /// "inactive, Wi-Fi yes, battery 71%" — appended to a disconnect line.
@@ -364,7 +364,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         }
         logUpload = "Sending…"
         let formatter = ISO8601DateFormatter()
-        let text = connectionLog.entries.map { "\(formatter.string(from: $0.at)) \($0.text)" }.joined(separator: "\n")
+        let text = logStore.log.entries.map { "\(formatter.string(from: $0.at)) \($0.text)" }.joined(separator: "\n")
         Task {
             do {
                 let outcome = try await link.perform { host, port, credential, session in
@@ -382,8 +382,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     }
 
     func clearConnectionLog() {
-        connectionLog.removeAll()
-        WatchDefaults.saveConnectionLog(connectionLog)
+        logStore.clear()
     }
 
     // MARK: Home layout
@@ -924,4 +923,42 @@ struct WatchAttentionSummary: Equatable {
     }
 
     var total: Int { permission + input + (done ?? 0) }
+}
+
+/// The connection log, apart from the model: appending a line publishes to
+/// the log screen only, and the log is written to storage at most once a
+/// minute (and whenever the app changes state), not after every line.
+@MainActor
+final class WatchLogStore: ObservableObject {
+    @Published private(set) var log: CompanionConnectionLog
+    private var saveTask: Task<Void, Never>?
+    private var dirty = false
+    static let saveInterval: TimeInterval = 60
+
+    init() {
+        log = WatchDefaults.loadConnectionLog()
+    }
+
+    func append(_ line: String) {
+        log.append(line)
+        dirty = true
+        guard saveTask == nil else { return }
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.saveInterval * 1_000_000_000))
+            self?.saveTask = nil
+            self?.save()
+        }
+    }
+
+    func save() {
+        guard dirty else { return }
+        dirty = false
+        WatchDefaults.saveConnectionLog(log)
+    }
+
+    func clear() {
+        log.removeAll()
+        dirty = true
+        save()
+    }
 }
