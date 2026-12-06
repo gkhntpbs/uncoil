@@ -209,7 +209,9 @@ enum CompanionBridgeClient {
         session: URLSession,
         onOpen: () async -> Void,
         onActivity: () -> Void = {},
+        onHeartbeat: () -> Void = {},
         onUsage: (CompanionUsageReport) async -> Void = { _ in },
+        onStatus: (CompanionStatus) async -> Void = { _ in },
         onEvent: (CompanionEvent, String?) async -> Void
     ) async throws {
         guard let base = baseURL(host: host, port: port) else { throw CompanionLinkError.message("Bad address.") }
@@ -245,7 +247,14 @@ enum CompanionBridgeClient {
             onActivity()
             let text = String(decoding: line, as: UTF8.self)
             line.removeAll(keepingCapacity: true)
+            if text.hasPrefix(":") { onHeartbeat() }
             guard let message = parser.feed(line: text) else { continue }
+            if message.event == CompanionSSE.statusEventName {
+                if let status = try? CompanionWire.makeDecoder().decode(CompanionStatus.self, from: Data(message.data.utf8)) {
+                    await onStatus(status)
+                }
+                continue
+            }
             if message.event == CompanionSSE.usageEventName {
                 if let report = try? CompanionWire.makeDecoder().decode(CompanionUsageReport.self, from: Data(message.data.utf8)) {
                     await onUsage(report)
@@ -298,6 +307,13 @@ enum CompanionBridgeClient {
     ) async throws -> ActionOutcome {
         let body = try JSONEncoder().encode(CompanionQuickReplyRequest(presetID: presetID, nonce: CompanionNonce.make()))
         return try await postAction(CompanionWire.sessionsPrefix + escaped(sessionID) + CompanionWire.replySuffix, body: body,
+                                    host: host, port: port, credential: credential, session: session)
+    }
+
+    /// `POST /v1/diagnostics`: the device's connection log, on the user's tap.
+    static func sendDiagnostics(_ text: String, host: String, port: UInt16, credential: CompanionCredential, session: URLSession) async throws -> ActionOutcome {
+        let body = try JSONEncoder().encode(CompanionDiagnosticsUpload(text: text))
+        return try await postAction(CompanionWire.diagnosticsPath, body: body,
                                     host: host, port: port, credential: credential, session: session)
     }
 
@@ -458,6 +474,9 @@ final class CompanionLink {
     /// why, waiting, restarted — for a log the user can read. Addresses,
     /// states and error descriptions only: never a token or a signature.
     var onLog: (String) -> Void = { _ in }
+    /// More to say when a connection ends — the watch adds its scene phase,
+    /// whether it has Wi-Fi, and its battery. Never a secret.
+    var diagnosticsContext: () -> String? = { nil }
 
     private(set) var state: State = .idle {
         didSet { if state != oldValue { onState(state) } }
@@ -465,6 +484,8 @@ final class CompanionLink {
     private(set) var capabilities: Set<String> = []
     private(set) var lastEventID: String?
     private(set) var lastActivity: Date?
+    /// Heartbeats seen on the current (or last) stream.
+    private(set) var streamHeartbeats = 0
 
     private let storage: CompanionLinkStorage
     private let discovery: CompanionLinkDiscovery?
@@ -616,7 +637,7 @@ final class CompanionLink {
                     return
                 } catch {
                     reason = CompanionBridgeClient.describe(error)
-                    if !Task.isCancelled { onLog("disconnected: \(Self.logDescription(error))") }
+                    if !Task.isCancelled { onLog("disconnected: \(Self.logDescription(error))\(disconnectDetails())") }
                 }
             }
             if Task.isCancelled { return }
@@ -729,6 +750,16 @@ final class CompanionLink {
         return CompanionBridgeClient.describe(error)
     }
 
+    /// "; silent 46 s, 3 heartbeats; inactive, Wi-Fi yes, battery 71%"
+    private func disconnectDetails(now: Date = Date()) -> String {
+        var parts: [String] = []
+        if let lastActivity {
+            parts.append("silent \(Int(now.timeIntervalSince(lastActivity))) s, \(streamHeartbeats) heartbeats")
+        }
+        if let context = diagnosticsContext() { parts.append(context) }
+        return parts.isEmpty ? "" : "; " + parts.joined(separator: "; ")
+    }
+
     private func fireWake() {
         wakeTimer?.cancel()
         wakeTimer = nil
@@ -795,12 +826,14 @@ final class CompanionLink {
             onOpen: {
                 current = (host, port)
                 lastActivity = Date()
+                streamHeartbeats = 0
                 onLog("stream open at \(host):\(port)\(lastEventID == nil ? "" : ", resuming")")
                 state = .connected(host: host, port: port)
                 onOpen()
                 startPresence()
             },
             onActivity: { lastActivity = Date() },
+            onHeartbeat: { streamHeartbeats += 1 },
             onUsage: { report in onUsage?(report) },
             onEvent: { event, id in
                 if let id { lastEventID = id }

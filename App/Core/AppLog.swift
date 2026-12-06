@@ -21,6 +21,9 @@ enum AppLog {
         /// The Watch & iPhone bridge: streams opening and closing per device,
         /// and why; signed requests refused.
         case companion
+        /// Connection logs a paired watch uploaded (`POST /v1/diagnostics`),
+        /// on the user's tap — the watch's side of what `companion` records.
+        case companionWatch = "companion-watch"
         /// Everything else worth a line.
         case app
     }

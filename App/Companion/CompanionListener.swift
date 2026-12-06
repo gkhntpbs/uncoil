@@ -51,7 +51,16 @@ final class CompanionListener {
             return
         }
         let candidate = ports.removeFirst()
-        let parameters = NWParameters.tcp
+        // Keepalive reaps a device that vanished (left the network, wrist
+        // down for good) in about half a minute rather than whenever a write
+        // finally fails; no delay keeps small frames from waiting.
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 20
+        tcp.keepaliveInterval = 5
+        tcp.keepaliveCount = 3
+        let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.includePeerToPeer = false
         let port = NWEndpoint.Port(rawValue: candidate) ?? .any
         let listener: NWListener
@@ -134,6 +143,9 @@ final class CompanionConnection: CompanionStreamClient {
     private var isStreaming = false
     private var isClosed = false
     private var timeout: Timer?
+    /// When the last stream write was handed to the network — for the log
+    /// line that says how long a closed stream had been silent.
+    private var lastWriteAt: Date?
 
     init(connection: NWConnection, bridge: CompanionBridge) {
         self.connection = connection
@@ -145,6 +157,17 @@ final class CompanionConnection: CompanionStreamClient {
     private var remote: String {
         if case .hostPort(let host, _) = connection.endpoint { return "\(host)" }
         return "\(connection.endpoint)"
+    }
+
+    /// "192.168.1.31 via en0" — who opened a stream and on which interface
+    /// of this Mac, for the log.
+    private var peerDescription: String {
+        let interface = connection.currentPath?.localEndpoint.flatMap { endpoint -> String? in
+            if case .hostPort(let host, _) = endpoint { return "\(host)" }
+            return nil
+        }
+        let via = connection.currentPath?.availableInterfaces.first?.name
+        return remote + (via.map { " via \($0)" } ?? "") + (interface.map { " (local \($0))" } ?? "")
     }
 
     func start() {
@@ -202,7 +225,7 @@ final class CompanionConnection: CompanionStreamClient {
                 isStreaming = true
                 timeout?.invalidate()
                 connection.send(content: CompanionHTTPResponse.eventStreamHead(macID: bridge.macID), completion: .contentProcessed { _ in })
-                bridge.attach(self, deviceID: deviceID, lastEventID: lastEventID, kind: client)
+                bridge.attach(self, deviceID: deviceID, lastEventID: lastEventID, kind: client, peer: peerDescription)
             }
         }
     }
@@ -216,8 +239,13 @@ final class CompanionConnection: CompanionStreamClient {
     func write(_ data: Data) {
         guard !isClosed else { return }
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
-            guard let error else { return }
-            MainActor.assumeIsolated { self?.close(reason: "send failed: \(error.localizedDescription)") }
+            MainActor.assumeIsolated {
+                guard let error else {
+                    self?.lastWriteAt = Date()
+                    return
+                }
+                self?.close(reason: "send failed: \(error.localizedDescription)")
+            }
         })
     }
 
@@ -234,6 +262,10 @@ final class CompanionConnection: CompanionStreamClient {
     private func finish(reason: String) {
         guard !isClosed else { return }
         isClosed = true
+        var reason = reason
+        if isStreaming, let lastWriteAt {
+            reason += "; last write sent \(Int(Date().timeIntervalSince(lastWriteAt))) s before"
+        }
         timeout?.invalidate()
         timeout = nil
         bridge?.detach(self, reason: reason)

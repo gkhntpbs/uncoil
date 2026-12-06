@@ -61,6 +61,10 @@ final class CompanionBridge: ObservableObject {
     static let pairRequestGlobalLimit = 10
     /// The shortest gap between two `usage` events on the streams.
     static let usagePushInterval: TimeInterval = 20
+    /// Log uploads one device may send per minute.
+    static let diagnosticsLimit = 3
+    /// The most text one upload may carry (the request body limit is 64 KB).
+    static let diagnosticsMaxBytes = 48 * 1024
 
     /// A new approval request arrived: show it (a notification, in the app).
     var onPairRequest: (CompanionPendingPair) -> Void = { _ in }
@@ -125,6 +129,12 @@ final class CompanionBridge: ObservableObject {
     /// and names, paths and reasons only: never a token, a signature or a
     /// request body.
     var log: (String) -> Void = { _ in }
+    /// Appends a device's uploaded connection log to a file of its own
+    /// (`POST /v1/diagnostics`). Nil leaves the route unavailable.
+    var writeDiagnostics: ((_ device: String, _ text: String) -> Void)?
+    /// Requests per device in five-minute windows, for one summary line each.
+    private var traffic: [UUID: CompanionTrafficWindow] = [:]
+    var diagnosticsLimiter = CompanionRateLimiter(limit: diagnosticsLimit, window: 60)
     /// When each kind of refusal was last logged, so a device retrying every
     /// few seconds writes one line a minute, not hundreds.
     private var refusalLogged: [String: Date] = [:]
@@ -307,6 +317,10 @@ final class CompanionBridge: ObservableObject {
     /// Every response carries this Mac's id, so a phone looking for its Mac
     /// can tell it from another before it sends a token.
     func route(_ request: CompanionHTTPRequest, remote: String) -> Route {
+        if let claimed = request.header(CompanionSigning.deviceHeader).flatMap(UUID.init(uuidString:)),
+           devices.devices.contains(where: { $0.id == claimed }) {
+            countTraffic(request.path == CompanionWire.pollPath ? .poll : .request, device: claimed)
+        }
         let decided = decide(request, remote: remote)
         guard case .respond(var response) = decided else { return decided }
         response.headers.append((CompanionWire.macIDHeader, macID))
@@ -369,6 +383,8 @@ final class CompanionBridge: ObservableObject {
             return .respond(CompanionHTTPResponse(status: 204))
         case ("POST", CompanionWire.watchTokenPath):
             return .respond(watchToken(request))
+        case ("POST", CompanionWire.diagnosticsPath):
+            return .respond(diagnosticsRoute(request))
         case ("GET", CompanionWire.helloPath):
             return .respond(.json(200, CompanionHello(
                 service: CompanionWire.helloService,
@@ -389,7 +405,8 @@ final class CompanionBridge: ObservableObject {
             return .respond(replyRoute(request, sessionID: Self.replySessionID(path)!))
         case (_, CompanionWire.pairPath), (_, CompanionWire.statusPath), (_, CompanionWire.eventsPath),
              (_, CompanionWire.presencePath), (_, CompanionWire.watchTokenPath), (_, CompanionWire.helloPath),
-             (_, CompanionWire.pairRequestPath), (_, CompanionWire.usagePath), (_, CompanionWire.usageRefreshPath):
+             (_, CompanionWire.pairRequestPath), (_, CompanionWire.usagePath), (_, CompanionWire.usageRefreshPath),
+             (_, CompanionWire.diagnosticsPath):
             return .respond(.error(405, "method not allowed"))
         case (_, let path) where path.hasPrefix(CompanionWire.pairRequestPrefix)
             || Self.permissionHandle(path) != nil || Self.replySessionID(path) != nil:
@@ -406,6 +423,7 @@ final class CompanionBridge: ObservableObject {
         var list = Self.capabilities
         if usageReport != nil { list.append(CompanionWire.capabilityUsage) }
         if usageReport != nil, refreshUsage != nil { list.append(CompanionWire.capabilityUsageRefresh) }
+        if writeDiagnostics != nil { list.append(CompanionWire.capabilityDiagnostics) }
         return list
     }
 
@@ -668,7 +686,8 @@ final class CompanionBridge: ObservableObject {
         _ client: CompanionStreamClient,
         deviceID: UUID,
         lastEventID: String?,
-        kind: String = CompanionWire.clientApp
+        kind: String = CompanionWire.clientApp,
+        peer: String? = nil
     ) {
         let now = clock()
         for (key, entry) in streams where entry.deviceID == deviceID && entry.kind == kind && entry.client !== client {
@@ -681,7 +700,9 @@ final class CompanionBridge: ObservableObject {
         var opening = CompanionSSE.retry(milliseconds: 3000) + CompanionSSE.comment("uncoil \(CompanionWire.version)")
         let replayed = replay(after: lastEventID)
         for entry in replayed { opening += entry }
+        countTraffic(.stream, device: deviceID)
         log("stream open: \(deviceLabel(deviceID)) client=\(kind)"
+            + (peer.map { " peer=\($0)" } ?? "")
             + (lastEventID == nil ? "" : " resuming, \(replayed.count) replayed")
             + "; \(streams.count) open")
         client.write(Data(opening.utf8))
@@ -701,6 +722,7 @@ final class CompanionBridge: ObservableObject {
         now: Date
     ) {
         let seconds = max(0, Int(now.timeIntervalSince(entry.openedAt)))
+        countTraffic(.close, device: entry.deviceID)
         log("stream closed: \(deviceLabel(entry.deviceID)) client=\(entry.kind) after \(seconds) s — \(reason)")
     }
 
@@ -709,6 +731,40 @@ final class CompanionBridge: ObservableObject {
         let short = String(id.uuidString.prefix(8))
         guard let name = devices.devices.first(where: { $0.id == id })?.name else { return "device \(short)" }
         return "\(name) (\(short))"
+    }
+
+    /// Counts one request, stream or close for a device, and writes the
+    /// summary of a five-minute window when it ends.
+    private func countTraffic(_ kind: CompanionTrafficWindow.Kind, device: UUID) {
+        var window = traffic[device] ?? CompanionTrafficWindow()
+        if let finished = window.record(kind, at: clock()) {
+            log("traffic: \(deviceLabel(device)): \(finished.text)")
+        }
+        traffic[device] = window
+    }
+
+    /// `POST /v1/diagnostics`: a device's own connection log, uploaded on the
+    /// user's tap. Signed, rate limited, bounded, text only — and written to
+    /// a file of its own, never interpreted.
+    private func diagnosticsRoute(_ request: CompanionHTTPRequest) -> CompanionHTTPResponse {
+        let auth = authorize(request)
+        guard let device = auth.device else { return auth.failure }
+        guard let writeDiagnostics else { return .error(404, "not found") }
+        let now = clock()
+        guard diagnosticsLimiter.allow(device.id.uuidString, now: now) else {
+            return .error(429, "too many uploads; wait a minute")
+        }
+        guard let body = try? JSONDecoder().decode(CompanionDiagnosticsUpload.self, from: request.body) else {
+            return .error(400, "expected {\"text\"}")
+        }
+        guard body.text.utf8.count <= Self.diagnosticsMaxBytes else { return .error(413, "log too large") }
+        let clean = String(String.UnicodeScalarView(body.text.unicodeScalars.filter {
+            $0 == "\n" || $0 == "\t" || !$0.properties.generalCategory.isControlLike
+        }))
+        devices.touch(device.id, now: now)
+        writeDiagnostics(deviceLabel(device.id), clean)
+        log("diagnostics: \(deviceLabel(device.id)) uploaded \(clean.split(separator: "\n").count) log lines")
+        return .json(200, CompanionActionResponse(state: "received"))
     }
 
     /// Logs a refused request with credentials, at most once a minute per
@@ -883,6 +939,16 @@ final class CompanionBridge: ObservableObject {
             )
         case .failed:
             runState = .failed("every port in 7860–7869 is in use")
+        }
+    }
+}
+
+private extension Unicode.GeneralCategory {
+    /// Control and format characters: what a log line must not carry.
+    var isControlLike: Bool {
+        switch self {
+        case .control, .format, .lineSeparator, .paragraphSeparator: true
+        default: false
         }
     }
 }

@@ -100,6 +100,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     private var logSave: Task<Void, Never>?
     private var statusRefresh: Task<Void, Never>?
     private var refreshTicker: Task<Void, Never>?
+    private var batterySampler: Task<Void, Never>?
+    /// Settings › Send Log to Mac: what became of the last upload.
+    @Published private(set) var logUpload: String?
     /// How often the attention counts are re-read while the app is on screen.
     /// Answering a request on the Mac sends no event, so without this the
     /// counts would only move with the next one.
@@ -114,6 +117,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         stayConnected = WatchDefaults.stayConnected
         super.init()
         link.onLog = { [weak self] line in self?.log(line) }
+        link.diagnosticsContext = { [weak self] in self?.diagnosticsLine() }
+        WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
         background.onLog = { [weak self] line in self?.log(line) }
         background.onChange = { [weak self] in
             guard let self else { return }
@@ -147,6 +152,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             WCSession.default.activate()
         }
         if paired != nil { link.start() }
+        startBatterySampler()
         #if DEBUG
         if let hidden = WatchAutomation.hiddenAccounts {
             homeLayout.hiddenAccountIDs = Set(hidden)
@@ -239,6 +245,65 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard let self, !Task.isCancelled else { return }
             WatchDefaults.saveConnectionLog(self.connectionLog)
+        }
+    }
+
+    /// "inactive, Wi-Fi yes, battery 71%" — appended to a disconnect line.
+    func diagnosticsLine() -> String {
+        let wifi = CompanionInterfaces.ipv4().contains { $0.name == "en0" }
+        return "\(Self.shortName(phase)), Wi-Fi \(wifi ? "yes" : "no"), \(batteryText())"
+    }
+
+    private func batteryText() -> String {
+        let level = WKInterfaceDevice.current().batteryLevel
+        return level < 0 ? "battery unknown" : "battery \(Int((level * 100).rounded()))%"
+    }
+
+    private static func shortName(_ phase: ScenePhase) -> String {
+        switch phase {
+        case .active: "active"
+        case .inactive: "inactive"
+        case .background: "background"
+        @unknown default: "unknown"
+        }
+    }
+
+    /// One battery line every ten minutes while the process runs — what a
+    /// battery comparison between builds is read from.
+    private func startBatterySampler() {
+        batterySampler?.cancel()
+        batterySampler = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.log("sample: \(self.diagnosticsLine())")
+                try? await Task.sleep(nanoseconds: 600 * 1_000_000_000)
+            }
+        }
+    }
+
+    /// Settings › Send Log to Mac: uploads this log to the Mac, which
+    /// appends it to `companion-watch.log`. Only on the user's tap.
+    func sendLogToMac() {
+        guard offers(CompanionWire.capabilityDiagnostics) else {
+            logUpload = "This Mac cannot receive logs. Update Uncoil on the Mac."
+            return
+        }
+        logUpload = "Sending…"
+        let formatter = ISO8601DateFormatter()
+        let text = connectionLog.entries.map { "\(formatter.string(from: $0.at)) \($0.text)" }.joined(separator: "\n")
+        Task {
+            do {
+                let outcome = try await link.perform { host, port, credential, session in
+                    try await CompanionBridgeClient.sendDiagnostics(String(text.suffix(40_000)), host: host, port: port,
+                                                                   credential: credential, session: session)
+                }
+                switch outcome {
+                case .accepted: logUpload = "Sent. On the Mac: Logs › companion-watch.log"
+                case .refused(_, let message, _): logUpload = message
+                }
+            } catch {
+                logUpload = CompanionBridgeClient.describe(error)
+            }
         }
     }
 

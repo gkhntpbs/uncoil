@@ -304,6 +304,19 @@ struct WatchConnectionLogView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
+                Button {
+                    model.sendLogToMac()
+                } label: {
+                    Label("Send Log to Mac", systemImage: "arrow.up.doc")
+                }
+                .disabled(model.connection != .connected)
+                .accessibilityIdentifier("watch.log.send")
+                if let upload = model.logUpload {
+                    Text(upload)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button("Clear Log", role: .destructive) { model.clearConnectionLog() }
             }
             ForEach(model.connectionLog.newestFirst) { entry in

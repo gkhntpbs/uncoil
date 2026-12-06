@@ -118,6 +118,9 @@ final class AppServices {
         startCompanionActions(bridge: bridge, projectStore: projectStore, sessionStore: sessionStore, settings: settings)
         sessionStore.companionDelivering = { bridge.isDelivering }
         bridge.log = { AppLog.log(.companion, $0) }
+        bridge.writeDiagnostics = { device, text in
+            AppLog.log(.companionWatch, "upload from \(device):\n\(text)")
+        }
         bridge.onPairRequest = { CompanionPairNotifications.post($0) }
         bridge.onPairRequestResolved = { CompanionPairNotifications.remove($0) }
         if let fixture = LaunchConfig.shared.companionFixture {

@@ -54,6 +54,15 @@ enum CompanionWire {
     /// `capabilityQuickReplies`.
     static let sessionsPrefix = "/v1/sessions/"
     static let replySuffix = "/reply"
+    /// `GET`, authenticated: one request that does what a stream open does —
+    /// the events after `Last-Event-ID`, the attention snapshot, and the
+    /// usage report when it changed (`CompanionPollResponse`). What a watch
+    /// uses while its screen is off. Only offered with `capabilityPoll`.
+    static let pollPath = "/v1/poll"
+    /// `POST`, authenticated: the device uploads its own connection log,
+    /// because the user asked it to. Text only, bounded, appended to a log
+    /// file on the Mac. Only offered with `capabilityDiagnostics`.
+    static let diagnosticsPath = "/v1/diagnostics"
 
     /// The pairing code is six decimal digits.
     static let pairingCodeLength = 6
@@ -74,6 +83,14 @@ enum CompanionWire {
     static let capabilityPermissions = "permissions"
     /// This device may send preset replies (`POST /v1/sessions/…/reply`).
     static let capabilityQuickReplies = "quickReplies"
+    /// The Mac answers `GET /v1/poll`.
+    static let capabilityPoll = "poll"
+    /// The Mac writes `status` (and `usage`) frames at the start of a stream
+    /// and a `status` frame whenever the attention snapshot changes, so a
+    /// client need not read `/v1/status` around the stream.
+    static let capabilityStatusFrames = "statusFrames"
+    /// The Mac accepts `POST /v1/diagnostics`.
+    static let capabilityDiagnostics = "diagnostics"
 
     /// Response header carrying the Mac's stable id (`CompanionStatus.macID`)
     /// on every bridge response, `401` included — so a phone can tell its Mac
@@ -91,6 +108,12 @@ enum CompanionWire {
     static let clientPushProvider = "pushProvider"
     /// The Apple Watch app, connected to the Mac directly.
     static let clientWatch = "watch"
+    /// `GET /v1/poll`: the tag of the usage report the device already has;
+    /// the answer leaves the report out while it still matches.
+    static let usageTagHeader = "X-Uncoil-Usage-Tag"
+    /// `GET /v1/poll`: the device's app state (`CompanionAppState` raw value),
+    /// recorded as its presence.
+    static let appStateHeader = "X-Uncoil-App-State"
 
     /// How often a connected phone repeats its presence report, in seconds.
     /// It also sends one on connect and whenever the watch's state changes.
@@ -297,6 +320,52 @@ struct CompanionStatus: Codable, Equatable, Sendable {
     /// The replies this device may send, defined on the Mac. Absent unless
     /// `capabilities` lists `quickReplies`.
     var quickReplies: [CompanionQuickReplyPreset]? = nil
+    /// The Mac's current IPv4 addresses on Wi-Fi and Ethernet. A device keeps
+    /// them as hints, so a Mac with two interfaces on one network is found on
+    /// either. Absent from a Mac that predates it.
+    var addresses: [String]? = nil
+    /// Whether anything is happening on the Mac. Absent from a Mac that
+    /// predates it.
+    var activity: CompanionActivity? = nil
+}
+
+/// How busy the Mac is: what a watch sizes its polling and its background
+/// time by.
+struct CompanionActivity: Codable, Equatable, Sendable {
+    /// Agent sessions working right now (thinking, running a tool, waiting
+    /// on sub-agents or a background command).
+    var runningSessions: Int
+    /// When a session was last working or a permission request was waiting.
+    /// Nil when nothing has happened since Uncoil started.
+    var lastActiveAt: Date?
+}
+
+/// One event in a poll answer, with the id it would have had on the stream.
+struct CompanionPollEvent: Codable, Equatable, Sendable {
+    var id: String
+    var event: CompanionEvent
+}
+
+/// `GET /v1/poll` body.
+struct CompanionPollResponse: Codable, Equatable, Sendable {
+    /// Events after the `Last-Event-ID` the device sent, oldest first.
+    var events: [CompanionPollEvent]
+    /// The id to send next time. Present even when `events` is empty, so a
+    /// device without one starts from now instead of replaying the ring.
+    var lastEventID: String?
+    var status: CompanionStatus
+    /// Absent while the device's `usageTag` still matches.
+    var usage: CompanionUsageReport?
+    var usageTag: String?
+    /// When the Mac suggests asking again, in seconds. The device clamps it.
+    var nextPollSeconds: Int
+}
+
+/// `POST /v1/diagnostics` body.
+struct CompanionDiagnosticsUpload: Codable, Equatable, Sendable {
+    /// Log lines, newline separated. Never a token or a signature: the
+    /// device's log never holds one.
+    var text: String
 }
 
 // MARK: - Actions
@@ -461,6 +530,10 @@ enum CompanionSSE {
     /// client's `Last-Event-ID` and is never replayed. A client that does not
     /// know the name skips the frame.
     static let usageEventName = "usage"
+    /// The event name of an attention snapshot (`CompanionStatus`), sent by
+    /// a Mac that lists `capabilityStatusFrames`. State, like `usage`: no id,
+    /// never replayed.
+    static let statusEventName = "status"
 
     /// One SSE frame. Every line of `data` becomes its own `data:` line, so a
     /// payload with a newline cannot end the frame early or inject a field.
