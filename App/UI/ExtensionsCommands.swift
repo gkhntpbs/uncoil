@@ -18,8 +18,9 @@ struct ExtensionsMenuCommands: Commands {
 
             Divider()
 
+            // No shortcut: ⇧⌘R belongs to Session › Restart, and a second
+            // main-menu item on the same keys took it from the session.
             Button("Rescan") { open(.overview, action: .rediscover) }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
             Button("Run Health Check") { open(.overview, action: .healthCheck) }
             Button("Run Bumblebee Scan") { open(.security, action: .bumblebeeScan) }
         }

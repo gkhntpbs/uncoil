@@ -297,6 +297,9 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Fixed
 
+- ⇧⌘R restarts the selected session again. The Extensions menu's Rescan had
+  the same shortcut and, sitting later in the menu bar, took it; Rescan no
+  longer has a shortcut.
 - A paired Apple Watch finds the Mac again after a network change: it tries
   every address the Mac has (Wi-Fi and Ethernet) and the one that worked on
   this network, and when none answers it looks for the Mac across the network
