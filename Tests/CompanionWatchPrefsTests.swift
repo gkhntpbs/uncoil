@@ -363,3 +363,56 @@ final class CompanionLinkLogTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Background mode
+
+final class CompanionBackgroundModeTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func decide(_ mode: CompanionBackgroundMode = .smart, active: Bool = true, running: Bool = false,
+                        left: TimeInterval? = nil, busyAgo: TimeInterval? = 60, unreachableFor: TimeInterval? = nil,
+                        lowPower: Bool = false, battery: Double? = 0.8, paired: Bool = true)
+        -> (action: CompanionBackgroundRuntimePlanner.Action, reason: String?) {
+        CompanionBackgroundRuntimePlanner.decide(
+            mode: mode, paired: paired, active: active, running: running,
+            expiresAt: left.map { now.addingTimeInterval($0) }, now: now,
+            macBusyAt: busyAgo.map { now.addingTimeInterval(-$0) },
+            unreachableSince: unreachableFor.map { now.addingTimeInterval(-$0) },
+            lowPower: lowPower, batteryLevel: battery)
+    }
+
+    func testSmartStartsAndRenewsOnlyWhileTheMacIsBusy() {
+        XCTAssertEqual(decide().action, .start)
+        XCTAssertEqual(decide(active: false).action, .keep, "starting needs the app on screen")
+        XCTAssertEqual(decide(running: true, left: 30 * 60).action, .renew)
+        XCTAssertEqual(decide(running: true, left: 50 * 60).action, .keep)
+        XCTAssertEqual(decide(busyAgo: nil).action, .keep, "a wrist raise with the Mac idle starts nothing")
+        XCTAssertEqual(decide(running: true, left: 30 * 60, busyAgo: 11 * 60).action, .stop,
+                       "and never renews: idle for ten minutes ends it")
+    }
+
+    func testSmartStops() {
+        XCTAssertEqual(decide(active: false, running: true, busyAgo: 10 * 60).reason, "the Mac is idle")
+        XCTAssertEqual(decide(active: false, running: true, unreachableFor: 5 * 60).reason,
+                       "the Mac has been unreachable for 5 minutes")
+        XCTAssertEqual(decide(running: true, unreachableFor: 4 * 60).action, .keep)
+        XCTAssertEqual(decide(active: false, running: true, lowPower: true).reason, "Low Power Mode")
+        XCTAssertEqual(decide(active: false, running: true, battery: 0.19).reason, "battery under 20%")
+        XCTAssertEqual(decide(running: true, battery: nil).action, .keep, "an unknown battery level is no reason")
+        XCTAssertEqual(decide(lowPower: true).action, .keep, "nothing running, nothing to stop")
+    }
+
+    func testAlwaysIsTheEarlierBehaviourAndOffNeverRuns() {
+        XCTAssertEqual(decide(.always, busyAgo: nil).action, .start, "Always does not care whether the Mac is busy")
+        XCTAssertEqual(decide(.always, running: true, left: 30 * 60, busyAgo: nil, lowPower: true).action, .renew)
+        XCTAssertEqual(decide(.always, active: false, running: true, paired: false).action, .stop)
+        XCTAssertEqual(decide(.off).action, .keep)
+        XCTAssertEqual(decide(.off, active: false, running: true).action, .stop)
+    }
+
+    func testTheOldSwitchMigrates() {
+        XCTAssertEqual(CompanionBackgroundMode.migrated(fromStayConnected: nil), .smart)
+        XCTAssertEqual(CompanionBackgroundMode.migrated(fromStayConnected: true), .smart)
+        XCTAssertEqual(CompanionBackgroundMode.migrated(fromStayConnected: false), .off)
+    }
+}

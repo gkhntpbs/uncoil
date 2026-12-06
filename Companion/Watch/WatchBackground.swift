@@ -1,8 +1,9 @@
 import Foundation
 import WatchKit
 
-/// Background time from watchOS, so the event stream survives the wrist
-/// going down and another app coming to the front.
+/// Background time from watchOS, so the link keeps polling with the wrist
+/// down and another app at the front — in Smart mode only while the Mac is
+/// busy (`CompanionBackgroundRuntimePlanner`).
 ///
 /// watchOS suspends an ordinary app soon after it leaves the screen, and a
 /// suspended app's stream is dead. An extended runtime session of the
@@ -31,11 +32,22 @@ final class WatchBackgroundRuntime: NSObject, WKExtendedRuntimeSessionDelegate {
     var expiresAt: Date? { isRunning ? session?.expirationDate : nil }
 
     /// Applies the planner's decision for the current state.
-    func update(enabled: Bool, paired: Bool, active: Bool, now: Date = Date()) {
-        let action = CompanionBackgroundRuntimePlanner.decide(
-            enabled: enabled, paired: paired, active: active,
+    func update(
+        mode: CompanionBackgroundMode,
+        paired: Bool,
+        active: Bool,
+        macBusyAt: Date?,
+        unreachableSince: Date?,
+        now: Date = Date()
+    ) {
+        let level = WKInterfaceDevice.current().batteryLevel
+        let (action, reason) = CompanionBackgroundRuntimePlanner.decide(
+            mode: mode, paired: paired, active: active,
             running: isRunning || session?.state == .scheduled,
-            expiresAt: expiresAt, now: now
+            expiresAt: expiresAt, now: now,
+            macBusyAt: macBusyAt, unreachableSince: unreachableSince,
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            batteryLevel: level < 0 ? nil : Double(level)
         )
         switch action {
         case .keep:
@@ -48,7 +60,7 @@ final class WatchBackgroundRuntime: NSObject, WKExtendedRuntimeSessionDelegate {
             retriedAfterRenew = false
             start()
         case .stop:
-            onLog("background time: switched off")
+            onLog("background time: ended — \(reason ?? "switched off")")
             end()
         }
     }

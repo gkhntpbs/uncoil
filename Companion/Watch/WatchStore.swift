@@ -74,6 +74,7 @@ enum WatchDefaults {
     private static let tipKey = "watch.returnToAppTipShown"
     private static let usageKey = "watch.usage"
     private static let stayConnectedKey = "watch.stayConnectedInBackground"
+    private static let backgroundModeKey = "watch.backgroundMode"
     private static let connectionLogKey = "watch.connectionLog"
     static let maxEvents = 50
 
@@ -109,10 +110,18 @@ enum WatchDefaults {
         UserDefaults.standard.set(report.flatMap { try? CompanionWire.makeEncoder().encode($0) }, forKey: usageKey)
     }
 
-    /// Settings › Stay connected in background. On unless turned off.
-    static var stayConnected: Bool {
-        get { UserDefaults.standard.object(forKey: stayConnectedKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: stayConnectedKey) }
+    /// Settings › In Background. A watch that only stored the old on/off
+    /// switch is migrated once: on is Smart, off stays off.
+    static var backgroundMode: CompanionBackgroundMode {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: backgroundModeKey),
+               let mode = CompanionBackgroundMode(rawValue: raw) { return mode }
+            let migrated = CompanionBackgroundMode.migrated(
+                fromStayConnected: UserDefaults.standard.object(forKey: stayConnectedKey) as? Bool)
+            UserDefaults.standard.set(migrated.rawValue, forKey: backgroundModeKey)
+            return migrated
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: backgroundModeKey) }
     }
 
     /// The connection log, kept across launches: what happened while the app

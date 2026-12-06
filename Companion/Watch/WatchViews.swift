@@ -212,15 +212,26 @@ struct WatchSettingsView: View {
                 }
             }
             Section {
-                Toggle("Stay connected in background", isOn: Binding(
-                    get: { model.stayConnected },
-                    set: { model.setStayConnected($0) }
-                ))
-                .accessibilityIdentifier("watch.settings.stayConnected")
+                Picker("In Background", selection: Binding(
+                    get: { model.backgroundMode },
+                    set: { model.setBackgroundMode($0) }
+                )) {
+                    ForEach(CompanionBackgroundMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .accessibilityIdentifier("watch.settings.backgroundMode")
             } footer: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Keeps receiving for up to an hour after you last opened Uncoil; watchOS allows no more. Opening it starts a new hour.")
-                    if model.stayConnected, let until = model.backgroundUntil {
+                    switch model.backgroundMode {
+                    case .smart:
+                        Text("Keeps checking with the wrist down while agents work on the Mac, and stops when it is idle or out of reach. Saves battery.")
+                    case .always:
+                        Text("Keeps checking for up to an hour after you last opened Uncoil, busy or not. Uses more battery.")
+                    case .off:
+                        Text("Checks only while Uncoil is open, and about every 15 minutes in the background.")
+                    }
+                    if model.backgroundMode != .off, let until = model.backgroundUntil {
                         Text("Running until \(until.formatted(date: .omitted, time: .shortened))")
                     }
                 }
@@ -565,14 +576,17 @@ struct WatchFeedbackLine: View {
 struct WatchReturnTipText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Keep Uncoil open", systemImage: "applewatch")
+            Label("Keep Uncoil at a glance", systemImage: "applewatch")
                 .font(.headline)
-            Text("The watch receives events only while Uncoil is open. So it stays open when you lower your wrist:")
+            Text("Add the Uncoil complication to your watch face: it shows your limits and what is waiting, and keeps Uncoil up to date in the background.")
                 .font(.footnote)
-            Text("Settings › General › Return to Clock › Uncoil › Return to App")
+            Text("Touch and hold the face › Edit › Complications › Uncoil")
                 .font(.footnote.weight(.semibold))
-            Text("Events missed while it was closed arrive when you open it again.")
+            Text("To keep the app itself on screen when you lower your wrist — this uses more battery:")
                 .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text("Settings › General › Return to Clock › Uncoil › Return to App")
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true)

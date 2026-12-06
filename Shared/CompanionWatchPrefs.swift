@@ -182,6 +182,27 @@ struct CompanionConnectionLog: Codable, Equatable {
 
 // MARK: - Background time
 
+/// Settings › In Background.
+enum CompanionBackgroundMode: String, Codable, CaseIterable, Sendable {
+    case smart
+    case always
+    case off
+
+    /// The mode for a watch that stored only the old on/off switch: on (or
+    /// never set) is Smart, off stays off.
+    static func migrated(fromStayConnected stored: Bool?) -> CompanionBackgroundMode {
+        stored == false ? .off : .smart
+    }
+
+    var title: String {
+        switch self {
+        case .smart: "Smart"
+        case .always: "Always"
+        case .off: "Off"
+        }
+    }
+}
+
 /// When to ask watchOS for background time (`WKExtendedRuntimeSession`, the
 /// physical-therapy type: up to an hour, kept when the app leaves the screen).
 ///
@@ -203,6 +224,58 @@ enum CompanionBackgroundRuntimePlanner {
     }
 
     static let renewBelow: TimeInterval = 40 * 60
+    /// Smart: the Mac counts as busy this long after it last was.
+    static let busyWindow: TimeInterval = 10 * 60
+    /// Smart: unreachable this long means away from the Mac.
+    static let awayAfter: TimeInterval = 5 * 60
+    /// Smart: under this battery level, no background time.
+    static let lowBattery = 0.2
+
+    /// Settings › In Background, with what the watch knows now. Returns the
+    /// action and, for a stop, why — for the connection log.
+    ///
+    /// - Smart (default): background time only while it earns its keep —
+    ///   started or renewed only while the Mac was busy in the last ten
+    ///   minutes; ended when the Mac has been idle that long, unreachable
+    ///   for five minutes, in Low Power Mode, or under 20 % battery. Raising
+    ///   the wrist alone never renews it.
+    /// - Always: the earlier behaviour, renewed on every look.
+    /// - Off: never.
+    static func decide(
+        mode: CompanionBackgroundMode,
+        paired: Bool,
+        active: Bool,
+        running: Bool,
+        expiresAt: Date?,
+        now: Date,
+        macBusyAt: Date?,
+        unreachableSince: Date?,
+        lowPower: Bool,
+        batteryLevel: Double?,
+        renewBelow: TimeInterval = renewBelow
+    ) -> (action: Action, reason: String?) {
+        switch mode {
+        case .off:
+            return running ? (.stop, "switched off") : (.keep, nil)
+        case .always:
+            let action = decide(enabled: true, paired: paired, active: active, running: running,
+                                expiresAt: expiresAt, now: now, renewBelow: renewBelow)
+            return (action, action == .stop ? "not paired" : nil)
+        case .smart:
+            func stop(_ why: String) -> (Action, String?) { running ? (.stop, why) : (.keep, nil) }
+            guard paired else { return stop("not paired") }
+            if lowPower { return stop("Low Power Mode") }
+            if let batteryLevel, batteryLevel >= 0, batteryLevel < lowBattery { return stop("battery under 20%") }
+            if let unreachableSince, now.timeIntervalSince(unreachableSince) >= awayAfter {
+                return stop("the Mac has been unreachable for 5 minutes")
+            }
+            guard let macBusyAt, now.timeIntervalSince(macBusyAt) < busyWindow else { return stop("the Mac is idle") }
+            guard active else { return (.keep, nil) }
+            guard running else { return (.start, nil) }
+            if let expiresAt, expiresAt.timeIntervalSince(now) < renewBelow { return (.renew, nil) }
+            return (.keep, nil)
+        }
+    }
 
     static func decide(
         enabled: Bool,

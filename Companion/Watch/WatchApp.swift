@@ -18,16 +18,21 @@ struct UncoilCompanionWatchApp: App {
         .onChange(of: scenePhase) { _, phase in
             model.scenePhaseChanged(phase)
         }
+        .backgroundTask(.appRefresh) { _ in
+            await WatchModel.shared.backgroundRefresh()
+        }
     }
 }
 
 /// The watch app: it connects to the Mac itself.
 ///
-/// While the app runs it holds the Mac's event stream over Wi-Fi with plain
-/// URLSession, the only networking watchOS gives an ordinary app. With
-/// **Stay connected in background** (on by default) an extended runtime
-/// session keeps it running for up to an hour after it was last opened
-/// (`WatchBackgroundRuntime`), so the stream survives the wrist going down.
+/// It talks to the Mac over Wi-Fi with plain URLSession, the only networking
+/// watchOS gives an ordinary app: an event stream while the app is on screen,
+/// one short poll at a time otherwise (`CompanionTransportPlanner`). With
+/// **In Background: Smart** (the default) an extended runtime session keeps
+/// it polling with the wrist down while agents work on the Mac
+/// (`WatchBackgroundRuntime`); a background refresh task checks about every
+/// 15 minutes otherwise.
 ///
 /// An event that arrives with the app on screen comes up as a full-screen
 /// card (`alerts`); one that arrives with the app in the background is a
@@ -79,8 +84,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     @Published private(set) var homeLayout: CompanionWatchHomeLayout
     /// Settings › Connection Log.
     @Published private(set) var connectionLog: CompanionConnectionLog
-    /// Settings › Stay connected in background.
-    @Published private(set) var stayConnected: Bool
+    /// Settings › In Background.
+    @Published private(set) var backgroundMode: CompanionBackgroundMode
     /// Until when watchOS keeps the app running in the background; nil when
     /// no session runs.
     @Published private(set) var backgroundUntil: Date?
@@ -116,7 +121,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         usage = WatchDefaults.loadUsage()
         homeLayout = WatchDefaults.homeLayout.load()
         connectionLog = WatchDefaults.loadConnectionLog()
-        stayConnected = WatchDefaults.stayConnected
+        backgroundMode = WatchDefaults.backgroundMode
         super.init()
         link.onLog = { [weak self] line in self?.log(line) }
         link.diagnosticsContext = { [weak self] in self?.diagnosticsLine() }
@@ -143,6 +148,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         link.onState = { [weak self] state in self?.linkStateChanged(state) }
         link.onEvent = { [weak self] event in self?.receive(event) }
         link.onStatus = { [weak self] status in
+            self?.noteActivity(status)
             self?.status = status
             self?.paired = WatchPairingStore.load() ?? self?.paired
         }
@@ -204,6 +210,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             isActive = false
             appState = .background
             link.setTransportState(.background)
+            scheduleBackgroundRefresh()
             statusRefresh?.cancel()
             statusRefresh = nil
         @unknown default:
@@ -243,17 +250,63 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
 
     /// Starts, renews or ends the background session for the current state.
     private func updateBackgroundRuntime() {
-        background.update(enabled: stayConnected, paired: paired != nil && connection != .revoked,
-                          active: phase == .active)
+        background.update(mode: backgroundMode, paired: paired != nil && connection != .revoked,
+                          active: phase == .active, macBusyAt: macBusyAt,
+                          unreachableSince: connection == .connected ? nil : unreachableSince)
         backgroundUntil = background.expiresAt
     }
 
-    func setStayConnected(_ on: Bool) {
-        stayConnected = on
-        WatchDefaults.stayConnected = on
-        log(on ? "stay connected in background: on" : "stay connected in background: off")
+    func setBackgroundMode(_ mode: CompanionBackgroundMode) {
+        backgroundMode = mode
+        WatchDefaults.backgroundMode = mode
+        log("in background: \(mode.title)")
         updateBackgroundRuntime()
     }
+
+    /// When the Mac was last busy: agents working or a permission waiting,
+    /// as the latest snapshot says, or as the Mac itself remembers.
+    private var macBusyAt: Date?
+    /// When the Mac stopped answering; nil while connected.
+    private var unreachableSince: Date?
+
+    private func noteActivity(_ status: CompanionStatus) {
+        let wasBusy = macBusyAt.map { Date().timeIntervalSince($0) < CompanionBackgroundRuntimePlanner.busyWindow } ?? false
+        if (status.activity?.runningSessions ?? 0) > 0 || status.pendingPermissions > 0 {
+            macBusyAt = Date()
+        } else if let reported = status.activity?.lastActiveAt {
+            // The Mac's clock: close enough for a ten-minute window.
+            macBusyAt = max(macBusyAt ?? reported, reported)
+        }
+        let isBusy = macBusyAt.map { Date().timeIntervalSince($0) < CompanionBackgroundRuntimePlanner.busyWindow } ?? false
+        if isBusy != wasBusy { updateBackgroundRuntime() }
+    }
+
+    // MARK: Background refresh
+
+    /// One poll from a background refresh task (about every 15 minutes,
+    /// more often with a complication on the face): new events become
+    /// notifications, the counts and the complication catch up.
+    func backgroundRefresh() async {
+        log("background refresh")
+        if paired != nil, connection != .revoked {
+            if connection == .connected { link.wake() } else { await link.pollNow() }
+        }
+        updateBackgroundRuntime()
+        scheduleBackgroundRefresh()
+    }
+
+    /// Asks watchOS for the next refresh, about 15 minutes out.
+    func scheduleBackgroundRefresh() {
+        guard paired != nil else { return }
+        WKApplication.shared().scheduleBackgroundRefresh(
+            withPreferredDate: Date().addingTimeInterval(Self.refreshInterval), userInfo: nil
+        ) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor in self?.log("background refresh not scheduled: \(error.localizedDescription)") }
+        }
+    }
+
+    static let refreshInterval: TimeInterval = 15 * 60
 
     // MARK: Connection log
 
@@ -399,11 +452,15 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         case .searching: connection = .searching
         case .connected:
             connection = .connected
+            unreachableSince = nil
             updateBackgroundRuntime()
             // Claimed — and saved — before it is shown: however the sheet is
             // then closed, it does not come back on the next connection.
             if WatchDefaults.returnTip.claim() { showTip = true }
-        case .waiting(let seconds, let reason): connection = .waiting(seconds: seconds, reason: reason)
+        case .waiting(let seconds, let reason):
+            connection = .waiting(seconds: seconds, reason: reason)
+            if unreachableSince == nil { unreachableSince = Date() }
+            updateBackgroundRuntime()
         case .revoked:
             connection = .revoked
             // Nothing left to stay connected to.
