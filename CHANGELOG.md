@@ -22,12 +22,23 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
-- Apple Watch keeps receiving in the background: "Stay connected in
-  background" (on by default, in the watch's Settings) keeps the connection to
-  the Mac for up to an hour after Uncoil was last opened, with the wrist down
-  or another app in front. watchOS allows no more than that; opening Uncoil
-  starts a new hour. Notifications that arrive meanwhile show as the watch's
-  full notifications.
+- Apple Watch keeps receiving in the background: In Background (in the
+  watch's Settings) keeps checking with the Mac with the wrist down or another
+  app in front, for up to an hour after Uncoil was last opened. On Smart, the
+  default, it does so only while agents work on the Mac and stops when the Mac
+  is idle, out of reach, or the watch is in Low Power Mode or under 20 %
+  battery; Always keeps checking regardless; Off never does. A background
+  refresh checks about every 15 minutes in between. Notifications that arrive
+  meanwhile show as the watch's full notifications.
+- Uncoil complications for the Apple Watch: circular, corner, rectangular and
+  inline, showing how much of an account's limit is left and how many sessions
+  wait on you. Pick the account in the face editor, or leave it on the
+  tightest limit. Figures dim with their time after 20 minutes without news
+  and blank after two hours; tapping opens Uncoil on the right page. Settings
+  › Complications › Hide Names shows providers only.
+- Send Log to Mac in the watch's Settings › Connection Log uploads the watch's
+  connection log to the Mac, into `companion-watch.log` next to
+  `companion.log`; only when you tap it.
 - Full-screen alerts on the Apple Watch: an event that arrives while Uncoil is
   on screen comes up as a full-screen card instead of the small banner at the
   bottom, with Allow… and Deny, quick replies, Open and Dismiss where they
@@ -217,6 +228,15 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Changed
 
+- The Apple Watch uses far less battery: it holds the live connection to the
+  Mac only while Uncoil is on screen and otherwise asks once in a while — every
+  20 seconds while agents work, every few minutes when the Mac is idle — with
+  one request instead of five connections per reconnect. Usage figures reach
+  the watch only when what it shows changes.
+- The Mac's `companion.log` now counts each device's requests every five
+  minutes and names the address and interface of every stream.
+- The Return to App tip on the watch recommends the complication first.
+
 - Right-clicking the empty part of the sidebar now offers New Project… first,
   above New Project Folder….
 - Gemini CLI is now a legacy agent: it stopped serving Google AI Pro/Ultra and
@@ -277,6 +297,13 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Fixed
 
+- A paired Apple Watch finds the Mac again after a network change: it tries
+  every address the Mac has (Wi-Fi and Ethernet) and the one that worked on
+  this network, and when none answers it looks for the Mac across the network
+  by its id. Away from the Mac it waits longer between tries instead of
+  draining the battery all day. Settings has Find Mac Again.
+- The Apple Watch's connection no longer drops and reopens every minute with
+  the wrist down.
 - The scroll bar beside the Digital Crown no longer stays on screen on the
   Apple Watch.
 - An Apple Watch whose connection gave up because its pairing could not be
