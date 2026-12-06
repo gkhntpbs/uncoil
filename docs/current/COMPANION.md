@@ -121,10 +121,10 @@ The watch receives events **while the Uncoil watch app runs**. watchOS
 suspends an ordinary app soon after it leaves the screen — the wrist goes down,
 another app comes to the front — and a suspended app's stream carries nothing.
 
-**Stay connected in background** (watch Settings, on by default) asks watchOS
-for background time with an extended runtime session
-(`WKExtendedRuntimeSession`, `Companion/Watch/WatchBackground.swift`). Checked
-against the watchOS 27.2 SDK in Xcode 27.2 and Apple's
+**In Background** (watch Settings: **Smart**, the default; **Always**; **Off**)
+decides when to ask watchOS for background time with an extended runtime
+session (`WKExtendedRuntimeSession`, `Companion/Watch/WatchBackground.swift`).
+Checked against the watchOS 27.2 SDK in Xcode 27.2 and Apple's
 [Using extended runtime sessions](https://developer.apple.com/documentation/watchkit/using-extended-runtime-sessions):
 
 - `WKBackgroundModes` takes one session type per app: `self-care`,
@@ -142,15 +142,131 @@ against the watchOS 27.2 SDK in Xcode 27.2 and Apple's
 - A session can only be **started while the app is active**, and only one runs
   at a time (`WKExtendedRuntimeSessionErrorMustBeActiveToStartOrSchedule`,
   `…InvalidationReasonSessionInProgress` in `WKExtendedRuntimeSession.h`).
-  Sustained high CPU use can end it; an idle stream is not that.
 
-So `CompanionBackgroundRuntimePlanner` (shared, unit-tested) decides each time
-the app becomes active: start a session if none runs, and swap a running one
-for a fresh hour once less than 40 minutes of it are left. Looking at Uncoil
-now and then keeps it connected indefinitely; **an hour after it was last
-opened** the session ends, watchOS suspends the app, and the next time it is
-opened it reconnects, gets the missed events replayed, and starts a new hour.
-Every start, renewal and end (with watchOS's reason) goes to the connection log.
+`CompanionBackgroundRuntimePlanner` (shared, unit-tested) decides:
+
+- **Smart** starts or renews a session (when it is active and less than 40
+  minutes are left) **only while the Mac was busy in the last ten minutes** —
+  an agent working or a permission request waiting, read from
+  `CompanionStatus.activity`. It ends the session when the Mac has been idle
+  for ten minutes, unreachable for five (away from home), in Low Power Mode,
+  or under 20 % battery. Raising the wrist alone never renews it. Earlier
+  builds renewed on every activation, so with Return to App the process
+  never suspended while the watch was worn.
+- **Always** is that earlier behaviour: a session on every activation, renewed
+  once less than 40 minutes are left, busy or not.
+- **Off** never asks for one.
+
+A watch that only stored the earlier on/off switch is migrated once: on is
+Smart, off stays Off. Every start, renewal and end (with the reason, or
+watchOS's) goes to the connection log.
+
+Without a session the app is suspended until it is opened again or watchOS
+runs its **background refresh** task (`.backgroundTask(.appRefresh)`, asked
+for about every 15 minutes, more reliably with the complication on the active
+face): one poll, notifications for whatever arrived, and a fresh complication
+snapshot. It cannot start a session; only an activation can.
+
+### Stream on screen, poll otherwise
+
+A server-push stream is the wrong shape for a watch with its wrist down: the
+Mac's log showed streams dying every 47–60 seconds since background time kept
+the process alive (the watch's 45 s idle timeout firing because heartbeats no
+longer reached the app), and every reconnect cost five TCP connections. So the
+watch's link (`CompanionLink` with `adaptiveTransport`) chooses by state
+(`CompanionTransportPlanner`):
+
+- **App active** (wrist up): the event stream, as before — instant, and the
+  radio is up anyway. A Mac that lists `statusFrames` writes a `status` and a
+  `usage` frame at the start of the stream and a `status` frame whenever the
+  attention snapshot changes, so the watch no longer reads `/v1/status` and
+  `/v1/usage` before each stream, after each event, or every 30 seconds.
+- **Inactive or background**: one signed `GET /v1/poll` at a time — events
+  since `Last-Event-ID`, the snapshot, and the usage report only when its
+  displayed projection changed (`X-Uncoil-Usage-Tag`). It counts as presence.
+  The Mac suggests the next poll (`CompanionPollCadence`): **20 s** while
+  agents work or a permission waits, 120 s idle, 300 s after ten idle minutes,
+  doubled in Low Power Mode; the watch clamps it to 10–600 s. That is also the
+  alert latency with the wrist down.
+- **Self-healing:** two streams in a row that end by the idle timeout without
+  a single heartbeat switch the watch to polls (every 20 s) for ten minutes,
+  even on screen, whatever the cause on that network.
+- A Mac without `poll` keeps the earlier behaviour: a stream in every state.
+
+Switching between the two never finds the Mac again. A replayed or polled
+event older than two minutes is listed and notified but plays no haptic. The
+Mac sends a watch's stream a `usage` frame only when what the watch would show
+changed (whole percents, flags, resets — not `updatedAt`) and at most once a
+minute; the iPhone app keeps its 20 seconds. The Mac's listener uses TCP
+keepalive (20 s idle, 5 s × 3), so a watch that vanished is reaped in about
+half a minute.
+
+### Finding the Mac again (watch)
+
+The watch has no Bonjour and no path monitor, so a paired watch finds its Mac
+by **id**, with addresses as hints:
+
+- `/v1/status` lists the Mac's current IPv4 addresses (`addresses`), and the
+  pairing keeps up to six of them plus every address that worked
+  (`knownHosts`), and which address worked on which subnet (`networks`, up to
+  eight). A Mac with Wi-Fi and Ethernet on one network is found on either.
+- Each round probes, **all at once with a 2 s timeout**: the address that
+  worked on the watch's current subnet, the last address, the other known
+  addresses, the `.local` name; then the rest of the port range on the main
+  ones.
+- When none answers, `CompanionRediscoveryPlanner` decides whether to **scan
+  the subnet for the Mac's id** (the same `GET /v1/hello` scan as Find Mac,
+  stopped at the first answer with the right id): at once on a network not
+  scanned yet, then again after 1, 5 and 15 minutes and every 30 minutes; 30
+  seconds apart when the user asks (opening the app, **Reconnect**, **Find Mac
+  Again** in Settings). Never without a Mac id, and not without a Wi-Fi
+  address — then the watch's traffic goes through the iPhone, and the waiting
+  screen says **No Wi-Fi**. A scan hit is probed again before anything signed
+  is sent there.
+- After a scan of this network found nothing, the retry backs off to 60 s,
+  5 minutes, then 15 minutes ("Mac not found on 192.168.1.0/24"), cut short by
+  opening the app or a network change. The watch notices a new network by
+  comparing its own address before each round and on activation.
+- When the iPhone hands over the Mac's current address for the same Mac id,
+  it is added as a hint and the watch tries at once.
+
+### Complications
+
+The watch app carries a WidgetKit extension (`Companion/WatchWidgets/`) with
+one configurable complication in four families: **circular** (a ring of what
+is left, or the number waiting), **corner** (a gauge, "62% · 2"),
+**rectangular** (up to three accounts and "2 waiting") and **inline**. Its one
+setting is the account, picked from the face editor (an
+`AppIntentConfiguration` whose recommendations are "Tightest limit" and each
+account); the default shows the most constrained account, a reached limit
+first. Tapping it opens the app on the events page when something waits, the
+Limits page otherwise (`uncoil-watch://events`, `uncoil-watch://limits`).
+
+**The widget never talks to the Mac.** The watch app writes a
+`CompanionWidgetSnapshot` into the App Group
+`group.com.gokhantopbas.uncoil.companion.watch` (atomically) whenever the
+usage, the snapshot or the connection changes, and from the background refresh
+task; the extension only reads it. So its figures are "as of the last time the
+app ran" — live while the app is on screen or holds background time, about
+every 15 minutes through background refresh, frozen away from the Mac — and
+its timeline ages by itself: dimmed with "Updated 14:05" after 20 minutes,
+"—" after two hours, plus an entry at each window's reset.
+
+Reloads are a budget (`CompanionWidgetReloadPolicy`): only when what it draws
+changed (or its figures would start to read as old), at most once a minute
+with the app on screen, otherwise every 15 minutes plus up to four extra an
+hour when something starts or stops waiting, and at most 60 counted reloads a
+day. Smart Stack relevance is high for a waiting permission or input, a
+reached limit, or under 15 % left.
+
+Privacy: accounts hidden under Settings › Home Screen are never written to
+the container; only counts of what waits are written, never a project or
+session title; **Settings › Complications › Hide Names** (off by default)
+writes each account by its provider name only and drops plans; figures are
+`privacySensitive()`, so a locked watch redacts them.
+
+To add it: touch and hold the watch face › **Edit** › **Complications** ›
+choose a slot › **Uncoil**, then the account.
 
 While the app is in the background, an event is posted as a local
 notification and watchOS shows it as its own full notification (short look,
@@ -159,8 +275,11 @@ app is not asked how to present it.
 
 ### Staying open: Return to App
 
-Return to App still helps: it brings Uncoil back when the wrist comes up, so
-the session is renewed and what arrived is on screen. To set it:
+The complication is the lighter way to keep Uncoil at a glance (see
+Complications); the tip says so first. Return to App still helps: it brings
+Uncoil back when the wrist comes up, so what arrived is on screen at once —
+at the cost of keeping the app, not the face, on the Always On screen. To set
+it:
 
 > On the watch: **Settings › General › Return to Clock › Uncoil › Return to
 > App** (on).
@@ -216,7 +335,12 @@ connected" can be diagnosed instead of guessed at.
   or not found and why; the stream opening (and resuming); it ending, with the
   error and its `URLError` code; each retry and its delay; a stream dropped
   for silence; the background session starting, renewing and ending with
-  watchOS's reason.
+  watchOS's reason. A disconnect line adds how long the stream had been
+  silent, how many heartbeats it carried, the scene phase, whether the watch
+  had a Wi-Fi address, and the battery level; the battery is also sampled
+  every ten minutes. **Send Log to Mac** uploads the log (signed
+  `POST /v1/diagnostics`, on your tap only, 3 a minute, 48 KB at most) into
+  `companion-watch.log` next to `companion.log` on the Mac.
 - **On the Mac: `companion.log`** in `~/Library/Application Support/Uncoil/Logs/`
   (Settings › About › Open Logs Folder, and the debug bundle) — the bridge starting
   and on which port; every stream opening and closing per device (name and
@@ -224,7 +348,11 @@ connected" can be diagnosed instead of guessed at.
   why it closed: the device hung up, a send failed, replaced by a new stream,
   revoked, the bridge stopped); and signed requests it refused (unknown device
   or bad signature, clock skew, replay, rate limit), at most once a minute per
-  device, path and reason. Probes without credentials are not logged.
+  device, path and reason. Probes without credentials are not logged. A
+  stream's open line names the peer address and the Mac's interface; its
+  close line how long before the last write went out. Every five minutes a
+  device is seen, one line counts its traffic: `traffic: Apple Watch (3201617C):
+  47 requests, 5 streams, 5 closes, 0 polls in 5 min`.
 
 Neither log ever holds a token, a signature or a request body.
 
@@ -304,10 +432,11 @@ older Mac the Limits section says to update Uncoil there.
   has not been verified; if the watch only connects with the iPhone away (or
   only with it near), that is why. TN3135 recommends testing both, with the
   iPhone's Wi-Fi and Bluetooth turned off in Settings (not Control Center).
-- **An hour in the background.** With Stay connected in background, delivery
-  continues for up to an hour after Uncoil was last opened, with the wrist
-  down or another app in front; after that it waits for the app to be opened
-  again (see Staying connected in the background).
+- **Background time is bounded.** With In Background on Smart, the watch keeps
+  polling with the wrist down while the Mac is busy, for up to an hour after
+  Uncoil was last opened; otherwise it checks only through background refresh
+  (about every 15 minutes, not guaranteed) until it is opened again. Always
+  keeps the earlier hour-after-every-look behaviour.
 - The `.local` name is resolved by the system's URL loading; whether watchOS
   resolves `.local` names on every network has not been verified, so the IPv4
   address is the one to type.
@@ -317,9 +446,11 @@ older Mac the Limits section says to update Uncoil there.
 | Route | Auth | What it does |
 |---|---|---|
 | `POST /v1/pair` `{code, deviceName, deviceKind?}` | — | Exchanges the code shown on the Mac for a bearer token, plus the Mac's `macID` and `localHostName`. `deviceKind` is `watch` from the watch app; absent (every older iPhone app) means `iphone`. |
-| `GET /v1/status` | Signed (or Bearer from an older client) | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, `capabilities`, and `doneSessionIDs` — sessions whose finished turn nobody has looked at on the Mac (absent from an older Mac). |
+| `GET /v1/status` | Signed (or Bearer from an older client) | Snapshot: sessions waiting on you right now, the Mac's name, `macID`, `localHostName`, `capabilities`, `doneSessionIDs` — sessions whose finished turn nobody has looked at on the Mac — `addresses` (the Mac's IPv4 addresses) and `activity` `{runningSessions, lastActiveAt}`; each absent from an older Mac. |
+| `GET /v1/poll` | Signed | `{events: [{id, event}], lastEventID, status, usage?, usageTag, nextPollSeconds}`: the events after `Last-Event-ID` (none for a missing or foreign id), the snapshot, and the usage report unless `X-Uncoil-Usage-Tag` still matches. `X-Uncoil-App-State` (`active`, `inactive`, `background`) is recorded as presence. Only offered when `capabilities` lists `poll`. |
+| `POST /v1/diagnostics` `{text}` | Signed | Appends the device's connection log to `companion-watch.log` on the Mac. Text only, control characters stripped, 48 KB at most, 3 a minute per device. `200` `{state: "received"}`. Only offered when `capabilities` lists `diagnostics`. |
 | `GET /v1/usage` | Signed (or Bearer from an older client) | `{generatedAt, accounts: [...]}` — every account's usage the Mac has read (see Usage below). `404` from a bridge without the usage store. Only offered when `capabilities` lists `usage`. |
-| `GET /v1/events` | Signed (or Bearer from an older client) | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app`, `pushProvider` or `watch` says which client it is. |
+| `GET /v1/events` | Signed (or Bearer from an older client) | `text/event-stream`. A heartbeat comment every 15 s; `Last-Event-ID` replays the last 50 events of the current run. `X-Uncoil-Client: app`, `pushProvider` or `watch` says which client it is. Except for `pushProvider`, it starts with a `status` and a `usage` frame, and gets a `status` frame whenever the snapshot changes (`statusFrames`). |
 | `POST /v1/presence` `{watchPaired?, watchAppInstalled?, watchReachable?, appState}` | Signed (or Bearer from an older client) | The iPhone reports its Apple Watch and its own app state (`active`, `inactive`, `background`, or `pushProvider` from the Local Push extension); the watch reports `watchDirect` (on screen), `inactive` or `background`, with no watch fields. `204` on success. |
 | `GET /v1/hello` | — | `{service: "uncoil", macID, macName, v, pairing: "approval"}` — who is listening, for Find Mac's scan. Nothing in it is a secret: the id is in a header of every response and the name in Bonjour. |
 | `POST /v1/pair/request` `{deviceName, deviceKind, requestID, publicNonce}` | — | Asks to pair; the Mac shows the request and waits for Allow or Deny. `202` with `{state: "pending", confirmationCode, expiresAt}`; the same request again is `200` with its state. `400` for an id under 128 bits, `429` over the rate limits, `503` with four requests already waiting. |
@@ -1031,6 +1162,16 @@ on the app and the extension; automatic signing registers it for your team.
 With your own bundle ids, change the group in `Companion/Entitlements/` and in
 `CompanionShared.appGroup` (`Companion/Common/SharedStore.swift`) to match.
 
+The watch app and its complications (`UncoilCompanionWatchWidgets`,
+`com.gokhantopbas.uncoil.companion.watchkitapp.widgets`) share a second group,
+`group.com.gokhantopbas.uncoil.companion.watch`
+(`Companion/Entitlements/UncoilCompanionWatch*.entitlements`). Rename it
+together with the bundle ids, and in `CompanionWidgetSnapshot.appGroup`
+(`Shared/CompanionWidgetSnapshot.swift`). Registering a new group needs an
+Apple ID signed in to Xcode (Settings › Accounts): a command-line build with
+`-allowProvisioningUpdates` and no account fails with "No Accounts" and
+"Provisioning profile … doesn't include the App Groups capability".
+
 Command-line builds, for a quick check without a device:
 
 ```bash
@@ -1067,7 +1208,7 @@ xcodebuild -project UncoilCompanion.xcodeproj -scheme UncoilCompanionWatch \
   listed networks (the name must match exactly, including case), and the build
   must carry the Local Push entitlement — the screen says so when it does not.
 - **Nothing arrives on the watch.** Check that the event's **Watch/iPhone**
-  channel is on in Settings › Attention, keep Stay connected in background on
+  channel is on in Settings › Attention, set In Background to Smart or Always
   (and Return to App), and use **Send test notification**. The Mac's device row
   should say **Watch connected directly**. Then read both logs: the watch's
   Settings › Connection Log says whether it found the Mac and why its stream

@@ -236,6 +236,17 @@ struct WatchSettingsView: View {
                     }
                 }
             }
+            Section {
+                Toggle("Hide Names", isOn: Binding(
+                    get: { model.hideNamesInWidgets },
+                    set: { model.setHideNamesInWidgets($0) }
+                ))
+                .accessibilityIdentifier("watch.settings.hideNamesInWidgets")
+            } header: {
+                Text("Complications")
+            } footer: {
+                Text("Show accounts by provider only, without their names, on the watch face. Accounts hidden under Home Screen never appear there.")
+            }
             NavigationLink("Home Screen") { WatchHomeLayoutView() }
                 .accessibilityIdentifier("watch.settings.home")
             NavigationLink("Connection Log") { WatchConnectionLogView() }

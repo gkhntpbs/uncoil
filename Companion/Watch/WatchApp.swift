@@ -2,6 +2,7 @@ import SwiftUI
 import UserNotifications
 import WatchConnectivity
 import WatchKit
+import WidgetKit
 
 @main
 struct UncoilCompanionWatchApp: App {
@@ -14,6 +15,7 @@ struct UncoilCompanionWatchApp: App {
             WatchRootView()
                 .environmentObject(model)
                 .environmentObject(autoPair)
+                .onOpenURL { model.open($0) }
         }
         .onChange(of: scenePhase) { _, phase in
             model.scenePhaseChanged(phase)
@@ -87,6 +89,10 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     let logStore = WatchLogStore()
     /// Settings › In Background.
     @Published private(set) var backgroundMode: CompanionBackgroundMode
+    /// Settings › Complications › Hide Names.
+    @Published private(set) var hideNamesInWidgets: Bool
+    private var widgetPolicy = WatchDefaults.loadWidgetPolicy()
+    private var widgetWritten: CompanionWidgetSnapshot?
     /// Until when watchOS keeps the app running in the background; nil when
     /// no session runs.
     @Published private(set) var backgroundUntil: Date?
@@ -121,6 +127,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         usage = WatchDefaults.loadUsage()
         homeLayout = WatchDefaults.homeLayout.load()
         backgroundMode = WatchDefaults.backgroundMode
+        hideNamesInWidgets = WatchDefaults.hideNamesInWidgets
         super.init()
         link.onLog = { [weak self] line in self?.log(line) }
         link.diagnosticsContext = { [weak self] in self?.diagnosticsLine() }
@@ -154,6 +161,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             if self.status?.shownPart != status.shownPart { self.status = status }
             let pairing = WatchPairingStore.load() ?? self.paired
             if pairing != self.paired { self.paired = pairing }
+            self.updateWidget()
         }
         link.onUsage = { [weak self] report in
             guard let self else { return }
@@ -164,6 +172,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             // Written to the watch's storage only when it would show
             // differently.
             if changed { WatchDefaults.saveUsage(report) }
+            self.updateWidget()
         }
         link.presence = { [weak self] in
             CompanionPresence(watchPaired: nil, watchAppInstalled: nil, watchReachable: nil,
@@ -199,6 +208,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     func scenePhaseChanged(_ phase: ScenePhase) {
         if phase != self.phase { log("app \(Self.describe(phase))") }
         logStore.save()
+        defer { updateWidget() }
         self.phase = phase
         switch phase {
         case .active:
@@ -300,7 +310,58 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
             if connection == .connected { link.wake() } else { await link.pollNow() }
         }
         updateBackgroundRuntime()
+        updateWidget()
         scheduleBackgroundRefresh()
+    }
+
+    // MARK: Complications
+
+    func setHideNamesInWidgets(_ on: Bool) {
+        hideNamesInWidgets = on
+        WatchDefaults.hideNamesInWidgets = on
+        updateWidget()
+    }
+
+    /// Writes what the complications show into the App Group and reloads
+    /// them when `CompanionWidgetReloadPolicy` allows. Nothing is written
+    /// for an unpaired watch, and hidden accounts never reach the file.
+    func updateWidget(now: Date = Date()) {
+        guard let file = CompanionWidgetSnapshot.containerFile() else { return }
+        guard paired != nil else {
+            if widgetWritten != nil || FileManager.default.fileExists(atPath: file.path) {
+                try? FileManager.default.removeItem(at: file)
+                widgetWritten = nil
+                WidgetCenter.shared.reloadTimelines(ofKind: CompanionWidgetSnapshot.widgetKind)
+            }
+            return
+        }
+        let snapshot = CompanionWidgetSnapshotBuilder.build(
+            usage: usage, status: status, layout: homeLayout, hideNames: hideNamesInWidgets,
+            macReachable: connection == .connected, now: now
+        )
+        // Only the figures' age moved: no need to rewrite more than every
+        // five minutes.
+        if let written = widgetWritten, written.rendered == snapshot.rendered,
+           now.timeIntervalSince(written.generatedAt) < 5 * 60 { return }
+        do {
+            try snapshot.write(to: file)
+            widgetWritten = snapshot
+        } catch {
+            return log("complication: could not write the snapshot: \(error.localizedDescription)")
+        }
+        if widgetPolicy.shouldReload(snapshot, appActive: phase == .active, now: now) {
+            WatchDefaults.saveWidgetPolicy(widgetPolicy)
+            WidgetCenter.shared.reloadTimelines(ofKind: CompanionWidgetSnapshot.widgetKind)
+        }
+    }
+
+    /// A complication was tapped: `uncoil-watch://limits` or `://events`.
+    func open(_ url: URL) {
+        switch url.host {
+        case "events": requestedPage = .events
+        case "limits": requestedPage = .usage
+        default: break
+        }
     }
 
     /// Asks watchOS for the next refresh, about 15 minutes out.
@@ -390,6 +451,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     func setAccountVisible(_ id: String, _ visible: Bool) {
         homeLayout.setVisible(id, visible)
         WatchDefaults.homeLayout.save(homeLayout)
+        updateWidget()
     }
 
     func setShowAttention(_ on: Bool) {
@@ -446,6 +508,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
     }
 
     private func linkStateChanged(_ state: CompanionLink.State) {
+        defer { updateWidget() }
         switch state {
         case .idle: connection = paired == nil ? .unpaired : .paused
         case .searching: connection = .searching
@@ -681,6 +744,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate, UNUserNot
         alerts.removeAll()
         WatchDefaults.saveUsage(nil)
         updateBackgroundRuntime()
+        updateWidget()
     }
 
     func clearEvents() {

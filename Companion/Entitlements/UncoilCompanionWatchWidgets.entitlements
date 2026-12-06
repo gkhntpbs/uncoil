@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The watch app writes the complication snapshot here; the widget
+	     extension reads it. A group of the watch's own, not the iPhone's:
+	     containers are per device anyway. Building with your own team?
+	     Rename it together with the bundle ids (and in
+	     Shared/CompanionWidgetSnapshot.swift). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.gokhantopbas.uncoil.companion.watch</string>
+	</array>
+</dict>
+</plist>

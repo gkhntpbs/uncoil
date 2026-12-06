@@ -16,7 +16,10 @@
 #
 # To run it on your own devices, open the generated project in Xcode and pick
 # your own team under Signing & Capabilities (or change DEVELOPMENT_TEAM and the
-# bundle ids below) — see docs/current/COMPANION.md.
+# bundle ids below) — see docs/current/COMPANION.md. The watch app and its
+# complications share the App Group group.com.gokhantopbas.uncoil.companion.watch
+# (Entitlements/UncoilCompanionWatch*.entitlements and
+# Shared/CompanionWidgetSnapshot.swift): rename it with the bundle ids.
 #
 # Background delivery (Local Push Connectivity) needs a restricted entitlement
 # Apple grants on request. LOCAL_PUSH_ENTITLED below switches it:
@@ -144,11 +147,18 @@ targets:
       # Home layout, the on-screen alert queue, the connection log, and when
       # to ask for background time.
       - path: ../Shared/CompanionWatchPrefs.swift
+      # What the complications show, and when to reload them.
+      - path: ../Shared/CompanionWidgetSnapshot.swift
+      - path: ../Shared/CompanionWidgetSnapshotBuilder.swift
       - path: ../App/AppIcon.icon
         buildPhase: resources
+    dependencies:
+      - target: UncoilCompanionWatchWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion.watchkitapp
+        # The App Group shared with the complications.
+        CODE_SIGN_ENTITLEMENTS: Entitlements/UncoilCompanionWatch.entitlements
         PRODUCT_NAME: UncoilCompanionWatch
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: Uncoil
@@ -158,6 +168,24 @@ targets:
         # to be installed. Left false so it keeps installing through the
         # iPhone's Watch app exactly as before.
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: false
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: true
+
+  # The complications: read the snapshot the watch app writes into the
+  # App Group, never talk to the Mac.
+  UncoilCompanionWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: WatchWidgets
+      - path: ../Shared/CompanionWidgetSnapshot.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gokhantopbas.uncoil.companion.watchkitapp.widgets
+        PRODUCT_NAME: UncoilCompanionWatchWidgets
+        INFOPLIST_FILE: WatchWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        CODE_SIGN_ENTITLEMENTS: Entitlements/UncoilCompanionWatchWidgets.entitlements
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: true
 

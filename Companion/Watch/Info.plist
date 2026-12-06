@@ -21,6 +21,19 @@
 	<array>
 		<string>physical-therapy</string>
 	</array>
+	<!-- Tapping a complication opens the app on a page: uncoil-watch://limits
+	     or uncoil-watch://events. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.gokhantopbas.uncoil.companion.watchkitapp</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>uncoil-watch</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

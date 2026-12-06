@@ -341,7 +341,8 @@ final class CompanionBridgeTests: XCTestCase {
         XCTAssertEqual(response.status, 200)
         let snapshot = try CompanionWire.makeDecoder().decode(CompanionStatus.self, from: response.body)
         XCTAssertEqual(snapshot.attention.first?.projectName, "uncoil")
-        XCTAssertEqual(snapshot.capabilities, ["events", "status", "presence", "watchToken", "approvalPairing"])
+        XCTAssertEqual(snapshot.capabilities, ["events", "status", "presence", "watchToken", "approvalPairing",
+                                               "poll", "statusFrames"])
 
         bridge.redactDetails = { true }
         guard case .respond(let redacted) = bridge.route(request("GET", "/v1/status", token: paired.token), remote: "a")
@@ -712,7 +713,8 @@ final class CompanionLoopbackTests: XCTestCase {
             // `lines` drops blank lines, which end an SSE frame; a data line
             // is the end of this one.
             _ = parser.feed(line: line)
-            if line.hasPrefix("data:"), let message = parser.feed(line: "") {
+            // The stream opens with the status and usage state frames.
+            if line.hasPrefix("data:"), let message = parser.feed(line: ""), message.event == CompanionSSE.eventName {
                 received = try CompanionWire.makeDecoder().decode(CompanionEvent.self, from: Data(message.data.utf8))
                 break
             }

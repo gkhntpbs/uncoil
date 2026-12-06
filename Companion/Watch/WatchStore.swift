@@ -75,6 +75,8 @@ enum WatchDefaults {
     private static let usageKey = "watch.usage"
     private static let stayConnectedKey = "watch.stayConnectedInBackground"
     private static let backgroundModeKey = "watch.backgroundMode"
+    private static let hideNamesKey = "watch.hideNamesInWidgets"
+    private static let widgetPolicyKey = "watch.widgetReloadPolicy"
     private static let connectionLogKey = "watch.connectionLog"
     static let maxEvents = 50
 
@@ -135,6 +137,25 @@ enum WatchDefaults {
 
     static func saveConnectionLog(_ log: CompanionConnectionLog) {
         UserDefaults.standard.set(try? JSONEncoder().encode(log), forKey: connectionLogKey)
+    }
+
+    /// Settings › Complications › Hide Names. Off unless turned on.
+    static var hideNamesInWidgets: Bool {
+        get { UserDefaults.standard.bool(forKey: hideNamesKey) }
+        set { UserDefaults.standard.set(newValue, forKey: hideNamesKey) }
+    }
+
+    /// When the complication was last reloaded, kept across launches so the
+    /// daily budget holds.
+    static func loadWidgetPolicy() -> CompanionWidgetReloadPolicy {
+        guard let data = UserDefaults.standard.data(forKey: widgetPolicyKey),
+              let policy = try? JSONDecoder().decode(CompanionWidgetReloadPolicy.self, from: data)
+        else { return CompanionWidgetReloadPolicy() }
+        return policy
+    }
+
+    static func saveWidgetPolicy(_ policy: CompanionWidgetReloadPolicy) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(policy), forKey: widgetPolicyKey)
     }
 
     /// Settings › Home Screen.
