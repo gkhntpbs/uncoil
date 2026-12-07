@@ -554,6 +554,7 @@ enum InterfaceSettingsCoverage {
 
         // Never — facts about this machine and this person.
         "accounts": .excluded(why: "Account profiles are this user's logins."),
+        "sidebarPinned": .excluded(why: "Which pages this user pinned; not yet part of a preset."),
         "defaultAccountByProvider": .excluded(why: "Refers to this user's accounts."),
         "defaultProvider": .excluded(why: "Which agent this user works with, not a style."),
         "resolvedBinaries": .excluded(why: "Paths on this machine."),

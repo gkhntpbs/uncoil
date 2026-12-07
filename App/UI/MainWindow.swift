@@ -14,6 +14,11 @@ struct MainWindow: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var splash = SplashGate.shared
     @StateObject private var palette = PaletteModel()
+    /// Home, or the pinned page this window shows instead.
+    @StateObject private var navigation = ShellNavigation()
+    /// The Extensions page's state, kept while the window lives so leaving the
+    /// page and coming back does not rescan.
+    @StateObject private var extensionsModel = ExtensionsModel()
     @ObservedObject private var router = Router.shared
     @State private var selection: MainSelection?
     @State private var selectedSessionIDs: Set<UUID> = []
@@ -112,6 +117,9 @@ struct MainWindow: View {
         .animation(Theme.Motion.expressive, value: palette.isOpen)
         .animation(Theme.Motion.expressive, value: router.isPresentingOnboarding)
         .onChange(of: selection) { _, _ in
+            // Anything that picks a project or session — a notification, the
+            // palette, the attention list — means the projects, so home.
+            navigation.goHome()
             syncPaletteSelection()
             persistSelection()
             syncOwnership()
@@ -182,6 +190,20 @@ struct MainWindow: View {
                 runtimeCompatibilityError =
                     "Runtime protocol mismatch: app 1.1, daemon 2.0."
             }
+            // The page lives in a window of its own; the fixture is there to
+            // look at it, so it opens it.
+            let launchPage = LaunchConfig.shared.shellPage.flatMap(SidebarPinnedPrefs.Page.init(rawValue:))
+                ?? (LaunchConfig.shared.economicsFixture ? .economics : nil)
+            if let launchPage {
+                // After the launch route has picked its project, which would
+                // otherwise bring the window straight back home.
+                try? await Task.sleep(for: .seconds(1))
+                navigation.open(launchPage)
+            }
+            if let pane = LaunchConfig.shared.settingsPane {
+                Router.shared.go(to: .settings(pane: pane))
+                openWindow(.settings)
+            }
         }
         .task {
             // At launch, and once a day while the app runs: a Bumblebee scan when
@@ -240,7 +262,9 @@ struct MainWindow: View {
                         showFolderPicker: $showFolderPicker,
                         scope: projectScope,
                         openProject: { openInThisWindow($0) },
-                        onOpenPalette: { palette.open() }
+                        onOpenPalette: { palette.open() },
+                        navigation: navigation,
+                        pageSidebar: pageSidebar
                     )
                     .frame(width: min(sidebarWidth, max(Self.defaultSidebarWidth, geometry.size.width - 320)))
                     .background(Theme.sidebarSurface)
@@ -312,6 +336,8 @@ struct MainWindow: View {
                 if !router.isPresentingOnboarding {
                     TitlebarControls(
                         onOpenPalette: { palette.open() },
+                        navigation: navigation,
+                        settings: settings,
                         onLeadingExtent: { titlebarLeadingExtent = $0 }
                     )
                 }
@@ -472,7 +498,7 @@ struct MainWindow: View {
                 debugBundleMessage = error.localizedDescription
             }
         case .openExtensions:
-            openWindow(.extensions)
+            navigation.open(.extensions)
         case .openProject(let id):
             openInThisWindow(id)
             selection = .project(id)
@@ -616,15 +642,26 @@ struct MainWindow: View {
     /// page — a plain scroll view — began at the very top of the window, so the
     /// two screens' header bars sat about forty points apart.
     ///
-    /// A session is the exception: its title bar *is* that row, so it draws
-    /// from the top and the clearance would only push it down a second time.
+    /// A session and a project page are the exceptions: their title bar *is*
+    /// that row, so they draw from the top and the clearance would only push
+    /// them down a second time.
     private var detail: some View {
-        VStack(spacing: 0) {
-            if !showsSessionTitleBar {
-                Spacer().frame(height: SidebarView.titlebarClearance)
+        ZStack {
+            if let page = navigation.page {
+                pageContent(page)
+                    .id(page)
+                    .transition(ShellNavigation.pageTransition)
+            } else {
+                VStack(spacing: 0) {
+                    if !showsSessionTitleBar {
+                        Spacer().frame(height: SidebarView.titlebarClearance)
+                    }
+                    routedDetail
+                }
+                .transition(ShellNavigation.homeTransition)
             }
-            routedDetail
         }
+        .clipped()
         .environment(
             \.titlebarLeadingInset,
             sidebarVisible ? 0 : titlebarLeadingExtent + Theme.Space.tight
@@ -633,11 +670,37 @@ struct MainWindow: View {
         .ignoresSafeArea(edges: .top)
     }
 
-    /// Whether the detail column is showing a session with its own title bar
-    /// — not one held by another window, which shows a placeholder instead.
+    /// Whether the detail column is showing a screen with its own title bar:
+    /// a project page, or a session — not one held by another window, which
+    /// shows a placeholder instead.
     private var showsSessionTitleBar: Bool {
-        guard case .session(let id) = selection, sessionHolder(of: id) == nil else { return false }
-        return projectStore.sessions.contains { $0.id == id }
+        switch selection {
+        case .session(let id):
+            guard sessionHolder(of: id) == nil else { return false }
+            return projectStore.sessions.contains { $0.id == id }
+        case .project(let id):
+            return projectStore.projects.contains { $0.id == id }
+        default:
+            return false
+        }
+    }
+
+    /// A pinned page's content, in the detail column. Each draws its own
+    /// title bar.
+    @ViewBuilder
+    private func pageContent(_ page: SidebarPinnedPrefs.Page) -> some View {
+        switch page {
+        case .economics: EconomicsView(part: .content)
+        case .extensions: ExtensionsView(model: extensionsModel, part: .content)
+        }
+    }
+
+    /// A pinned page's sections, in the sidebar.
+    private func pageSidebar(_ page: SidebarPinnedPrefs.Page) -> AnyView {
+        switch page {
+        case .economics: AnyView(EconomicsView(part: .sidebar))
+        case .extensions: AnyView(ExtensionsView(model: extensionsModel, part: .sidebar))
+        }
     }
 
     @ViewBuilder

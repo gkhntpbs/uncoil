@@ -340,6 +340,9 @@ struct SidebarOutline: NSViewRepresentable {
                     result.folderParent[folder.id] = parent
                 }
             }
+            // The window that shows everything keeps empty folders — the user
+            // made them to fill. A window of its own few projects does not.
+            if case .some = scope { return result.keepingOnlyFoldersWithProjects() }
             return result
         }
 
@@ -1366,6 +1369,18 @@ final class SidebarOutlineView: NSOutlineView {
         guard let column = tableColumns.first, let scrollView = enclosingScrollView else { return }
         let available = max(0, scrollView.contentSize.width - intercellSpacing.width)
         if abs(column.width - available) > 0.5 { column.width = available }
+    }
+
+    /// The whole row, edge to edge. An outline column insets its cells — room
+    /// for a disclosure triangle and the intercell gap — which this list draws
+    /// none of, so the rows started further in than the pinned tiles above
+    /// them and stopped short of the right edge by a different amount. The
+    /// rows inset themselves (`SidebarIndent.outer`), like everything else in
+    /// the sidebar.
+    override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
+        let rowRect = rect(ofRow: row)
+        guard rowRect.width > 0 else { return super.frameOfCell(atColumn: column, row: row) }
+        return rowRect
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

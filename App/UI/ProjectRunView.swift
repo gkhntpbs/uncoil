@@ -152,11 +152,63 @@ struct ProjectRunView: View {
 /// Session header button that runs the project's default configuration: play
 /// when idle, stop while starting/running. Hidden when the project has no
 /// default (and no single obvious) configuration.
+/// What the title bar's run button is doing, read off the run's status. One
+/// button that changes shape, so the bar says what pressing it did:
+/// a play glyph when there is nothing running, a spinner while it starts, a
+/// stop glyph while it runs, and a warning when it failed — which opens the
+/// log, since that is where the reason is.
+enum RunButtonPhase: Equatable {
+    case ready
+    case starting
+    case running
+    /// Failed to start, or exited with a non-zero code.
+    case failed(exitCode: Int32?)
+
+    init(_ status: RunStatus) {
+        switch status {
+        case .idle: self = .ready
+        case .starting: self = .starting
+        case .running: self = .running
+        case .failed: self = .failed(exitCode: nil)
+        case .exited(let code): self = code == 0 ? .ready : .failed(exitCode: code)
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .ready: "player-play"
+        case .starting: "loader-2"
+        case .running: "player-stop"
+        case .failed: "alert-circle"
+        }
+    }
+
+    var isActive: Bool { self == .starting || self == .running }
+
+    var isFailed: Bool {
+        if case .failed = self { return true }
+        return false
+    }
+
+    func help(_ name: String) -> String {
+        switch self {
+        case .ready: String(localized: "Run \(name)")
+        case .starting: String(localized: "\(name) is starting — click to stop it")
+        case .running: String(localized: "\(name) is running — click to stop it")
+        case .failed(let code?): String(localized: "\(name) exited with code \(code) — click to read its log")
+        case .failed(nil): String(localized: "\(name) failed to start — click to read its log")
+        }
+    }
+}
+
 struct RunDefaultControl: View {
     let project: Project
     /// Navigates to the project screen. nil on the project screen itself,
     /// where there is nowhere to go.
     var onOpenLogs: (() -> Void)?
+    /// Shows the Run area directly, on the project screen itself — where a
+    /// routed request would only be read the next time the page loads.
+    var onShowRunArea: (() -> Void)?
     @ObservedObject private var registry = RunRegistry.shared
     @State private var busy = false
 
@@ -168,54 +220,114 @@ struct RunDefaultControl: View {
         // tab or by an agent show up the next time the header draws.
         let configurations = RunConfigFile.load(projectRoot: project.rootURL).configurations
         if let config = RunConfigFile.defaultConfiguration(configurations) {
-            let status = registry.state(project: project, configID: config.id).status
-            let active = status == .running || status == .starting
-            if status == .starting {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.55)
-                    .frame(width: 18, height: 24)
-                    .help("\(config.name) starting…")
+            let state = registry.state(project: project, configID: config.id)
+            let phase = RunButtonPhase(state.status)
+            RunPhaseButton(phase: phase, busy: busy, help: phase.help(config.name)) {
+                switch phase {
+                case .failed: openLogs()
+                case .ready: perform { _ = await RunRegistry.shared.start(project: project, configID: config.id) }
+                case .starting, .running: perform { await RunRegistry.shared.stop(project: project, configID: config.id) }
+                }
             }
-            ControlButton(
-                iconName: active ? "player-stop" : "player-play",
-                help: active ? "\(config.name) — stop" : "\(config.name) — run",
-                identifier: "session.runButton",
-                tint: status == .failed ? Theme.warn : (active ? Theme.danger : Theme.ok)
-            ) {
-                guard !busy else { return }
-                busy = true
-                let project = project
-                let id = config.id
-                Task { @MainActor in
-                    if active {
-                        await RunRegistry.shared.stop(project: project, configID: id)
-                    } else {
-                        _ = await RunRegistry.shared.start(project: project, configID: id)
+            .contextMenu {
+                if phase.isActive {
+                    Button("Stop \(config.name)") {
+                        perform { await RunRegistry.shared.stop(project: project, configID: config.id) }
                     }
-                    busy = false
+                    Button("Restart \(config.name)") {
+                        perform { _ = await RunRegistry.shared.restart(project: project, configID: config.id) }
+                    }
+                } else {
+                    Button("Run \(config.name)") {
+                        perform { _ = await RunRegistry.shared.start(project: project, configID: config.id) }
+                    }
+                }
+                if state.logFileURL != nil {
+                    Button("Open Log", action: openLogs)
                 }
             }
 
-            // Straight to the output of the run this session sits beside.
-            // Offered only once there is something to read: a run that has
-            // never started has no log, and a button onto an empty page is a
-            // worse answer than no button.
-            if registry.state(project: project, configID: config.id).logFileURL != nil {
+            // Straight to the output of the run this session sits beside —
+            // while it runs. A failed run's warning already leads there, and a
+            // run that never started has no log to read.
+            if state.logFileURL != nil, !phase.isFailed {
                 ControlButton(
                     iconName: "file-text",
                     help: String(localized: "Open the log of \(config.name)"),
                     identifier: "session.runLogsButton",
-                    tint: registry.state(project: project, configID: config.id)
-                        .containerHealth.isDegraded ? Theme.warn : nil
+                    tint: state.containerHealth.isDegraded ? Theme.warn : nil
                 ) {
-                    Router.shared.go(to: .project(project.id, area: .run))
-                    onOpenLogs?()
+                    openLogs()
                 }
             }
 
             Rectangle().fill(Theme.border).frame(width: 1, height: 16)
         }
+    }
+
+    private func openLogs() {
+        if let onShowRunArea {
+            onShowRunArea()
+            return
+        }
+        Router.shared.go(to: .project(project.id, area: .run))
+        onOpenLogs?()
+    }
+
+    private func perform(_ work: @escaping @MainActor () async -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task { @MainActor in
+            await work()
+            busy = false
+        }
+    }
+}
+
+/// The run button itself: the same box as the bar's other controls, its glyph
+/// and colour following the phase, and a spinner in place of the glyph while
+/// the run starts.
+private struct RunPhaseButton: View {
+    let phase: RunButtonPhase
+    let busy: Bool
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var tint: Color {
+        switch phase {
+        case .ready: Theme.ok
+        case .starting: Theme.textDim
+        case .running: Theme.danger
+        case .failed: Theme.danger
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if phase == .starting || busy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.55)
+                } else {
+                    TablerIcon(name: phase.iconName, size: 13, color: tint)
+                }
+            }
+            .frame(width: 26, height: 24)
+            .background(
+                phase.isFailed
+                    ? Theme.danger.opacity(hovering ? 0.22 : 0.12)
+                    : (hovering ? Theme.panelHover : .clear),
+                in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+            )
+            .animation(Theme.Motion.quick, value: phase)
+        }
+        .buttonStyle(.pressable)
+        .onHover { hovering = $0 }
+        .accessibilityIdentifier("session.runButton")
+        .accessibilityValue(Text(String(describing: phase)))
+        .infoHelp(help)
     }
 }
 

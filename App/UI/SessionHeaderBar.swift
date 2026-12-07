@@ -81,20 +81,12 @@ struct SessionHeaderBar: View {
         )
     }
 
-    /// The bar is the window's title-bar row: exactly as tall, so everything
-    /// in it shares a centre line with the traffic lights.
-    static let height: CGFloat = SidebarView.titlebarClearance
-
-    @Environment(\.titlebarLeadingInset) private var leadingInset
-
     var body: some View {
-        HStack(spacing: Theme.Space.tight) {
+        TitleBar(tint: record.provider.color, identifier: "session.titleBar") {
             leadingButton
+            // The name gives way first — capped, then truncated — so the
+            // account, limit and branch beside it keep their room.
             identity
-                .layoutPriority(2)
-            // What runs it and where: the first thing to give way when the
-            // window narrows, one piece at a time, so the title and the
-            // status never have to.
             ViewThatFits(in: .horizontal) {
                 metadata(showsTree: true)
                 metadata(showsTree: false)
@@ -113,16 +105,6 @@ struct SessionHeaderBar: View {
             controls
                 .layoutPriority(2)
         }
-        .padding(.leading, leadingInset + Theme.Space.tight)
-        .padding(.trailing, Theme.Space.tight)
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.height)
-        .background(barBackground)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.border).frame(height: 1)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("session.titleBar")
         .sheet(item: Binding(
             get: { handoff.map { HandoffRequest(evaluation: $0) } },
             set: { if $0 == nil { handoff = nil } }
@@ -211,6 +193,7 @@ struct SessionHeaderBar: View {
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .cappedWidth(TitleBarMetrics.maxTitleWidth)
                 .task(id: "\(record.title)|\(record.providerSessionID ?? "")|\(record.accountID?.uuidString ?? "")") {
                     await titles.resolve(record, project: project, settings: settings)
                 }
@@ -427,18 +410,6 @@ struct SessionHeaderBar: View {
         }
     }
 
-    /// The bar's own colour: the window's, lit faintly from the leading edge
-    /// in the agent's colour, so a glance says whose session this is before
-    /// any text is read.
-    private var barBackground: some View {
-        LinearGradient(
-            colors: [record.provider.color.opacity(0.07), .clear],
-            startPoint: .leading,
-            endPoint: UnitPoint(x: 0.45, y: 0.5)
-        )
-        .background(Theme.bg)
-    }
-
     /// Every session sharing this working tree — a tree has one checkout, so a
     /// switch moves all of them, not only the one whose header was clicked.
     private var treeSessions: [SessionRecord] {
@@ -545,28 +516,3 @@ extension ControlButton {
     }
 }
 
-
-/// A bare glyph button for the title bar: no box, a fill under the pointer.
-struct TitleBarIconButton: View {
-    let systemName: String
-    let help: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(hovering ? Theme.text : Theme.textDim)
-                .frame(width: 22, height: 22)
-                .background(
-                    hovering ? Theme.panelHover : .clear,
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
-                )
-        }
-        .buttonStyle(.pressable)
-        .animation(Theme.Motion.quick, value: hovering)
-        .onHover { hovering = $0 }
-        .infoHelp(help)
-    }
-}

@@ -341,8 +341,9 @@ final class CompanionStatusRenderTests: XCTestCase {
 
     private func footer(_ summary: CompanionConnectionSummary?) -> some View {
         SidebarFooterBar(
+            settingsHelp: "Settings", settingsBadgeCount: 0, settingsBadgeLabel: "",
             isMultiSelecting: false,
-            onAddProject: {}, onNewFolder: {}, onToggleMultiSelect: {}
+            onSettings: {}, onAddProject: {}, onNewFolder: {}, onOpenAttention: { _ in }, onToggleMultiSelect: {}
         ) {
             if let summary {
                 CompanionStatusDotButton(summary: summary, now: t0) {}
@@ -417,10 +418,8 @@ final class CompanionStatusRenderTests: XCTestCase {
                 // multi-select 20, gap 2.
                 let slotEnd = width - 54
                 let slot = (slotEnd - CompanionStatusDotButton.width - 1)...(slotEnd + 1)
-                // Leading cluster: padding 10 + two 20-pt buttons (add project,
-                // new folder) + one gap. Settings and the bell are pinned at
-                // the top of the sidebar now.
-                let leadingEnd: CGFloat = 10 + 2 * 20 + 1 * 2
+                // Leading cluster: padding 10 + four 20-pt buttons + three gaps.
+                let leadingEnd: CGFloat = 10 + 4 * 20 + 3 * 2
                 let roomy = slotEnd - CompanionStatusDotButton.width >= leadingEnd + 8
                 if let changed = differingColumns(plain, shown, scale: scale) {
                     XCTAssertTrue(roomy, "at \(width) the dot should give way, but drew at \(changed)")

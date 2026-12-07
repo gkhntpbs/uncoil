@@ -71,6 +71,8 @@ final class SettingsStore: ObservableObject {
         /// Which shortcuts the quick-launch strip offers, and in what order.
         /// nil ⇒ not configured, which resolves to what is installed.
         var launcher: LauncherPrefs? = nil
+        /// The sidebar's search field and pinned pages; nil ⇒ defaults.
+        var sidebarPinned: SidebarPinnedPrefs? = nil
         /// Interface and agent-prompt language; nil ⇒ follow the system.
         var language: LanguagePrefs? = nil
         /// Onboarding version the user last went through; nil ⇒ never seen it.
@@ -122,6 +124,7 @@ final class SettingsStore: ObservableObject {
             case menuBar
             case imagePasteMode
             case launcher
+            case sidebarPinned
             case language
             case onboardingVersion
             case onboardingCompletedSteps
@@ -172,6 +175,7 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var usageWarningThreshold = UsageAlert.defaultThreshold
     @Published private(set) var quotaOptimization = QuotaOptimizationPrefs()
     @Published private(set) var launcher: LauncherPrefs = .default
+    @Published private(set) var sidebarPinned: SidebarPinnedPrefs = .default
     @Published private(set) var imagePasteMode: ImagePasteMode = .default
     /// When true, Option is sent to the agent as Meta (⌥f, ⌥b, ⌥.). When false
     /// — the default, matching Terminal.app — Option belongs to the keyboard
@@ -444,6 +448,11 @@ final class SettingsStore: ObservableObject {
     /// which means "not configured". For the provider migration and its undo.
     func restoreLauncherOrder(_ order: [AgentProvider]) {
         launcher.order = order
+        save()
+    }
+
+    func setSidebarPinned(_ prefs: SidebarPinnedPrefs) {
+        sidebarPinned = prefs
         save()
     }
 
@@ -994,6 +1003,7 @@ final class SettingsStore: ObservableObject {
         usageWarningThreshold = decoded.usageWarningThreshold ?? UsageAlert.defaultThreshold
         quotaOptimization = decoded.quotaOptimization ?? QuotaOptimizationPrefs()
         launcher = decoded.launcher ?? .default
+        sidebarPinned = decoded.sidebarPinned ?? .default
         imagePasteMode = decoded.imagePasteMode ?? .default
         sidebarSessionLimit = max(0, decoded.sidebarSessionLimit ?? SidebarSessionLimit.default)
         optionAsMetaKey = decoded.optionAsMetaKey ?? false
@@ -1086,6 +1096,7 @@ final class SettingsStore: ObservableObject {
             menuBar: menuBar == MenuBarPrefs() ? nil : menuBar,
             imagePasteMode: imagePasteMode == .default ? nil : imagePasteMode,
             launcher: launcher == .default ? nil : launcher,
+            sidebarPinned: sidebarPinned == .default ? nil : sidebarPinned,
             language: language == LanguagePrefs() ? nil : language,
             onboardingVersion: onboardingVersion,
             onboardingCompletedSteps: onboardingCompletedSteps.isEmpty

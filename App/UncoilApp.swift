@@ -133,7 +133,7 @@ struct UncoilApp: App {
 
         Window("Uncoil Extensions", id: AppWindow.extensions.rawValue) {
             ThemedWindow {
-                ExtensionsView()
+                ExtensionsWindow()
                     .environmentObject(projectStore)
                     .environmentObject(sessionStore)
                     .environmentObject(settings)
@@ -145,6 +145,7 @@ struct UncoilApp: App {
         .commands {
             ExtensionsMenuCommands()
         }
+
 
         // Menu-bar monitor: counts at a glance plus quick launch/interrupt,
         // so agents can be watched while Uncoil's window is hidden.

@@ -22,21 +22,131 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
-- The top of the sidebar is a fixed launcher, in the style of a browser's
-  pinned tabs: a search field that opens the command palette (⌘K), and tiles
-  for Attention, Extensions and Settings. The project tree scrolls under it.
-  Settings and the bell moved there from the footer, which now holds only what
-  acts on the list itself.
+- Pinned pages at the top of the sidebar, in the style of a browser's pinned
+  tabs: tiles for Uncoil's own pages, fixed while the project tree scrolls
+  under them. Economics and Extensions are pinned to start with. Drag a tile
+  onto another to reorder, or right-click one to remove it. Settings ›
+  Sidebar adds and removes pages, and can also turn on a search field above
+  the tiles that opens the command palette. The search field is off by
+  default.
+- Pinned pages open inside the window instead of a window of their own. The
+  project list slides away to the left and the page's own sections take its
+  place in the sidebar; a Home button beside the sidebar toggle brings the
+  projects back, with the project or session you left. Selecting a project or
+  session also returns home. The command palette opens Extensions the same
+  way; the Extensions menu still opens its separate window.
+- The title bar shows a button only when nothing else on screen does its job:
+  Home only away from home, and the search button only while the sidebar's
+  own search field is out of sight.
+- An Economics page, opened from its tile. It shows your time and your
+  agents' time per project and per agent, for today, the last 7 days or the
+  last 30 days. It also shows how long agents were at work, the agent-hours
+  summed across sessions, and how long they waited on you.
+- Economics reads your agents' history. Claude Code and Codex transcripts,
+  including those of other account profiles, are read in the background
+  from where the last pass stopped. Work done before recording began or in
+  another terminal now counts, filed under the project whose folder it ran
+  in. Only times, folders, model names and token counts are kept; nothing
+  that was said. Where Uncoil measured a session itself, the measurement
+  wins, so no session is counted twice.
+- Economics shows what your agents' tokens would cost at API prices, per
+  project and per model. This is not what a subscription charged. Claude
+  prices come from Anthropic's price list. Codex prices come from
+  third-party reports and are labelled as such. Models without a known price
+  are counted in tokens and shown as unpriced.
+- An hourly rate prices your time. Each project can also have its own rate.
+  A new rate is a new record, so work already priced keeps its rate unless
+  you choose to reprice it.
+- Economics follows only the projects you choose, through "Choose Projects…"
+  in its sidebar or in its settings. Each one is personal or work. The
+  sidebar shows each group's total and every project in it. A group opens
+  as one page, and a project opens on its own.
+- Economics follows the main sidebar's folders, with their icons and
+  colours, nested as they are there. A folder opens to list what it holds,
+  and its page counts its projects together. Groups you make yourself still
+  work beside the folders, and the folders can be switched off. "Choose
+  Projects…" can search projects, folders and groups, and shows the folder
+  each project sits in.
+- A calendar in Economics, by weeks, month or year. Each day shows a chip
+  for every project worked on, in the project's own colour, with its time
+  and value, and the payments and invoices of that day. A week ends with its
+  total and how much of each weekly limit it used.
+- Client billing in Economics. Record invoices and payments for a project,
+  folder or group, and see what was billed, what came in, what is still to
+  come, and how much work has not been billed yet.
+- Agent time counts as your work. An agent working on a project while you
+  are not is valued at your hourly rate, so a project's work value includes
+  what agents did for you. It can be switched off in Economics settings.
+  Plans and expenses are shown apart, as what you spent.
+- "Your time, at a glance" on the Economics overview: client work against
+  your own projects and time by project as rings, with a few plain
+  sentences about the range, including how much room the pace leaves to rest.
+- Subscriptions can be tied to one account and marked as paid by your
+  company. A company plan is never counted as your spending, and the
+  Accounts panel shows how much of each plan went to work and how much to
+  your own projects. Weekly limits are recorded as Uncoil reads them, so
+  each project's share of a week's limit can be shown.
+- Amounts in Economics are written the way their currency's country writes
+  them, with cents, and the dollar value beside them.
+- Project groups in Economics. Put projects that belong together, such as a
+  product and its apps, under one name. A group's work is counted once
+  however many of its projects ran at the same time, and it can carry
+  expenses of its own. In the sidebar and in the overview a group opens to
+  list its projects, and each one still opens on its own. A group is
+  personal or work as a whole.
+- The Economics overview is one summary panel instead of eight cards:
+  - the total cost and what it is made of;
+  - beside it, API value, time, and how many times over the plans paid for
+    themselves;
+  - below, the project tree with plans and models beside it.
+  An empty range keeps the same layout, filled with dashes, and offers the
+  longer ranges.
+- Every record in Economics' settings can be changed or deleted: hourly
+  rates, with the day each one starts; subscriptions, with an optional end
+  date; one-off expenses (a domain, a font, a server) for a project or
+  shared; and model prices. A price you set covers models the table has no
+  price for, and corrects the ones it has. A change replaces the old record
+  rather than rewriting it, so the history stays explainable.
+- Economics lists your projects in its sidebar. Clicking one opens that
+  project's own figures:
+  - its time and total cost;
+  - your time's value, its share of your plans and its API value;
+  - a day-by-day breakdown and its models.
+  Settings sit at the bottom of the sidebar, and the range picker (today,
+  7 days, 30 days, 12 months) moves to the title bar.
+- Subscriptions. Enter the plans you pay for (Claude, ChatGPT/Codex or
+  anything else). Each plan's cost over the range is set against what its
+  agent's work would have cost on the API, as a multiple. It is shared out
+  among projects by how much of that work each used. Plan cost no work
+  accounts for stays visible as unused.
+- Your country sets the currency. Every amount is converted at the exchange
+  rate of its own day. Rates come from the European Central Bank's free data
+  API. In Türkiye, today's rate comes from the Central Bank of the Republic
+  of Türkiye. Annual inflation comes from the World Bank, and you can type
+  your own figure instead. The rate card shows how much your rate has lost
+  to inflation since you set it. Only currency and country codes are sent,
+  and no account or key is needed.
 
 ### Changed
 
-- A session's header is now the window's title bar. It is one compact line in
-  the title-bar row, aligned with the traffic lights, and no longer a card
-  below it, so the terminal gains about 85 points of height. The title, model,
-  account, usage, branch, status and controls are all still there. Account,
-  branch and the branch's worktree give way one at a time as the window
-  narrows. The working folder is shown on hover. The gaps between controls
-  still move the window, and double-clicking them zooms it.
+- A session's header and a project's header are now the window's title bar.
+  Each is one compact line in the title-bar row, aligned with the traffic
+  lights, instead of a card below it, so the terminal gains about 85 points of
+  height. Everything the cards showed is still there. A long session or
+  project name is shortened, with the full name on hover, so it no longer
+  squeezes the account, limit and branch beside it. The session's account,
+  branch and worktree give way one at a time as the window narrows. The gaps
+  between controls still move the window, and double-clicking them zooms it.
+  A session popped out into its own window has the same title bar, and its
+  leading button returns the session to the main window.
+- The title bar's run button shows what the run is doing: a spinner while it
+  starts, a stop button while it runs, and a red warning when it failed or
+  exited with an error, which opens the run's log. Right-click it to run,
+  stop, restart or open the log. Projects have it in their title bar too.
+- The sidebar's tiles and rows line up. They share one inset from the
+  sidebar's edges and one corner radius. A session group no longer has a
+  filled background of its own. The lines connecting a project to its
+  sessions now drop from the middle of the project's icon.
 - Corners nested inside other rounded surfaces now follow a concentric
   system: the inner radius is the outer radius minus the inset between them.
   This applies to tab tracks, list rows inside panels, rows inside popovers
@@ -48,7 +158,7 @@ the Edge builds at `/edge/`, straight from the signed feed.
   agents running in parallel never add to your hours. Sleep, screen lock and
   switching users pause recording. After a crash, time is recovered up to the
   last minute it was confirmed. History is kept in an append-only local
-  database and is included in backups. There is no Economics screen yet.
+  database and is included in backups.
 - Apple Watch keeps receiving in the background: In Background (in the
   watch's Settings) keeps checking with the Mac with the wrist down or another
   app in front, for up to an hour after Uncoil was last opened. On Smart, the
@@ -324,6 +434,21 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Fixed
 
+- The Economics range picker in the title bar answers clicks again.
+- A test launch no longer clears the Economics choices of the installed app:
+  it keeps them in a separate defaults domain.
+
+- Clicking a button while its help bubble is showing works the first time.
+  The bubble used to take that click to close itself, so the button needed a
+  second one.
+- A new window (⌘N) no longer lists every project folder with nothing in
+  it, under the "No projects in this window" message. It shows only the
+  folders around its own projects, and the projects other windows hold are
+  listed as rows that scroll instead of running off the bottom. The New
+  Window question no longer shows the page behind it through its text.
+- The tabs in a project's title bar (General, Tasks, Run, Tests, Issues) take
+  clicks again; the page's scroll area reached up under the title bar and
+  swallowed them.
 - ⇧⌘R restarts the selected session again. The Extensions menu's Rescan had
   the same shortcut and, sitting later in the menu bar, took it; Rescan no
   longer has a shortcut.

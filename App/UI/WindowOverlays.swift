@@ -11,7 +11,9 @@ struct NewWindowOverlay: View {
 
     var body: some View {
         ZStack {
-            Theme.bg.opacity(0.92)
+            // Opaque: the empty page behind it drew its agent marks through
+            // the question.
+            Theme.bg
                 .ignoresSafeArea()
             VStack(alignment: .leading, spacing: Theme.Space.roomy) {
                 VStack(alignment: .leading, spacing: Theme.Space.hair) {
@@ -55,6 +57,8 @@ struct NewWindowOverlay: View {
             .padding(Theme.Space.section)
             .frame(maxWidth: 420)
         }
+        // A container, so each choice keeps its own identifier.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("newWindow.overlay")
         .onAppear { TransientPopups.shared.overlayDidAppear() }
         .onDisappear { TransientPopups.shared.overlayDidDisappear() }

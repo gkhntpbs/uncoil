@@ -12,6 +12,8 @@ struct SessionPopoutWindow: View {
     @ObservedObject private var titles = SessionTitlePresentation.shared
     @ObservedObject private var windows = WindowRegistry.shared
     @State private var windowID: UUID?
+    @State private var titlebarLeadingExtent: CGFloat = 70
+    @Environment(\.dismiss) private var dismiss
 
     private var record: SessionRecord? {
         projectStore.sessions.first { $0.id == sessionID }
@@ -25,23 +27,22 @@ struct SessionPopoutWindow: View {
         Group {
             if let record, let project {
                 VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Spacer().frame(width: 70)  // traffic lights
-                        ProviderMark(provider: record.provider, size: 13)
-                        Text(titles.title(for: record))
-                            .infoHelp(titles.title(for: record))
-                            .task(id: "\(record.title)|\(record.providerSessionID ?? "")|\(record.accountID?.uuidString ?? "")") { await titles.resolve(record, project: project, settings: settings) }
-                            .font(Theme.mono(.body, .medium))
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
-                        Text(project.name)
-                            .font(Theme.mono(.body))
-                            .foregroundStyle(Theme.textFaint)
-                        Spacer()
-                        StatusOrb(status: sessionStore.status(of: record.id), size: 12)
+                    // The same title bar as in the main window. Its leading
+                    // button returns the session there, by closing this one.
+                    SessionHeaderBar(
+                        record: record,
+                        project: project,
+                        leadingIcon: "rectangle.portrait.and.arrow.right",
+                        leadingHelp: String(localized: "Return to the main window"),
+                        onLeading: { dismiss() },
+                        onRestart: {
+                            SessionActions(projects: projectStore, sessions: sessionStore).restart(record.id)
+                        }
+                    )
+                    .environment(\.titlebarLeadingInset, titlebarLeadingExtent + Theme.Space.tight)
+                    .task(id: "\(record.title)|\(record.providerSessionID ?? "")|\(record.accountID?.uuidString ?? "")") {
+                        await titles.resolve(record, project: project, settings: settings)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(height: 34)
 
                     if let holder = otherHolder {
                         SessionElsewhereView(
@@ -59,7 +60,8 @@ struct SessionPopoutWindow: View {
                             project: project,
                             account: settings.account(id: record.accountID)
                         )
-                        .padding([.horizontal, .bottom], 8)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
                         // A pop-out counts as viewing while it is the key
                         // window, the way the main window's selection does.
                         .attentionViewing(record.id, surface: "popout", requiresKeyWindow: true)
@@ -84,6 +86,15 @@ struct SessionPopoutWindow: View {
             if let windowID { windows.unregisterPopout(windowID) }
         }
         .background(PopoutWindowBinder(windowID: windowID))
+        // Drag, zoom and click-through for the title bar drawn in its row.
+        .background(
+            TitlebarControls(
+                onOpenPalette: {},
+                showsAccessory: false,
+                onLeadingExtent: { titlebarLeadingExtent = $0 }
+            )
+            .frame(width: 0, height: 0)
+        )
     }
 
     /// The window holding this session, when it is not this one.

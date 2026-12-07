@@ -501,7 +501,8 @@ final class AppServices {
                 return ActivitySessionInfo(
                     projectID: record.projectID,
                     provider: record.provider,
-                    modelID: sessionStore?.reportedModel[id]
+                    modelID: sessionStore?.reportedModel[id],
+                    accountID: record.accountID
                 )
             },
             currentStatus: { [weak sessionStore] id in sessionStore?.status(of: id) ?? .unknown },
@@ -511,6 +512,26 @@ final class AppServices {
         ActivityRecorder.shared = recorder
         recorder.start()
         economicsLifecycle = EconomicsLifecycle(recorder: recorder)
+
+        // History from the agents' own transcripts: what ran before recording
+        // began, in other terminals, and every response's tokens.
+        let dataDirectory = ProjectStore.defaultDirectory()
+        let importer = TranscriptImporter(
+            databaseURL: database.url,
+            deviceID: EconomicsDevice.id(),
+            appVersion: version,
+            sources: {
+                TranscriptImporter.defaultSources(
+                    profilesRoot: dataDirectory.appendingPathComponent("profiles", isDirectory: true)
+                )
+            }
+        )
+        importer.onError = { AppLog.log(.app, "economics import: \($0)") }
+        EconomicsImportStatus.shared.attach(importer)
+        // After launch has settled: the first pass reads months of history.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+            EconomicsImportStatus.shared.refresh()
+        }
     }
 
     /// Wires the two notification sources that are not the hook reducer:

@@ -17,7 +17,7 @@ final class EconomicsDatabase {
     static let fileName = "economics.sqlite"
     /// What a backup restore drops next to the database; merged in on open.
     static let restoreFileName = "economics-restore.ndjson"
-    static let schemaVersion: Int32 = 1
+    static let schemaVersion: Int32 = 4
 
     enum DatabaseError: Error, Equatable {
         case open(String)
@@ -62,6 +62,9 @@ final class EconomicsDatabase {
         }
         try exec("PRAGMA journal_mode=WAL;")
         try exec("PRAGMA synchronous=NORMAL;")
+        // The transcript importer writes on its own connection; wait for it
+        // rather than fail.
+        try exec("PRAGMA busy_timeout=5000;")
         try migrate()
         importPendingRestore()
     }
@@ -77,7 +80,10 @@ final class EconomicsDatabase {
 
     // MARK: - Schema
 
-    private static let historyTables = ["spans", "human_signals", "voids", "rates", "expenses"]
+    private static let historyTables = [
+        "spans", "human_signals", "voids", "rates", "expenses", "transcript_activity", "token_usage",
+        "subscriptions", "billing",
+    ]
 
     private func migrate() throws {
         let version = try userVersion()
@@ -113,7 +119,7 @@ final class EconomicsDatabase {
                     span_id TEXT PRIMARY KEY, last_seen_ms INTEGER NOT NULL,
                     payload TEXT NOT NULL) STRICT;
                 """)
-                for table in Self.historyTables {
+                for table in ["spans", "human_signals", "voids", "rates", "expenses"] {
                     for verb in ["UPDATE", "DELETE"] {
                         try exec("""
                         CREATE TRIGGER IF NOT EXISTS \(table)_no_\(verb.lowercased())
@@ -123,6 +129,88 @@ final class EconomicsDatabase {
                     }
                 }
                 try exec("PRAGMA user_version = 1;")
+            }
+        }
+        if version < 2 {
+            // What agents' own transcripts say: work and prompts Uncoil did
+            // not watch, and every response's tokens. Kept here, not re-read
+            // each time, because the agents delete old transcripts.
+            try transaction {
+                try exec("""
+                CREATE TABLE IF NOT EXISTS transcript_activity(
+                    id TEXT PRIMARY KEY, kind TEXT NOT NULL, provider TEXT NOT NULL,
+                    cwd TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+                    payload TEXT NOT NULL) STRICT;
+                CREATE INDEX IF NOT EXISTS transcript_activity_start ON transcript_activity(start_ms);
+                CREATE TABLE IF NOT EXISTS token_usage(
+                    id TEXT PRIMARY KEY, at_ms INTEGER NOT NULL, provider TEXT NOT NULL,
+                    model TEXT NOT NULL, cwd TEXT NOT NULL, payload TEXT NOT NULL) STRICT;
+                CREATE INDEX IF NOT EXISTS token_usage_at ON token_usage(at_ms);
+                CREATE TABLE IF NOT EXISTS import_cursors(
+                    path TEXT PRIMARY KEY, payload TEXT NOT NULL) STRICT;
+                """)
+                for table in ["transcript_activity", "token_usage"] {
+                    for verb in ["UPDATE", "DELETE"] {
+                        try exec("""
+                        CREATE TRIGGER IF NOT EXISTS \(table)_no_\(verb.lowercased())
+                        BEFORE \(verb) ON \(table)
+                        BEGIN SELECT RAISE(ABORT, '\(table) is append-only'); END;
+                        """)
+                    }
+                }
+                try exec("PRAGMA user_version = 2;")
+            }
+        }
+        if version < 3 {
+            // Subscriptions are history; exchange rates and inflation are
+            // published figures kept so reports work offline, refreshed in
+            // place when a source revises them.
+            try transaction {
+                try exec("""
+                CREATE TABLE IF NOT EXISTS subscriptions(
+                    id TEXT PRIMARY KEY, start_ms INTEGER NOT NULL,
+                    created_ms INTEGER NOT NULL, payload TEXT NOT NULL) STRICT;
+                CREATE TABLE IF NOT EXISTS fx_rates(
+                    id TEXT PRIMARY KEY, day TEXT NOT NULL, currency TEXT NOT NULL,
+                    source TEXT NOT NULL, payload TEXT NOT NULL) STRICT;
+                CREATE INDEX IF NOT EXISTS fx_rates_day ON fx_rates(currency, day);
+                CREATE TABLE IF NOT EXISTS inflation_rates(
+                    id TEXT PRIMARY KEY, country TEXT NOT NULL, year INTEGER NOT NULL,
+                    payload TEXT NOT NULL) STRICT;
+                """)
+                for verb in ["UPDATE", "DELETE"] {
+                    try exec("""
+                    CREATE TRIGGER IF NOT EXISTS subscriptions_no_\(verb.lowercased())
+                    BEFORE \(verb) ON subscriptions
+                    BEGIN SELECT RAISE(ABORT, 'subscriptions is append-only'); END;
+                    """)
+                }
+                try exec("PRAGMA user_version = 3;")
+            }
+        }
+        if version < 4 {
+            // Invoices and payments are history. Limit readings are
+            // observations, kept as they arrive and never rewritten.
+            try transaction {
+                try exec("""
+                CREATE TABLE IF NOT EXISTS billing(
+                    id TEXT PRIMARY KEY, scope_id TEXT NOT NULL, date_ms INTEGER NOT NULL,
+                    created_ms INTEGER NOT NULL, payload TEXT NOT NULL) STRICT;
+                CREATE INDEX IF NOT EXISTS billing_scope ON billing(scope_id, date_ms);
+                CREATE TABLE IF NOT EXISTS limit_samples(
+                    id TEXT PRIMARY KEY, at_ms INTEGER NOT NULL, payload TEXT NOT NULL) STRICT;
+                CREATE INDEX IF NOT EXISTS limit_samples_at ON limit_samples(at_ms);
+                """)
+                for table in ["billing", "limit_samples"] {
+                    for verb in ["UPDATE", "DELETE"] {
+                        try exec("""
+                        CREATE TRIGGER IF NOT EXISTS \(table)_no_\(verb.lowercased())
+                        BEFORE \(verb) ON \(table)
+                        BEGIN SELECT RAISE(ABORT, '\(table) is append-only'); END;
+                        """)
+                    }
+                }
+                try exec("PRAGMA user_version = 4;")
             }
         }
     }
@@ -185,6 +273,122 @@ final class EconomicsDatabase {
         ])
     }
 
+    func insert(_ activity: ImportedActivity) throws {
+        try run("""
+        INSERT OR IGNORE INTO transcript_activity(id, kind, provider, cwd, start_ms, end_ms, payload)
+        VALUES(?,?,?,?,?,?,?);
+        """, [
+            .text(activity.id.uuidString), .text(activity.kind.rawValue), .text(activity.provider.rawValue),
+            .text(activity.cwd), .int(Self.ms(activity.start)), .int(Self.ms(activity.end)),
+            .text(try Self.json(activity)),
+        ])
+    }
+
+    func insert(_ usage: TokenUsageRecord) throws {
+        try run("""
+        INSERT OR IGNORE INTO token_usage(id, at_ms, provider, model, cwd, payload) VALUES(?,?,?,?,?,?);
+        """, [
+            .text(usage.id.uuidString), .int(Self.ms(usage.at)), .text(usage.provider.rawValue),
+            .text(usage.model), .text(usage.cwd), .text(try Self.json(usage)),
+        ])
+    }
+
+    func insert(_ subscription: SubscriptionRecord) throws {
+        try run("INSERT OR IGNORE INTO subscriptions(id, start_ms, created_ms, payload) VALUES(?,?,?,?);", [
+            .text(subscription.id.uuidString), .int(Self.ms(subscription.start)),
+            .int(Self.ms(subscription.createdAt)), .text(try Self.json(subscription)),
+        ])
+    }
+
+    func subscriptions() throws -> [SubscriptionRecord] {
+        try rows(
+            "SELECT payload FROM subscriptions WHERE id NOT IN (SELECT target_id FROM voids) ORDER BY start_ms, created_ms;",
+            []
+        )
+    }
+
+    // MARK: - Reference data (refreshable)
+
+    func store(_ rates: [FXRate]) throws {
+        try transaction {
+            for rate in rates {
+                try run("""
+                INSERT INTO fx_rates(id, day, currency, source, payload) VALUES(?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET payload = excluded.payload;
+                """, [.text(rate.id), .text(rate.day), .text(rate.currency), .text(rate.source.rawValue), .text(try Self.json(rate))])
+            }
+        }
+    }
+
+    func insert(_ record: BillingRecord) throws {
+        try run("""
+        INSERT OR IGNORE INTO billing(id, scope_id, date_ms, created_ms, payload) VALUES(?,?,?,?,?);
+        """, [.text(record.id.uuidString), .text(record.scopeID.uuidString), .int(Self.ms(record.date)),
+              .int(Self.ms(record.createdAt)), .text(try Self.json(record))])
+    }
+
+    func billing() throws -> [BillingRecord] {
+        try rows("SELECT payload FROM billing WHERE id NOT IN (SELECT target_id FROM voids) ORDER BY date_ms;", [])
+    }
+
+    func insert(_ sample: LimitSample) throws {
+        try run("INSERT OR IGNORE INTO limit_samples(id, at_ms, payload) VALUES(?,?,?);",
+                [.text(sample.id), .int(Self.ms(sample.at)), .text(try Self.json(sample))])
+    }
+
+    func limitSamples(since: Date) throws -> [LimitSample] {
+        try rows("SELECT payload FROM limit_samples WHERE at_ms >= ? ORDER BY at_ms;", [.int(Self.ms(since))])
+    }
+
+    func fxRates() throws -> [FXRate] {
+        try rows("SELECT payload FROM fx_rates ORDER BY currency, day;", [])
+    }
+
+    func store(_ inflation: [InflationRate]) throws {
+        try transaction {
+            for item in inflation {
+                try run("""
+                INSERT INTO inflation_rates(id, country, year, payload) VALUES(?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET payload = excluded.payload;
+                """, [
+                    .text("\(item.source.rawValue)|\(item.country)|\(item.year)"), .text(item.country),
+                    .int(Int64(item.year)), .text(try Self.json(item)),
+                ])
+            }
+        }
+    }
+
+    func inflation(country: String) throws -> [InflationRate] {
+        try rows("SELECT payload FROM inflation_rates WHERE country = ? ORDER BY year;", [.text(country.uppercased())])
+    }
+
+    // MARK: - Transcript import
+
+    /// Where each transcript was left off, by path.
+    func importCursors() throws -> [String: TranscriptState] {
+        var result: [String: TranscriptState] = [:]
+        try query("SELECT path, payload FROM import_cursors;") { stmt in
+            guard let raw = sqlite3_column_text(stmt, 0),
+                  let state = Self.decode(TranscriptState.self, stmt, 1) else { return }
+            result[String(cString: raw)] = state
+        }
+        return result
+    }
+
+    /// Writes what a read of one transcript produced and moves its cursor, in
+    /// one transaction: a crash halfway re-reads the same part, and the stable
+    /// ids keep that from counting anything twice.
+    func commitImport(path: String, state: TranscriptState, output: TranscriptOutput) throws {
+        try transaction {
+            for activity in output.activity { try insert(activity) }
+            for usage in output.usage { try insert(usage) }
+            try run("""
+            INSERT INTO import_cursors(path, payload) VALUES(?,?)
+            ON CONFLICT(path) DO UPDATE SET payload = excluded.payload;
+            """, [.text(path), .text(try Self.json(state))])
+        }
+    }
+
     // MARK: - Open spans (mutable scratch)
 
     func checkpoint(_ open: OpenSpan, lastSeen: Date) throws {
@@ -230,6 +434,30 @@ final class EconomicsDatabase {
             "SELECT payload FROM human_signals WHERE at_ms >= ? AND at_ms < ? AND id NOT IN (SELECT target_id FROM voids) ORDER BY at_ms;",
             [.int(Self.ms(range.start.addingTimeInterval(-lookback))), .int(Self.ms(range.end))]
         )
+    }
+
+    /// Imported work overlapping `range`, and prompts up to `lookback` before it.
+    func importedActivity(overlapping range: DateInterval, lookback: TimeInterval) throws -> [ImportedActivity] {
+        try rows(
+            "SELECT payload FROM transcript_activity WHERE start_ms < ? AND end_ms >= ? AND id NOT IN (SELECT target_id FROM voids) ORDER BY start_ms;",
+            [.int(Self.ms(range.end)), .int(Self.ms(range.start.addingTimeInterval(-lookback)))]
+        )
+    }
+
+    func tokenUsage(in range: DateInterval) throws -> [TokenUsageRecord] {
+        try rows(
+            "SELECT payload FROM token_usage WHERE at_ms >= ? AND at_ms < ? AND id NOT IN (SELECT target_id FROM voids) ORDER BY at_ms;",
+            [.int(Self.ms(range.start)), .int(Self.ms(range.end))]
+        )
+    }
+
+    /// The oldest imported record, for saying how far back history reaches.
+    func earliestImport() throws -> Date? {
+        var result: Date?
+        try query("SELECT MIN(at_ms) FROM token_usage;") { stmt in
+            if sqlite3_column_type(stmt, 0) != SQLITE_NULL { result = Self.date(sqlite3_column_int64(stmt, 0)) }
+        }
+        return result
     }
 
     func rates() throws -> [RateRecord] {
@@ -284,6 +512,10 @@ final class EconomicsDatabase {
                     case "voids": try insert(Self.decoder.decode(VoidRecord.self, from: recordData))
                     case "rates": try insert(Self.decoder.decode(RateRecord.self, from: recordData))
                     case "expenses": try insert(Self.decoder.decode(ExpenseRecord.self, from: recordData))
+                    case "billing": try insert(Self.decoder.decode(BillingRecord.self, from: recordData))
+                    case "transcript_activity": try insert(Self.decoder.decode(ImportedActivity.self, from: recordData))
+                    case "token_usage": try insert(Self.decoder.decode(TokenUsageRecord.self, from: recordData))
+                    case "subscriptions": try insert(Self.decoder.decode(SubscriptionRecord.self, from: recordData))
                     default: skipped += 1
                     }
                 } catch { skipped += 1 }

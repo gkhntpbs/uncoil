@@ -49,6 +49,8 @@ struct ActivitySpan: Codable, Equatable, Identifiable {
     var projectID: UUID
     var sessionID: UUID?
     var provider: AgentProvider?
+    /// The Uncoil account profile the session ran under, when known.
+    var accountID: UUID?
     var modelID: String?
     /// The raw `AgentSessionStatus` for agent spans. Kept raw so
     /// classification (`AgentEffortClass`) can change without a migration.

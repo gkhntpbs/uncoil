@@ -99,7 +99,20 @@ enum ActivityCalculator {
         projectID: UUID? = nil,
         policy: ActivityPolicy = .standard
     ) -> ActivitySummary {
-        let inScope: (UUID) -> Bool = { projectID == nil || $0 == projectID }
+        summary(spans: spans, signals: signals, range: range, projects: projectID.map { [$0] }, policy: policy)
+    }
+
+    /// Everything clipped to `range`, for a set of projects; nil is all of
+    /// them. Human windows are worked out over every project first, so time
+    /// handed to a project outside the set still ends a window inside it.
+    static func summary(
+        spans: [ActivitySpan],
+        signals: [HumanSignal],
+        range: DateInterval,
+        projects: Set<UUID>?,
+        policy: ActivityPolicy = .standard
+    ) -> ActivitySummary {
+        let inScope: (UUID) -> Bool = { projects?.contains($0) ?? true }
         var summary = ActivitySummary()
 
         let human = humanIntervals(

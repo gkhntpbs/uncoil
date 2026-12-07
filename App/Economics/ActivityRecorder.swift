@@ -18,6 +18,7 @@ struct ActivitySessionInfo: Equatable {
     var projectID: UUID
     var provider: AgentProvider
     var modelID: String?
+    var accountID: UUID?
 }
 
 /// Turns what Uncoil observes — status changes, prompts, keystrokes, sleep —
@@ -32,6 +33,7 @@ struct ActivitySessionInfo: Equatable {
 /// from the old one.
 @MainActor
 final class ActivityRecorder {
+    private var lastLimit: [String: LimitSample] = [:]
     /// The running app's recorder; nil in tests and when Economics is off.
     static var shared: ActivityRecorder?
 
@@ -65,6 +67,119 @@ final class ActivityRecorder {
         self.sessionInfo = sessionInfo
         self.currentStatus = currentStatus
         self.liveSessions = liveSessions
+    }
+
+    // MARK: - Reading
+
+    /// Everything recorded that touches `range` — the spans still open carried
+    /// up to now, and the signals from one idle window before it, so a window
+    /// opened just before the range still reaches into it.
+    ///
+    /// History imported from agents' transcripts is merged in, filed under
+    /// whichever of `projects` (id and root folder) its folder belongs to.
+    func activity(
+        in range: DateInterval,
+        projects: [(id: UUID, path: String)] = [],
+        policy: ActivityPolicy = .standard
+    ) throws -> EconomicsActivity {
+        var spans = try database.spans(overlapping: range)
+        for pending in open.values {
+            var span = pending.span
+            span.end = end(of: pending)
+            if span.end > range.start, span.start < range.end { spans.append(span) }
+        }
+        let signals = try database.signals(in: range, lookback: policy.idleWindow)
+        var resolver = ProjectPathResolver(projects: projects)
+        return EconomicsHistory.merge(
+            measured: EconomicsActivity(spans: spans, signals: signals),
+            imported: try database.importedActivity(overlapping: range, lookback: policy.idleWindow),
+            usage: try database.tokenUsage(in: range),
+            resolver: &resolver
+        )
+    }
+
+    // MARK: - Rates
+
+    func rates() throws -> [RateRecord] {
+        try database.rates()
+    }
+
+    /// A new hourly rate from `effectiveFrom` on. Earlier work keeps the rate
+    /// it was done at.
+    func setRate(_ rate: RateRecord) throws {
+        try database.insert(rate)
+    }
+
+    func expenses() throws -> [ExpenseRecord] {
+        try database.expenses(in: DateInterval(start: .distantPast, end: .distantFuture))
+    }
+
+    func addExpense(_ expense: ExpenseRecord) throws {
+        try database.insert(expense)
+    }
+
+    func billing() throws -> [BillingRecord] {
+        try database.billing()
+    }
+
+    func addBilling(_ record: BillingRecord) throws {
+        try database.insert(record)
+    }
+
+    func limitSamples(since: Date) throws -> [LimitSample] {
+        try database.limitSamples(since: since)
+    }
+
+    /// Keeps a reading of each long limit window — a week, a month — so a
+    /// week's use can be shared out among projects later. Written only when
+    /// the figure moved, or hourly, so a refresh every minute stays cheap.
+    func recordLimits(_ snapshot: UsageSnapshot, accountID: UUID?) {
+        guard !snapshot.stale else { return }
+        let windows = ([snapshot.secondaryWindow] + snapshot.extraWindows.map { Optional($0) })
+            .compactMap { $0 }
+            .filter { ($0.windowMinutes ?? 7 * 24 * 60) >= 24 * 60 && $0.resetsAt != nil && $0.modelID == nil }
+        for window in windows {
+            let sample = LimitSample(
+                provider: snapshot.provider, accountID: accountID, windowID: window.id, title: window.title,
+                usedPercent: window.usedPercent, resetsAt: window.resetsAt, windowMinutes: window.windowMinutes,
+                at: snapshot.updatedAt
+            )
+            if let last = lastLimit[sample.key], abs(last.usedPercent - sample.usedPercent) < 0.5,
+               sample.at.timeIntervalSince(last.at) < 3_600 { continue }
+            lastLimit[sample.key] = sample
+            try? database.insert(sample)
+        }
+    }
+
+    func subscriptions() throws -> [SubscriptionRecord] {
+        try database.subscriptions()
+    }
+
+    func addSubscription(_ subscription: SubscriptionRecord) throws {
+        try database.insert(subscription)
+    }
+
+    /// Cancels a record — a subscription, a rate — without deleting it.
+    func void(_ id: UUID, reason: String? = nil) throws {
+        try database.insert(VoidRecord(targetID: id, reason: reason))
+    }
+
+    func storeReference(fx: [FXRate] = [], inflation: [InflationRate] = []) throws {
+        if !fx.isEmpty { try database.store(fx) }
+        if !inflation.isEmpty { try database.store(inflation) }
+    }
+
+    func fxRates() throws -> [FXRate] {
+        try database.fxRates()
+    }
+
+    func inflation(country: String) throws -> [InflationRate] {
+        try database.inflation(country: country)
+    }
+
+    /// How far back imported history reaches.
+    func earliestImport() throws -> Date? {
+        try database.earliestImport()
     }
 
     // MARK: - Lifecycle
@@ -143,7 +258,7 @@ final class ActivityRecorder {
         let pending = OpenSpan(
             span: ActivitySpan(
                 actor: .agent, projectID: info.projectID, sessionID: sessionID,
-                provider: info.provider, modelID: info.modelID,
+                provider: info.provider, accountID: info.accountID, modelID: info.modelID,
                 state: status.rawValue, start: now, end: now
             ),
             monotonicStart: clock.monotonic()

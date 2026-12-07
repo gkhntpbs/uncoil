@@ -83,6 +83,42 @@ struct SidebarStructure: Equatable {
     /// The folder each nested folder sits in.
     var folderParent: [UUID: UUID] = [:]
 
+    /// Only the folders holding at least one of this window's projects,
+    /// directly or in a sub-folder. A window that shows some projects shows
+    /// the folders around them, not every folder the user has: a fresh window
+    /// otherwise opened onto a list of folders with nothing in them.
+    func keepingOnlyFoldersWithProjects() -> SidebarStructure {
+        var occupied: Set<UUID> = []
+        func holdsProject(_ folder: UUID, seen: Set<UUID>) -> Bool {
+            guard !seen.contains(folder) else { return false }
+            var found = false
+            for child in folderChildren[folder] ?? [] {
+                switch child {
+                case .project: found = true
+                case .folder(let inner):
+                    if holdsProject(inner, seen: seen.union([folder])) { found = true }
+                default: break
+                }
+            }
+            if found { occupied.insert(folder) }
+            return found
+        }
+        for folder in folders { _ = holdsProject(folder.id, seen: []) }
+
+        func keep(_ item: SidebarItem) -> Bool {
+            if case .folder(let id) = item { return occupied.contains(id) }
+            return true
+        }
+        var result = self
+        result.rootItems = rootItems.filter(keep)
+        result.folderChildren = folderChildren
+            .filter { occupied.contains($0.key) }
+            .mapValues { $0.filter(keep) }
+        result.folders = folders.filter { occupied.contains($0.id) }
+        result.folderParent = folderParent.filter { occupied.contains($0.key) }
+        return result
+    }
+
     /// How many folders a folder sits inside.
     func folderLevel(_ id: UUID) -> Int {
         var level = 0

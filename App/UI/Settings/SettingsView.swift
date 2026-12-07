@@ -83,6 +83,8 @@ struct SettingsView: View {
         case interfacePresets
         case menuBar
         case launcher
+        /// The pinned pages and search field at the top of the sidebar.
+        case sidebarPages
 
         case permissions
         case mcp
@@ -108,6 +110,7 @@ struct SettingsView: View {
             case .interfacePresets: "interfacePresets"
             case .menuBar: "menuBar"
             case .launcher: "launcher"
+            case .sidebarPages: "sidebarPages"
             case .permissions: "permissions"
             case .mcp: "mcp"
             case .drivers: "drivers"
@@ -124,7 +127,7 @@ struct SettingsView: View {
         static let fixed: [Pane] = [
             .general, .input, .notifications,
             .agents, .blueprints,
-            .theme, .attention, .interfacePresets, .menuBar, .launcher,
+            .theme, .attention, .interfacePresets, .menuBar, .launcher, .sidebarPages,
             .github, .sshHosts, .drivers, .companion,
             .permissions, .mcp, .privacyData,
             .about,
@@ -157,7 +160,7 @@ struct SettingsView: View {
             case .general, .input, .notifications: .general
             case .agents, .agent, .blueprints: .agents
             // How Uncoil looks and what it puts in front of you.
-            case .theme, .attention, .interfacePresets, .menuBar, .launcher: .appearance
+            case .theme, .attention, .interfacePresets, .menuBar, .launcher, .sidebarPages: .appearance
             // What Uncoil connects to, separately from what Uncoil is. A
             // GitHub token and a Computer Use driver are things a user brings
             // and can take away again; the control plane and the retention
@@ -179,6 +182,7 @@ struct SettingsView: View {
             case .agent(let provider): provider.descriptor.displayName
             case .blueprints: String(localized: "Blueprints")
             case .launcher: String(localized: "Quick Launch")
+            case .sidebarPages: String(localized: "Sidebar")
             case .notifications: String(localized: "Notifications")
             case .menuBar: String(localized: "Menu Bar")
             case .theme: String(localized: "Theme and Colours")
@@ -203,6 +207,7 @@ struct SettingsView: View {
             case .agent: "person.2"
             case .blueprints: "square.grid.2x2"
             case .launcher: "bolt"
+            case .sidebarPages: "sidebar.left"
             case .notifications: "bell"
             case .menuBar: "menubar.rectangle"
             case .theme: "paintpalette"
@@ -236,6 +241,7 @@ struct SettingsView: View {
             case .agent(let provider):
                 "\(provider.descriptor.displayName) \(provider.descriptor.fullName) hesap account login giriş profil profile e-posta email cli güncelle update sürüm version brew npm kurulum install parametre argüman argument model flag bayrak davranış behavior mod mode auto plan onay approval yetki varsayılan default konum location yol path"
             case .blueprints: "blueprint şema plan iskelet scaffold kurulum setup yeni proje new project prompt şablon template klasör yapısı structure"
+            case .sidebarPages: "kenar çubuğu sidebar sabit pinned sayfa page kutucuk tile grid ızgara arama search alan field ekonomi economics eklenti extensions sırala reorder sürükle drag"
             case .launcher: "kısayol shortcut hızlı quick launch başlat strip şerit sırala reorder sürükle drag terminal agent"
             // One page, so it answers to everything the four used to.
             case .notifications: "bildirim notification izin permission ses sound gruplama grouping teslimat delivery arka plan background olay event girdi input tur tamamlandı turn hata error sorun görev task merge öncelik priority hatırlatma reminder tekrar repeat aralık interval ikinci kez bekliyor waiting sessiz saat quiet hours rahatsız etme do not disturb gece night odak focus"
@@ -412,6 +418,7 @@ struct SettingsView: View {
             AgentSettingsPage(provider: provider, back: { pane = .agents })
         case .blueprints: BlueprintsSettingsPage()
         case .launcher: LauncherSettingsPage()
+        case .sidebarPages: SidebarSettingsPage()
         case .notifications: NotificationsSettingsPage()
         case .menuBar: MenuBarSettingsPage()
         case .theme: AppearanceSettingsPage()

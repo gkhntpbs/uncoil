@@ -36,6 +36,14 @@ struct LaunchConfig {
     let route: String?
     /// Which Extensions screen to open with `-route extensions`.
     let extensionsSection: String?
+    /// Settings page to open at launch (`SettingsView.Pane.id`), with the
+    /// Settings window — a page has no route of its own in the main window.
+    let settingsPane: String?
+    /// Pinned page the main window opens on (`SidebarPinnedPrefs.Page`).
+    let shellPage: String?
+    /// The Economics page to open: `overview`, `settings`, or `project` for
+    /// the first project.
+    let economicsSelection: String?
     /// Text the Extensions search bar starts with, for a deterministic run.
     let extensionsQuery: String?
     /// Package whose detail panel starts expanded.
@@ -70,6 +78,9 @@ struct LaunchConfig {
     let attentionFixture: Bool
     /// Seeds synthetic usage snapshots and opens the usage card.
     let usageFixture: Bool
+    /// Seeds synthetic activity into the Economics page and opens it — UI-test
+    /// launches never record, so it would otherwise be empty.
+    let economicsFixture: Bool
     /// Seeds a Claude account whose CLI is waiting for the one-time folder
     /// approval, and opens the card on it — the state the Fix button is for.
     /// A separate boolean rather than a value for `-usage-fixture`, which is
@@ -125,6 +136,7 @@ struct LaunchConfig {
         // per band so both can be looked at without a subscription, and opens
         // the card, since a popover has no other way to be shown on demand.
         usageFixture = isUITesting && arguments.contains("-usage-fixture")
+        economicsFixture = isUITesting && arguments.contains("-economics-fixture")
         usageFixtureTrust = isUITesting && arguments.contains("-usage-fixture-trust")
         legacyProviderFixture = isUITesting && arguments.contains("-legacy-provider-fixture")
         handoffAgentStub = isUITesting && arguments.contains("-handoff-agent-stub")
@@ -135,6 +147,9 @@ struct LaunchConfig {
         fixture = Self.value(after: "-fixture", in: arguments)
         route = Self.value(after: "-route", in: arguments)
         extensionsSection = Self.value(after: "-extensions-section", in: arguments)
+        settingsPane = isUITesting ? Self.value(after: "-settings-pane", in: arguments) : nil
+        shellPage = isUITesting ? Self.value(after: "-shell-page", in: arguments) : nil
+        economicsSelection = isUITesting ? Self.value(after: "-economics-selection", in: arguments) : nil
         extensionsQuery = Self.value(after: "-extensions-query", in: arguments)
         extensionsExpand = Self.value(after: "-extensions-expand", in: arguments)
         extensionsAction = Self.value(after: "-extensions-action", in: arguments)
@@ -164,11 +179,28 @@ struct LaunchConfig {
         return arguments[index + 1]
     }
 
+    static let testDefaultsSuite = "com.gokhantopbas.uncoil.ui-testing"
+
+    /// Where per-user choices go: the user's own defaults, or under a test
+    /// launch a separate domain, so a test never edits the installed app's.
+    var appDefaults: UserDefaults {
+        isUITesting ? (UserDefaults(suiteName: Self.testDefaultsSuite) ?? .standard) : .standard
+    }
+
     /// Call before any store is created.
     func prepareEnvironment() {
         guard let root = dataDirectoryOverride else { return }
         if resetState {
             try? FileManager.default.removeItem(at: root)
+            // Window chrome lives in user defaults, not the data directory, so
+            // a test that hides the sidebar would otherwise hide it for every
+            // launch after — including the user's own copy, which shares the
+            // defaults domain. Shown is the default.
+            UserDefaults.standard.removeObject(forKey: "sidebarVisible")
+            // A test launch keeps the Economics page's choices in a domain of
+            // its own (see `appDefaults`), so wiping it never reaches the
+            // projects, groups and prices of the user's own copy.
+            UserDefaults.standard.removePersistentDomain(forName: Self.testDefaultsSuite)
         }
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         if handoffAgentStub {

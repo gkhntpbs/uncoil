@@ -96,68 +96,114 @@ struct ExtensionsView: View {
     }
 
     @EnvironmentObject private var projectStore: ProjectStore
-    // The shared lock file lives in the user's home; a test-made registry never
-    // gets one, which is why `skillLockHome` is set in `init` rather than
-    // defaulted.
-    @StateObject private var registry: ExtensionRegistry
-    @State private var selection: Section = .overview
-    @State private var selectedPackageID: String?
-    @StateObject private var notices = ExtensionNoticeCenter()
-    /// True while a health check is running, so the button can say so.
-    @State private var isCheckingHealth = false
-    /// Window-wide search: filters the sidebar and, while it has text, replaces
-    /// the screen with what it found across every section.
-    @State private var query = ""
-    /// One coordinator for the whole window: the Security screen and the
-    /// Extensions menu's quick scan have to be the same scan, not two.
-    @StateObject private var scans: BumblebeeScanCoordinator
-    @ObservedObject private var router = Router.shared
-    // One store per catalog page, owned by the window: switching sections
-    // keeps what was already loaded instead of refetching.
-    @StateObject private var mcpCatalog = CatalogStore(kind: .mcpServer)
-    @StateObject private var skillCatalog = CatalogStore(kind: .skill)
+    /// Which part of the screen this instance draws. The main window shows
+    /// the section list in its own sidebar and the section in its detail
+    /// column — two instances over one `ExtensionsModel` — while the
+    /// standalone window draws both.
+    enum Part {
+        case window
+        case sidebar
+        case content
+    }
 
-    init() {
-        let registry = ExtensionRegistry()
-        registry.skillLockHome = LaunchConfig.shared.isUITesting
-            ? nil
-            : FileManager.default.homeDirectoryForCurrentUser
-        _registry = StateObject(wrappedValue: registry)
-        _scans = StateObject(wrappedValue: BumblebeeScanCoordinator(registry: registry))
+    let part: Part
+    @ObservedObject private var model: ExtensionsModel
+    @ObservedObject private var registry: ExtensionRegistry
+    @ObservedObject private var notices: ExtensionNoticeCenter
+    /// One coordinator for the whole screen: the Security screen and the
+    /// Extensions menu's quick scan have to be the same scan, not two.
+    @ObservedObject private var scans: BumblebeeScanCoordinator
+    @ObservedObject private var router = Router.shared
+    @ObservedObject private var mcpCatalog: CatalogStore
+    @ObservedObject private var skillCatalog: CatalogStore
+
+    private var selection: Section {
+        get { model.selection }
+        nonmutating set { model.selection = newValue }
+    }
+    private var selectedPackageID: String? {
+        get { model.selectedPackageID }
+        nonmutating set { model.selectedPackageID = newValue }
+    }
+    /// True while a health check is running, so the button can say so.
+    private var isCheckingHealth: Bool {
+        get { model.isCheckingHealth }
+        nonmutating set { model.isCheckingHealth = newValue }
+    }
+    /// Screen-wide search: filters the section list and, while it has text,
+    /// replaces the screen with what it found across every section.
+    private var query: String {
+        get { model.query }
+        nonmutating set { model.query = newValue }
+    }
+
+    init(model: ExtensionsModel, part: Part = .window) {
+        self.part = part
+        _model = ObservedObject(wrappedValue: model)
+        _registry = ObservedObject(wrappedValue: model.registry)
+        _notices = ObservedObject(wrappedValue: model.notices)
+        _scans = ObservedObject(wrappedValue: model.scans)
+        _mcpCatalog = ObservedObject(wrappedValue: model.mcpCatalog)
+        _skillCatalog = ObservedObject(wrappedValue: model.skillCatalog)
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        switch part {
+        case .window:
+            lifecycle(
+                HStack(spacing: 0) {
+                    sidebar
+                    Rectangle()
+                        .fill(Theme.border)
+                        .frame(width: 1)
+                    content
+                }
+                .frame(minWidth: 860, minHeight: 560)
+                .background(Theme.bg)
+                .ignoresSafeArea(edges: .top)
+                .background(ExtensionsWindowFrame())
+            )
+        case .sidebar:
             sidebar
-            Rectangle()
-                .fill(Theme.border)
-                .frame(width: 1)
-            content
+        case .content:
+            // The title bar sits beside the section rather than inside it, so
+            // the section keeps an identity of its own under the container.
+            lifecycle(
+                VStack(spacing: 0) {
+                    embeddedTitleBar
+                    content
+                }
+                .background(Theme.bg)
+            )
         }
-        .frame(minWidth: 860, minHeight: 560)
-        .background(Theme.bg)
-        .ignoresSafeArea(edges: .top)
-        .background(ExtensionsWindowFrame())
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("extensions.container")
-        .task {
-            // Deferred so the first view update never mutates a published store.
-            await Task.yield()
-            registry.discover()
-            if query.isEmpty, let seeded = LaunchConfig.shared.extensionsQuery {
-                query = seeded
+    }
+
+    private var isEmbedded: Bool { part != .window }
+
+    /// Discovery, launch arguments and menu requests — once per screen, on
+    /// the part that draws the section.
+    private func lifecycle(_ view: some View) -> some View {
+        view
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("extensions.container")
+            .task {
+                // Deferred so the first view update never mutates a published store.
+                await Task.yield()
+                registry.discover()
+                if query.isEmpty, let seeded = LaunchConfig.shared.extensionsQuery {
+                    query = seeded
+                }
+                if selectedPackageID == nil {
+                    selectedPackageID = LaunchConfig.shared.extensionsExpand
+                }
+                if let action = LaunchConfig.shared.extensionsAction
+                    .flatMap(ExtensionsQuickAction.init(rawValue:)) {
+                    router.extensionsAction = action
+                }
+                applyPendingCommands()
             }
-            if selectedPackageID == nil {
-                selectedPackageID = LaunchConfig.shared.extensionsExpand
-            }
-            if let action = LaunchConfig.shared.extensionsAction
-                .flatMap(ExtensionsQuickAction.init(rawValue:)) {
-                router.extensionsAction = action
-            }
-            applyPendingCommands()
-        }
-        .onChange(of: router.extensionsSection) { applyPendingCommands() }
-        .onChange(of: router.extensionsAction) { applyPendingCommands() }
+            .onChange(of: router.extensionsSection) { applyPendingCommands() }
+            .onChange(of: router.extensionsAction) { applyPendingCommands() }
     }
 
     /// Runs whatever the Extensions menu asked for. Each request is consumed, so
@@ -228,16 +274,16 @@ struct ExtensionsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer().frame(height: 42)
+            if !isEmbedded { Spacer().frame(height: 42) }
             Text("EXTENSIONS")
                 .font(Theme.mono(.small, .semibold))
                 .foregroundStyle(Theme.textFaint)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, isEmbedded ? Theme.Space.tight : 14)
                 .padding(.bottom, 8)
 
             HStack(spacing: 6) {
                 TablerIcon(name: "search", size: 11, color: Theme.textFaint)
-                TextField("Search everywhere", text: $query)
+                TextField("Search everywhere", text: $model.query)
                     .textFieldStyle(.plain)
                     .font(Theme.mono(.body))
                     .foregroundStyle(Theme.text)
@@ -297,9 +343,10 @@ struct ExtensionsView: View {
             .padding(.bottom, 12)
             .accessibilityIdentifier("extensions.runHealthCheck")
         }
-        .padding(.horizontal, 8)
-        .frame(width: 196)
-        .background(Theme.panel.opacity(0.35))
+        .padding(.horizontal, isEmbedded ? SidebarIndent.outer : 8)
+        .frame(width: isEmbedded ? nil : 196)
+        .frame(maxWidth: isEmbedded ? .infinity : nil)
+        .background(isEmbedded ? Color.clear : Theme.panel.opacity(0.35))
     }
 
     private var trimmedQuery: String {
@@ -330,9 +377,28 @@ struct ExtensionsView: View {
         }
     }
 
+    /// Where the page is, in the window's title-bar row: Extensions › section.
+    private var embeddedTitleBar: some View {
+        TitleBar(tint: Theme.highlight, identifier: "extensions.titleBar") {
+            TablerIcon(name: "puzzle", size: 13, color: Theme.highlight)
+            Text("Extensions")
+                .font(Theme.mono(.body, .semibold))
+                .foregroundStyle(Theme.text)
+            TablerIcon(name: "chevron-right", size: 10, color: Theme.textFaint)
+            Text(isSearching ? String(localized: "Search") : selection.title)
+                .font(Theme.mono(.body))
+                .foregroundStyle(Theme.textDim)
+                .lineLimit(1)
+            Spacer(minLength: Theme.Space.tight)
+        }
+        .padding(.bottom, 14)
+    }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer().frame(height: 28)
+            if !isEmbedded {
+                Spacer().frame(height: 28)
+            }
 
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -407,12 +473,12 @@ struct ExtensionsView: View {
         case .skills:
             PackagesScreen(
                 registry: registry, kind: .skill,
-                selectedPackageID: $selectedPackageID, message: notices.messageBinding
+                selectedPackageID: $model.selectedPackageID, message: notices.messageBinding
             )
         case .mcpServers:
             PackagesScreen(
                 registry: registry, kind: .mcpServer,
-                selectedPackageID: $selectedPackageID, message: notices.messageBinding
+                selectedPackageID: $model.selectedPackageID, message: notices.messageBinding
             )
         case .mcpCatalog:
             CatalogScreen(
@@ -459,7 +525,8 @@ private struct SectionNavRow: View {
     }
 
     private var fill: Color {
-        if isSelected { return Theme.panelActive }
+        // The sidebar's own selection surface, as in the project list.
+        if isSelected { return Theme.highlightMuted }
         return hovering ? Theme.panelHover : .clear
     }
 
@@ -482,7 +549,7 @@ private struct SectionNavRow: View {
             }
             .padding(.horizontal, 9)
             .frame(height: 32)
-            .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+            .background(fill, in: RoundedRectangle(cornerRadius: SidebarIndent.radius))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3148,4 +3215,43 @@ private struct ExtensionsWindowFrame: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// What the Extensions screen knows, shared by the parts that draw it — the
+/// section list and the section itself may sit in different columns of the
+/// main window.
+@MainActor
+final class ExtensionsModel: ObservableObject {
+    let registry: ExtensionRegistry
+    let notices = ExtensionNoticeCenter()
+    let scans: BumblebeeScanCoordinator
+    // One store per catalog page, owned by the screen: switching sections
+    // keeps what was already loaded instead of refetching.
+    let mcpCatalog = CatalogStore(kind: .mcpServer)
+    let skillCatalog = CatalogStore(kind: .skill)
+
+    @Published var selection: ExtensionsView.Section = .overview
+    @Published var selectedPackageID: String?
+    @Published var isCheckingHealth = false
+    @Published var query = ""
+
+    init() {
+        // The shared lock file lives in the user's home; a test-made registry
+        // never gets one.
+        let registry = ExtensionRegistry()
+        registry.skillLockHome = LaunchConfig.shared.isUITesting
+            ? nil
+            : FileManager.default.homeDirectoryForCurrentUser
+        self.registry = registry
+        scans = BumblebeeScanCoordinator(registry: registry)
+    }
+}
+
+/// The standalone Extensions window, which owns its own model.
+struct ExtensionsWindow: View {
+    @StateObject private var model = ExtensionsModel()
+
+    var body: some View {
+        ExtensionsView(model: model)
+    }
 }

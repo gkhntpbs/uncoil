@@ -39,8 +39,10 @@ enum LaborValuation {
                 let rate = rate(at: start, project: item.projectID, rates: rates)
                 var value: Money?
                 if let rate {
-                    let hours = Decimal(piece.duration) / Decimal(3600)
-                    value = Money(hours * rate.hourly.amount, rate.hourly.currency)
+                    // Multiplied before dividing, so whole minutes at a round
+                    // rate come out exact.
+                    let amount = Decimal(piece.duration) * rate.hourly.amount / Decimal(3600)
+                    value = Money(amount, rate.hourly.currency)
                 }
                 result.append(Line(projectID: item.projectID, interval: piece, rate: rate, value: value))
             }

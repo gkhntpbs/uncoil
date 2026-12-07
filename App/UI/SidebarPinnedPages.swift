@@ -1,107 +1,143 @@
 import SwiftUI
 
-/// The fixed top of the sidebar: a field that opens the command palette, and
-/// Uncoil's own pages pinned as tiles beneath it.
+/// The fixed top of the sidebar: Uncoil's own pages pinned as tiles, and — if
+/// the user turned it on — a field that opens the command palette.
 ///
-/// It stays put while the project tree scrolls under it, so the places that
-/// are not a project — what needs attention, the extensions, settings — are
-/// one click away from anywhere. The tiles are a list (`Page`), not a layout:
-/// a new page is a new case, and the grid wraps it onto the next row.
+/// It stays put while the project tree scrolls under it. What it holds is the
+/// user's (`SidebarPinnedPrefs`): tiles are added, removed and reordered in
+/// Settings › Sidebar, by dragging one onto another, or from a tile's
+/// right-click menu. With nothing pinned and no search field it draws nothing.
 struct SidebarPinnedPages: View {
-    /// A page that has a tile.
-    enum Page: CaseIterable, Identifiable {
-        case attention
-        case extensions
-        case settings
-
-        var id: Self { self }
-    }
-
+    /// The page this window shows, lit among the tiles; nil is home.
+    var activePage: SidebarPinnedPrefs.Page? = nil
     let onOpenPalette: () -> Void
-    let onOpenAttention: (AttentionItem) -> Void
-    let onExtensions: () -> Void
-    let onSettings: () -> Void
-    let settingsHelp: String
-    let settingsBadgeCount: Int
-    let settingsBadgeLabel: String
+    let onOpen: (SidebarPinnedPrefs.Page) -> Void
+    let onCustomize: () -> Void
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var dragging: SidebarPinnedPrefs.Page?
 
-    /// Tiles per row. Three keeps each tile wide enough to read as a surface
-    /// rather than a button at the narrowest sidebar.
-    private static let columns = 3
+    private var prefs: SidebarPinnedPrefs { settings.sidebarPinned }
+
+    /// Tiles per row: as many as there are, up to three. Two pinned pages
+    /// share the width rather than leaving a hole where a third would be.
+    private var columns: Int { min(3, max(1, prefs.pages.count)) }
+
+    var isEmpty: Bool { !prefs.showsSearch && prefs.pages.isEmpty }
 
     var body: some View {
-        VStack(spacing: Theme.Space.tight) {
-            SidebarSearchField(action: onOpenPalette)
-            LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(.flexible(), spacing: Theme.Space.tight),
-                    count: Self.columns
-                ),
-                spacing: Theme.Space.tight
-            ) {
-                ForEach(Page.allCases) { page in
-                    tile(for: page)
+        if !isEmpty {
+            VStack(spacing: Theme.Space.tight) {
+                if prefs.showsSearch {
+                    SidebarSearchField(action: onOpenPalette)
+                }
+                if !prefs.pages.isEmpty {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(.flexible(), spacing: Theme.Space.tight),
+                            count: columns
+                        ),
+                        spacing: Theme.Space.tight
+                    ) {
+                        ForEach(prefs.pages) { page in
+                            tile(page)
+                        }
+                    }
                 }
             }
-        }
-        .padding(.horizontal, Theme.Space.snug)
-    }
-
-    @ViewBuilder
-    private func tile(for page: Page) -> some View {
-        switch page {
-        case .attention:
-            AttentionRailButton(onOpen: onOpenAttention, style: .tile)
-        case .extensions:
-            PinnedPageTile(iconName: "puzzle", tint: Theme.highlight, help: String(localized: "Extensions"), action: onExtensions)
-                .accessibilityIdentifier("sidebar.extensionsButton")
-        case .settings:
-            PinnedPageTile(iconName: "settings", help: settingsHelp, action: onSettings)
-                .countBadge(settingsBadgeCount, label: settingsBadgeLabel)
-                .accessibilityIdentifier("sidebar.settingsButton")
+            .padding(.horizontal, SidebarIndent.outer)
+            .padding(.top, Theme.Space.hair)
+            .padding(.bottom, Theme.Space.tight)
         }
     }
-}
 
-/// What a pinned tile looks like: a soft surface lifted off the sidebar, one
-/// glyph in it. The surface brightens under the pointer and gives under a
-/// click, like every other control in the app.
-struct PinnedTileSurface<Content: View>: View {
-    var hovering: Bool
-    @ViewBuilder var content: () -> Content
-
-    static var height: CGFloat { 40 }
-
-    var body: some View {
-        content()
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.height)
-            .background(
-                hovering ? Theme.panelHover : Theme.panel,
-                in: RoundedRectangle(cornerRadius: Theme.Radius.panel)
+    private func tile(_ page: SidebarPinnedPrefs.Page) -> some View {
+        PinnedPageTile(page: page, isActive: activePage == page, isDragged: dragging == page) { onOpen(page) }
+            .onDrag {
+                dragging = page
+                return NSItemProvider(object: page.rawValue as NSString)
+            }
+            .onDrop(
+                of: [.text],
+                delegate: PinnedTileDropDelegate(
+                    target: page,
+                    prefs: prefs,
+                    dragging: $dragging,
+                    apply: { settings.setSidebarPinned($0) }
+                )
             )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.panel))
+            .contextMenu {
+                Button("Open \(page.title)") { onOpen(page) }
+                Divider()
+                Button("Remove from Sidebar") {
+                    settings.setSidebarPinned(prefs.removing(page))
+                }
+                Button("Customize Sidebar…", action: onCustomize)
+            }
     }
 }
 
-/// A pinned page: a glyph that opens it, its name on hover.
+/// A pinned page: a soft surface lifted off the sidebar with the page's glyph
+/// in it, its name on hover. The surface brightens under the pointer and gives
+/// under a click, like every other control in the app — and has the same
+/// corners as the rows below it, so the top and the list read as one sidebar.
 struct PinnedPageTile: View {
-    let iconName: String
-    var tint: Color? = nil
-    let help: String
+    let page: SidebarPinnedPrefs.Page
+    var isActive = false
+    var isDragged = false
     let action: () -> Void
     @State private var hovering = false
 
+    static let height: CGFloat = 40
+
     var body: some View {
         Button(action: action) {
-            PinnedTileSurface(hovering: hovering) {
-                TablerIcon(name: iconName, size: 17, color: tint ?? (hovering ? Theme.text : Theme.textDim))
-            }
+            TablerIcon(
+                name: page.iconName,
+                size: 17,
+                color: isActive ? Theme.highlight : (hovering ? Theme.text : Theme.textDim)
+            )
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.height)
+                .background(
+                    isActive ? Theme.highlightMuted : (hovering || isDragged ? Theme.panelHover : Theme.panel),
+                    in: RoundedRectangle(cornerRadius: SidebarIndent.radius)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: SidebarIndent.radius)
+                        .strokeBorder(isActive ? Theme.highlightBorder : .clear, lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: SidebarIndent.radius))
         }
         .buttonStyle(.pressable)
         .animation(Theme.Motion.quick, value: hovering)
         .onHover { hovering = $0 }
-        .infoHelp(help)
+        .infoHelp(page.title)
+        .accessibilityLabel(page.title)
+        .accessibilityIdentifier("sidebar.pinned.\(page.rawValue)")
+        .accessibilityAddTraits(isActive ? [.isSelected] : [])
+    }
+}
+
+/// Drops one tile onto another's slot.
+private struct PinnedTileDropDelegate: DropDelegate {
+    let target: SidebarPinnedPrefs.Page
+    let prefs: SidebarPinnedPrefs
+    @Binding var dragging: SidebarPinnedPrefs.Page?
+    let apply: (SidebarPinnedPrefs) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging, dragging != target,
+              let index = prefs.pages.firstIndex(of: target) else { return }
+        withAnimation(Theme.Motion.quick) { apply(prefs.moving(dragging, to: index)) }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }
 
@@ -126,13 +162,13 @@ struct SidebarSearchField: View {
                     .font(Theme.mono(.small, .medium))
                     .foregroundStyle(Theme.textFaint)
             }
-            .padding(.horizontal, Theme.Space.snug - 2)
+            .padding(.horizontal, Theme.Space.tight)
             .frame(height: 32)
             .background(
                 hovering ? Theme.panelHover : Theme.panel,
-                in: RoundedRectangle(cornerRadius: Theme.Radius.panel)
+                in: RoundedRectangle(cornerRadius: SidebarIndent.radius)
             )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.panel))
+            .contentShape(RoundedRectangle(cornerRadius: SidebarIndent.radius))
         }
         .buttonStyle(.pressable)
         .animation(Theme.Motion.quick, value: hovering)

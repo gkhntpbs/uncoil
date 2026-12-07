@@ -233,7 +233,10 @@ final class UsageStore: ObservableObject {
         }
 
         entries[key] = entry
-        if let snapshot = entry.snapshot { QuotaMonitor.shared.observe(snapshot, for: key) }
+        if let snapshot = entry.snapshot {
+            QuotaMonitor.shared.observe(snapshot, for: key)
+            ActivityRecorder.shared?.recordLimits(snapshot, accountID: key.accountID)
+        }
         return entry
     }
 

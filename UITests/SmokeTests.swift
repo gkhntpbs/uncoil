@@ -122,6 +122,155 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(terminal.waitForExistence(timeout: 10))
     }
 
+    /// The project's tabs sit in the window's title-bar row, where AppKit's
+    /// title bar takes clicks first. A real click has to reach them.
+    func testProjectTitleBarTabsTakeClicks() {
+        let dashboard = app.descendants(matching: .any)["dashboard.container"]
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 10))
+        let runTab = app.descendants(matching: .any)["dashboard.area.run"]
+        XCTAssertTrue(runTab.waitForExistence(timeout: 5))
+        runTab.click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["run.container"].waitForExistence(timeout: 5),
+            "Clicking the Run tab in the title bar did not switch the page"
+        )
+    }
+
+    /// A pinned page replaces the window's content — no new window — and the
+    /// home button in the title bar brings the projects back.
+    func testPinnedPageOpensInPlaceAndHomeReturns() {
+        let dashboard = app.descendants(matching: .any)["dashboard.container"]
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 10))
+        let windowsBefore = app.windows.count
+        let home = app.descendants(matching: .any)["shell.homeButton"]
+        XCTAssertFalse(home.exists, "Home is shown while already home")
+        // The sidebar's search field is off by default, so the title bar keeps its own.
+        XCTAssertTrue(app.descendants(matching: .any)["sidebar.paletteButton"].exists)
+
+        let tile = app.descendants(matching: .any)["sidebar.pinned.extensions"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        // Rest on it until its help shows, then click through the help.
+        tile.hover()
+        sleep(2)
+        let help = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        help.name = "Hover-help"
+        help.lifetime = .keepAlways
+        add(help)
+        tile.click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["extensions.titleBar"].waitForExistence(timeout: 5),
+            "The Extensions page did not open in the window"
+        )
+        XCTAssertEqual(app.windows.count, windowsBefore, "A pinned page opened a window of its own")
+        XCTAssertTrue(app.descendants(matching: .any)["extensions.search"].waitForExistence(timeout: 5),
+                      "The sidebar did not switch to the page's sections")
+
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        capture.name = "Away-from-home"
+        capture.lifetime = .keepAlways
+        add(capture)
+        home.click()
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 5), "Home did not bring the project back")
+        XCTAssertTrue(app.descendants(matching: .any)["sidebar.container"].waitForExistence(timeout: 5))
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: home)
+        waitForExpectations(timeout: 5)
+        let homeCapture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        homeCapture.name = "Home"
+        homeCapture.lifetime = .keepAlways
+        add(homeCapture)
+    }
+
+    /// With the sidebar's own search field on, the title bar's search button
+    /// steps aside while the sidebar is showing, and comes back when it hides.
+    func testTitleBarSearchOnlyWhenSidebarSearchIsHidden() {
+        app.terminate()
+        // Valued arguments go before the boolean flags, or the window never opens.
+        app.launchArguments = [
+            "-ui-testing", "-reset-state", "-fixture", "demo", "-route", "project",
+            "-settings-pane", "sidebarPages",
+            "-window-width", "1100", "-window-height", "720", "-disable-animations",
+        ]
+        app.launch()
+        let toggle = app.descendants(matching: .any)["sidebarSettings.showsSearch"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        toggle.click()
+
+        let main = app.windows.matching(NSPredicate(format: "identifier != 'settings' AND title != 'Sidebar'")).firstMatch
+        main.click()
+        let field = app.descendants(matching: .any)["sidebar.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let titleSearch = app.descendants(matching: .any)["sidebar.paletteButton"]
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: titleSearch)
+        waitForExpectations(timeout: 5)
+
+        app.descendants(matching: .any)["sidebar.toggleButton"].firstMatch.click()
+        let titleSearchBack = titleSearch.waitForExistence(timeout: 5)
+        let hiddenShot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        hiddenShot.name = "Sidebar-hidden"
+        hiddenShot.lifetime = .keepAlways
+        add(hiddenShot)
+        XCTAssertTrue(titleSearchBack, "With the sidebar hidden, the title bar lost its search")
+        // The sidebar's visibility outlives the run (it is a user default),
+        // so it goes back the way it was found.
+        // Clicked straight away, with its hover help likely open: the help
+        // must not take the click.
+        app.descendants(matching: .any)["sidebar.toggleButton"].firstMatch.click()
+        let back = field.waitForExistence(timeout: 5)
+        XCTAssertTrue(back, "Showing the sidebar again did not bring its search back")
+    }
+
+    /// A new window starts with none of the projects, offers the ones the
+    /// other window holds, and opens one into itself.
+    func testNewWindowOffersExistingProjects() {
+        let dashboard = app.descendants(matching: .any)["dashboard.container"]
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 10))
+        let before = app.windows.count
+        app.typeKey("n", modifierFlags: .command)
+        let grew = NSPredicate(format: "count > \(before)")
+        expectation(for: grew, evaluatedWith: app.windows)
+        waitForExpectations(timeout: 5)
+        let empty = app.descendants(matching: .any)["newWindow.New Empty Window"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        empty.click()
+        let offer = app.buttons["sidebar.openExisting.demo-project"]
+        let found = offer.waitForExistence(timeout: 5)
+        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        capture.name = "New-window"
+        capture.lifetime = .keepAlways
+        add(capture)
+        XCTAssertTrue(found)
+        // The row reports no frame of its own inside its scroll view, so the
+        // click lands just under the list's heading, where the first row is.
+        let heading = app.windows.firstMatch.staticTexts["OPEN ONE YOU ALREADY HAVE"]
+        XCTAssertTrue(heading.exists)
+        heading.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: 34)).click()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: offer)
+        waitForExpectations(timeout: 5)
+    }
+
+    /// The title bar's run button changes shape with the run: it starts the
+    /// default configuration, shows it running, and stops it again.
+    func testTitleBarRunButtonFollowsTheRun() {
+        let dashboard = app.descendants(matching: .any)["dashboard.container"]
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 10))
+        let run = app.descendants(matching: .any)["session.runButton"]
+        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        XCTAssertEqual(run.value as? String, "ready")
+        run.click()
+        let active = NSPredicate(format: "value == 'running' OR value == 'starting'")
+        expectation(for: active, evaluatedWith: run)
+        waitForExpectations(timeout: 10)
+        run.click()
+        let stopped = NSPredicate(format: "value == 'ready' OR value BEGINSWITH 'failed'")
+        expectation(for: stopped, evaluatedWith: run)
+        waitForExpectations(timeout: 15)
+    }
+
     func testUpdateChannelPersistsAcrossRelaunch() {
         func openAbout() {
             let settingsButton = app.descendants(matching: .any)["sidebar.settingsButton"]
@@ -161,6 +310,8 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 10), "Settings window did not open")
     }
 
+    /// The palette opens Extensions in the window it was opened from, and the
+    /// sections in the sidebar switch the page.
     func testExtensionsWindowOpensFromCommandPaletteAndNavigates() {
         app.typeKey("k", modifierFlags: .command)
         let search = app.textFields["palette.searchField"]
@@ -339,6 +490,18 @@ final class SmokeTests: XCTestCase {
 
         let popout = app.windows["Session"]
         XCTAssertTrue(popout.waitForExistence(timeout: 10), "Session popout window did not appear")
+        // The popped-out session carries the same title bar as in the main
+        // window, and its leading button really takes a click.
+        let bar = popout.descendants(matching: .any)["session.titleBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "The popout has no title bar")
+        let capture = XCTAttachment(screenshot: popout.screenshot())
+        capture.name = "Session-popout-title-bar"
+        capture.lifetime = .keepAlways
+        add(capture)
+        popout.descendants(matching: .any)["session.backButton"].click()
+        let closed = NSPredicate(format: "exists == false")
+        expectation(for: closed, evaluatedWith: popout)
+        waitForExpectations(timeout: 5)
     }
 
     func testDragSessionCreatesSplitPane() {

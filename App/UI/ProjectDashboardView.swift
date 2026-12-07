@@ -57,28 +57,15 @@ struct ProjectDashboardView: View {
     private var openTaskCount: Int { page.openTaskCount }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                if area == .tasks, hasTaskSources {
-                    ProjectTasksView(project: project, selection: $selection)
-                } else if area == .run {
-                    ProjectRunView(project: project)
-                } else if area == .tests {
-                    ProjectTestsView(project: project)
-                } else if area == .issues {
-                    ProjectIssuesView(project: project, selection: $selection)
-                } else {
-                    overviewContent
-                }
-            }
-            // Same 8pt above the header bar as a session's, so switching
-            // between the two screens does not shift the bar up and down.
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-            .padding(.top, 8)
-            .uncoilScrollers()
+        VStack(spacing: 0) {
+            header
+                // Above the page: macOS extends a scroll view up under the
+                // title bar, and drawn later it would sit over the bar and
+                // take every click meant for the tabs.
+                .zIndex(1)
+            pageContent
         }
+        .measureWidth { headerWidth = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dashboard.container")
         // Cheap and idempotent: it returns straight away while the snapshot is
@@ -99,6 +86,28 @@ struct ProjectDashboardView: View {
         }
     }
 
+    /// The page under the title bar, which scrolls while the bar stays.
+    private var pageContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if area == .tasks, hasTaskSources {
+                    ProjectTasksView(project: project, selection: $selection)
+                } else if area == .run {
+                    ProjectRunView(project: project)
+                } else if area == .tests {
+                    ProjectTestsView(project: project)
+                } else if area == .issues {
+                    ProjectIssuesView(project: project, selection: $selection)
+                } else {
+                    overviewContent
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .uncoilScrollers()
+        }
+    }
+
     private func refreshGit() async {
         await pages.refresh(project: project)
     }
@@ -116,12 +125,11 @@ struct ProjectDashboardView: View {
         }
         .padding(Self.tabTrackInset)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.panel).strokeBorder(Theme.border, lineWidth: 1)
-        )
         // Never compressed: the row keeps its intrinsic width, and when that no
         // longer fits it is the labels that go, not the layout.
         .fixedSize()
+        // A container, so each tab keeps its own identifier.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dashboard.areaPicker")
     }
 
@@ -169,8 +177,8 @@ struct ProjectDashboardView: View {
                     Circle().fill(Theme.ok).frame(width: 6, height: 6)
                 }
             }
-            .padding(.horizontal, tabsAreIconOnly ? 8 : 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, tabsAreIconOnly ? 8 : 10)
+            .padding(.vertical, 3)
             .background(
                 isOn ? Theme.panelActive : Color.clear,
                 in: RoundedRectangle(
@@ -413,67 +421,54 @@ struct ProjectDashboardView: View {
 
     // MARK: - Header
 
+    /// The project's title bar — the same bar a session has, so moving
+    /// between the two screens changes what is in the row, not the row.
     private var header: some View {
-        HStack(alignment: .center, spacing: headerWidth < 620 ? 8 : 12) {
-            ProjectIcon(project: project, size: 16)
-
-            VStack(alignment: .leading, spacing: 3) {
+        TitleBar(tint: project.accentColor, identifier: "dashboard.titleBar") {
+            HStack(spacing: Theme.Space.tight) {
+                ProjectIcon(project: project, size: 13)
                 Text(project.name)
-                    .font(Theme.mono(.title, .bold))
+                    .font(Theme.mono(.body, .semibold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                // The branch sits here now, under the name, rather than as a
-                // full badge among the controls on the right: it says where the
-                // project is, which is the same thing the name and the path
-                // say, and on the right it was competing with the tabs for the
-                // width that ran out.
-                HStack(spacing: 6) {
-                    if let branch = git.branch {
-                        BranchBadge(
-                            branch: branch,
-                            repoPath: project.rootPath,
-                            worktreeName: WorktreeNaming.name(
-                                forTreeAt: project.rootPath, projectRoot: project.rootPath),
-                            // A switch rewrites the whole working tree, so the
-                            // page's git snapshot, worktrees and file list are
-                            // all stale — and every session running in the
-                            // project root moves with it.
-                            onSwitched: { branch in
-                                pages.invalidate(project.id)
-                                Task { await pages.refresh(project: project) }
-                                announceSwitch(to: branch)
-                            },
-                            busyWarning: rootBusyWarning,
-                            isCompact: true
-                        )
-                    }
-                    if headerWidth >= 560 {
-                        Text(displayPath)
-                            .font(Theme.mono(.body))
-                            .foregroundStyle(Theme.textFaint)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
+                    .cappedWidth(TitleBarMetrics.maxTitleWidth)
             }
-            // The title is the one thing allowed to give way; every control to
-            // its right keeps its intrinsic size instead of being squeezed into
-            // a second line.
+            .padding(.leading, Theme.Space.hair)
+            .infoHelp("\(project.name)\n\(displayPath)")
             .layoutPriority(-1)
 
-            Spacer(minLength: 8)
+            if let branch = git.branch, headerWidth >= 560 {
+                Rectangle().fill(Theme.border).frame(width: 1, height: 14)
+                BranchBadge(
+                    branch: branch,
+                    repoPath: project.rootPath,
+                    worktreeName: WorktreeNaming.name(
+                        forTreeAt: project.rootPath, projectRoot: project.rootPath),
+                    // A switch rewrites the whole working tree, so the page's
+                    // git snapshot, worktrees and file list are all stale — and
+                    // every session running in the project root moves with it.
+                    onSwitched: { branch in
+                        pages.invalidate(project.id)
+                        Task { await pages.refresh(project: project) }
+                        announceSwitch(to: branch)
+                    },
+                    busyWarning: rootBusyWarning,
+                    isCompact: true
+                )
+                .titlebarHitTarget()
+            }
+
+            // The gap is still the window's title bar: it drags and zooms.
+            Spacer(minLength: Theme.Space.tight)
 
             areaTabs
+                .titlebarHitTarget()
 
-            // Right of the tabs: things done *to* the project rather than
-            // screens of it, so they sit past the row that switches between
-            // them. Its settings are here as well as in the sidebar's
-            // right-click menu and the menu bar — the same sheet, reached
-            // from the screen you are already on.
+            // Things done *to* the project rather than screens of it.
             HStack(spacing: 2) {
+                RunDefaultControl(project: project, onShowRunArea: { area = .run })
                 EditorOpenControl(directory: project.rootPath)
-
                 ControlButton(
                     iconName: "settings",
                     help: String(localized: "Project Settings (⌘I)"),
@@ -482,16 +477,8 @@ struct ProjectDashboardView: View {
                     Router.shared.go(to: .projectSettings(project.id))
                 }
             }
-                .padding(3)
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.panel)
-                        .strokeBorder(Theme.border, lineWidth: 1)
-                )
+            .titlebarHitTarget()
         }
-        .padding(14)
-        .panel()
-        .measureWidth { headerWidth = $0 }
     }
 
     /// Branch only. The change count moved out: it is already spelled out in

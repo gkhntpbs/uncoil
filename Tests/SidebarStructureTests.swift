@@ -88,3 +88,31 @@ final class ProjectRowClickTests: XCTestCase {
         )
     }
 }
+
+final class SidebarScopedFolderTests: XCTestCase {
+    func testOnlyFoldersAroundAProjectSurvive() {
+        let outer = ProjectFolder(name: "outer", sortIndex: 0)
+        let inner = ProjectFolder(name: "inner", sortIndex: 0, parentID: outer.id)
+        let empty = ProjectFolder(name: "empty", sortIndex: 1)
+        let project = UUID()
+        var structure = SidebarStructure()
+        structure.folders = [outer, inner, empty]
+        structure.rootItems = [.folder(outer.id), .folder(empty.id)]
+        structure.folderChildren = [outer.id: [.folder(inner.id)], inner.id: [.project(project)], empty.id: []]
+        structure.folderParent = [inner.id: outer.id]
+
+        let kept = structure.keepingOnlyFoldersWithProjects()
+        XCTAssertEqual(kept.rootItems, [.folder(outer.id)])
+        XCTAssertEqual(kept.folderChildren[outer.id], [.folder(inner.id)])
+        XCTAssertEqual(Set(kept.folders.map(\.id)), [outer.id, inner.id])
+    }
+
+    func testNoProjectsLeavesNoFolders() {
+        let folder = ProjectFolder(name: "a", sortIndex: 0)
+        var structure = SidebarStructure()
+        structure.folders = [folder]
+        structure.rootItems = [.folder(folder.id)]
+        structure.folderChildren = [folder.id: []]
+        XCTAssertTrue(structure.keepingOnlyFoldersWithProjects().rootItems.isEmpty)
+    }
+}

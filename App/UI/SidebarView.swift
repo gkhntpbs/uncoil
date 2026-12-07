@@ -15,6 +15,11 @@ struct SidebarView: View {
     let openProject: (UUID) -> Void
     /// Opens the command palette — what the pinned search field is for.
     var onOpenPalette: () -> Void = {}
+    /// Home, or the pinned page shown instead; the list below the tiles
+    /// follows it.
+    @ObservedObject var navigation: ShellNavigation
+    /// A pinned page's own sections, drawn in place of the project tree.
+    var pageSidebar: (SidebarPinnedPrefs.Page) -> AnyView = { _ in AnyView(EmptyView()) }
     @AppStorage("sidebarVisible") private var sidebarVisible = true
     @Environment(\.openWindow) private var openWindow
 
@@ -71,9 +76,12 @@ struct SidebarView: View {
         projectStore.visibleProjects.filter { !scope.contains($0.id) }
     }
 
+    /// A window with none of its own projects: what to do next, then the
+    /// projects other windows hold, as rows like the list's own — scrolling
+    /// when there are many, rather than running off the bottom.
     @ViewBuilder
     private var emptySidebar: some View {
-        VStack(spacing: Theme.Space.snug) {
+        VStack(alignment: .leading, spacing: Theme.Space.snug) {
             VStack(spacing: Theme.Space.hair) {
                 Text(projectStore.projects.isEmpty ? "No projects yet" : "No projects in this window")
                     .font(Theme.ui(.body))
@@ -81,32 +89,34 @@ struct SidebarView: View {
                 Button("Add a Project") { showFolderPicker = true }
                     .buttonStyle(GhostButtonStyle())
             }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Theme.Space.roomy)
+
             if !elsewhere.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Open one you already have")
-                        .font(Theme.ui(.small))
-                        .foregroundStyle(Theme.textFaint)
-                        .padding(.bottom, 2)
-                    ForEach(elsewhere) { project in
-                        Button {
-                            openProject(project.id)
-                            selection = .project(project.id)
-                        } label: {
-                            Text(project.name)
-                                .font(Theme.mono(.body))
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                Text("OPEN ONE YOU ALREADY HAVE")
+                    .font(Theme.mono(.small, .semibold))
+                    .foregroundStyle(Theme.textFaint)
+                    .padding(.horizontal, SidebarIndent.outer + Theme.Space.tight)
+                    .padding(.top, Theme.Space.tight)
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(elsewhere) { project in
+                            ElsewhereProjectRow(project: project) {
+                                openProject(project.id)
+                                selection = .project(project.id)
+                            }
                         }
-                        .buttonStyle(GhostButtonStyle())
-                        .accessibilityIdentifier("sidebar.openExisting.\(project.name)")
                     }
+                    .padding(.horizontal, SidebarIndent.outer)
+                    .padding(.bottom, Theme.Space.tight)
+                    // Each row keeps its own identifier rather than lending a
+                    // lone one to the scroll view around it.
+                    .accessibilityElement(children: .contain)
+                    .uncoilScrollers()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// How far the window's own title bar reaches into the content.
@@ -139,12 +149,84 @@ struct SidebarView: View {
         openWindow(.settings)
     }
 
+    private func openPinned(_ page: SidebarPinnedPrefs.Page) {
+        navigation.open(page)
+    }
+
+    private func customizePinned() {
+        Router.shared.go(to: .settings(pane: SettingsView.Pane.sidebarPages.id))
+        openWindow(.settings)
+    }
+
     private func openAttentionItem(_ item: AttentionItem) {
         if let sessionID = item.sessionID {
             selectedSessionIDs.removeAll()
             selection = .session(sessionID)
         } else if let projectID = item.projectID {
             selection = .project(projectID)
+        }
+    }
+
+    /// Home's sidebar: the project tree and what acts on it.
+    private var projectList: some View {
+        VStack(spacing: 0) {
+                SidebarOutline(
+                    selection: $selection,
+                    selectedSessionIDs: $selectedSessionIDs,
+                    isMultiSelecting: isMultiSelecting,
+                    scope: scope,
+                    actions: SidebarRowActions(
+                        openSessionWindow: { openWindow(.session, value: $0) },
+                        customizeProject: { Router.shared.go(to: .projectSettings($0.id)) },
+                        applyBlueprint: { blueprintProject = $0 },
+                        importSessions: { importingProject = $0 },
+                        createGroup: {
+                            groupName = ""
+                            groupingProject = $0
+                        },
+                        renameGroup: {
+                            renameValue = $0.name
+                            renamingGroup = $0
+                        },
+                        renameSession: {
+                            renameValue = $0.displayTitle
+                            renamingSession = $0
+                        },
+                        confirmDeleteSession: { deletingSession = $0 },
+                        addProject: { showFolderPicker = true },
+                        newScratchSession: { provider in
+                            let record = projectStore.createScratchSession(
+                                provider: provider,
+                                accountID: settings.defaultAccount(for: provider)?.id
+                            )
+                            // A one-off session makes the Scratch workspace, which
+                            // has to be in this window or its own session would
+                            // open onto a sidebar with no row for it.
+                            openProject(record.projectID)
+                            selection = .session(record.id)
+                        },
+                        closeScratch: { confirmingScratchClose = true },
+                        createProjectFolder: { newProjectFolder() },
+                        editProjectFolder: { editingFolder = $0 },
+                        createSubfolder: { parent in
+                            let count = projectStore.sidebarChildren(of: parent).count
+                            editingFolder = ProjectFolder(name: "", sortIndex: Double(count), parentID: parent)
+                        },
+                        confirmDeleteSelection: { showBulkDelete = true }
+                    )
+                )
+                .overlay(alignment: .top) {
+                    if scope.filter(projectStore.projects).isEmpty {
+                        emptySidebar
+                    }
+                }
+
+                if !selectedSessionIDs.isEmpty {
+                    batchActions
+                }
+
+                ProviderNoticeBanner()
+                OnboardingResumeRow()
         }
     }
 
@@ -159,79 +241,37 @@ struct SidebarView: View {
 
             // Pinned: the project tree scrolls under it, it does not move.
             SidebarPinnedPages(
+                activePage: navigation.page,
                 onOpenPalette: onOpenPalette,
-                onOpenAttention: { openAttentionItem($0) },
-                onExtensions: { openWindow(.extensions) },
-                onSettings: { openSettings() },
-                settingsHelp: settingsHelp,
-                settingsBadgeCount: settingsBadgeCount,
-                settingsBadgeLabel: settingsBadgeLabel
+                onOpen: openPinned,
+                onCustomize: customizePinned
             )
-            .padding(.top, Theme.Space.hair)
-            .padding(.bottom, Theme.Space.snug)
 
-            SidebarOutline(
-                selection: $selection,
-                selectedSessionIDs: $selectedSessionIDs,
-                isMultiSelecting: isMultiSelecting,
-                scope: scope,
-                actions: SidebarRowActions(
-                    openSessionWindow: { openWindow(.session, value: $0) },
-                    customizeProject: { Router.shared.go(to: .projectSettings($0.id)) },
-                    applyBlueprint: { blueprintProject = $0 },
-                    importSessions: { importingProject = $0 },
-                    createGroup: {
-                        groupName = ""
-                        groupingProject = $0
-                    },
-                    renameGroup: {
-                        renameValue = $0.name
-                        renamingGroup = $0
-                    },
-                    renameSession: {
-                        renameValue = $0.displayTitle
-                        renamingSession = $0
-                    },
-                    confirmDeleteSession: { deletingSession = $0 },
-                    addProject: { showFolderPicker = true },
-                    newScratchSession: { provider in
-                        let record = projectStore.createScratchSession(
-                            provider: provider,
-                            accountID: settings.defaultAccount(for: provider)?.id
-                        )
-                        // A one-off session makes the Scratch workspace, which
-                        // has to be in this window or its own session would
-                        // open onto a sidebar with no row for it.
-                        openProject(record.projectID)
-                        selection = .session(record.id)
-                    },
-                    closeScratch: { confirmingScratchClose = true },
-                    createProjectFolder: { newProjectFolder() },
-                    editProjectFolder: { editingFolder = $0 },
-                    createSubfolder: { parent in
-                        let count = projectStore.sidebarChildren(of: parent).count
-                        editingFolder = ProjectFolder(name: "", sortIndex: Double(count), parentID: parent)
-                    },
-                    confirmDeleteSelection: { showBulkDelete = true }
-                )
-            )
-            .overlay(alignment: .top) {
-                if scope.filter(projectStore.projects).isEmpty {
-                    emptySidebar
+            ZStack(alignment: .top) {
+                if let page = navigation.page {
+                    pageSidebar(page)
+                        .id(page)
+                        .padding(.top, Theme.Space.hair)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .transition(ShellNavigation.pageTransition)
+                } else {
+                    projectList
+                        .transition(ShellNavigation.homeTransition)
                 }
             }
+            .frame(maxHeight: .infinity)
+            .clipped()
 
-            if !selectedSessionIDs.isEmpty {
-                batchActions
-            }
-
-            ProviderNoticeBanner()
-            OnboardingResumeRow()
 
             SidebarFooterBar(
+                settingsHelp: settingsHelp,
+                settingsBadgeCount: settingsBadgeCount,
+                settingsBadgeLabel: settingsBadgeLabel,
                 isMultiSelecting: isMultiSelecting,
+                onSettings: { openSettings() },
                 onAddProject: { showFolderPicker = true },
                 onNewFolder: { newProjectFolder() },
+                onOpenAttention: { openAttentionItem($0) },
                 onToggleMultiSelect: {
                     withAnimation(Theme.Motion.standard) {
                         isMultiSelecting.toggle()
@@ -455,8 +495,17 @@ private extension View {
 /// project and its sessions read as one flat list. Depth now buys both an indent
 /// and a hairline that ties a child to the row it belongs to.
 enum SidebarIndent {
-    /// Inset of the whole list from the sidebar's edge.
+    /// Inset of everything in the sidebar from its edges — the list's rows
+    /// and the pinned tiles above them alike, so their edges line up.
     static let outer: CGFloat = 8
+    /// Corner of every sidebar surface: a row's highlight, a pinned tile, the
+    /// search field. One value, so the list and the tiles read as one sidebar
+    /// rather than two kinds of control. They are standalone surfaces on the
+    /// sidebar's background, so they take the panel step.
+    static let radius: CGFloat = Theme.Radius.panel
+    /// Half of a row's leading glyph — where the hairline tying a row to its
+    /// parent sits, so it drops from the middle of the parent's icon.
+    static let glyphCentre: CGFloat = 7
     /// Content inset per depth, measured from the cell's leading edge.
     ///
     /// A project sits close to the edge: indentation exists to show what belongs
@@ -468,7 +517,7 @@ enum SidebarIndent {
     /// Where the connecting hairlines sit for a row at this depth. A session
     /// inside a group gets two: its project's and its group's.
     static func rails(depth: Int) -> [CGFloat] {
-        (0..<max(0, depth)).map { 11 + CGFloat($0) * 12 }
+        (0..<max(0, depth)).map { outer + leading(depth: $0) + glyphCentre }
     }
 }
 
@@ -523,21 +572,28 @@ struct PinMark: View {
 /// end of the spacer, and only when the spacer is wide enough to hold it, so
 /// at a narrow sidebar it gives way instead of pushing or clipping a button —
 /// every button sits exactly where it would without it.
-/// What the sidebar does to its own list: add to it, select in it, fold it.
-/// The pages it leads to — settings, attention — are pinned at the top.
 struct SidebarFooterBar<Status: View>: View {
+    let settingsHelp: String
+    let settingsBadgeCount: Int
+    let settingsBadgeLabel: String
     let isMultiSelecting: Bool
+    let onSettings: () -> Void
     let onAddProject: () -> Void
     let onNewFolder: () -> Void
+    let onOpenAttention: (AttentionItem) -> Void
     let onToggleMultiSelect: () -> Void
     @ViewBuilder let status: () -> Status
 
     var body: some View {
         HStack(spacing: 2) {
+            RailButton(iconName: "settings", help: settingsHelp, action: onSettings)
+                .countBadge(settingsBadgeCount, label: settingsBadgeLabel)
+                .accessibilityIdentifier("sidebar.settingsButton")
             RailButton(iconName: "plus", help: String(localized: "Add a project"), action: onAddProject)
                 .accessibilityIdentifier("sidebar.addProjectButton")
             RailButton(iconName: "folder-plus", help: String(localized: "New Project Folder"), action: onNewFolder)
                 .accessibilityIdentifier("sidebar.addProjectFolderButton")
+            AttentionRailButton(onOpen: onOpenAttention)
             Spacer()
                 .overlay(alignment: .trailing) {
                     ViewThatFits(in: .horizontal) {
@@ -560,7 +616,7 @@ struct SidebarFooterBar<Status: View>: View {
     }
 }
 
-private struct RailButton: View {
+struct RailButton: View {
     let iconName: String
     var help: String = ""
     /// Drawn as engaged — the multi-select toggle is the one rail button that
@@ -595,25 +651,123 @@ private struct RailButton: View {
 /// there is not: a control that hides a surface cannot be the first casualty of
 /// hiding it, or there is no way back except the menu bar.
 struct WindowControlsCluster: View {
+    var navigation: ShellNavigation? = nil
+    var settings: SettingsStore? = nil
     var onOpenPalette: () -> Void
+    /// How many buttons are showing, so the title-bar accessory can fit them.
+    var onButtonCount: (Int) -> Void = { _ in }
     @AppStorage("sidebarVisible") private var sidebarVisible = true
 
     var body: some View {
-        HStack(spacing: 2) {
-            RailButton(
-                iconName: "layout-sidebar",
-                help: sidebarVisible ? String(localized: "Hide the sidebar") : String(localized: "Show the sidebar")
-            ) {
-                withAnimation(Theme.Motion.standard) {
-                    sidebarVisible.toggle()
+        if let navigation, let settings {
+            Cluster(
+                navigation: navigation,
+                settings: settings,
+                sidebarVisible: $sidebarVisible,
+                onOpenPalette: onOpenPalette,
+                onButtonCount: onButtonCount
+            )
+        } else {
+            HStack(spacing: 2) {
+                SidebarToggleButton(sidebarVisible: $sidebarVisible)
+                PaletteButton(action: onOpenPalette)
+            }
+        }
+    }
+
+    /// Only the buttons that do something nothing else on screen does: Home
+    /// away from home, and search while the sidebar's own search field is
+    /// out of sight.
+    private struct Cluster: View {
+        @ObservedObject var navigation: ShellNavigation
+        @ObservedObject var settings: SettingsStore
+        @Binding var sidebarVisible: Bool
+        let onOpenPalette: () -> Void
+        let onButtonCount: (Int) -> Void
+
+        private var showsHome: Bool { !navigation.isHome }
+        private var showsSearch: Bool {
+            !(sidebarVisible && settings.sidebarPinned.showsSearch)
+        }
+        private var count: Int { 1 + (showsHome ? 1 : 0) + (showsSearch ? 1 : 0) }
+
+        var body: some View {
+            HStack(spacing: 2) {
+                SidebarToggleButton(sidebarVisible: $sidebarVisible)
+                if showsHome {
+                    ShellHomeButton(navigation: navigation)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+                if showsSearch {
+                    PaletteButton(action: onOpenPalette)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
             }
-            .accessibilityIdentifier("sidebar.toggleButton")
-            RailButton(iconName: "search", help: String(localized: "Open the command palette (⌘K)")) {
-                onOpenPalette()
-            }
-            .accessibilityIdentifier("sidebar.paletteButton")
+            .animation(Theme.Motion.quick, value: count)
+            .onAppear { onButtonCount(count) }
+            .onChange(of: count) { onButtonCount($0) }
         }
+    }
+}
+
+private struct SidebarToggleButton: View {
+    @Binding var sidebarVisible: Bool
+
+    var body: some View {
+        RailButton(
+            iconName: "layout-sidebar",
+            help: sidebarVisible ? String(localized: "Hide the sidebar") : String(localized: "Show the sidebar")
+        ) {
+            withAnimation(Theme.Motion.standard) {
+                sidebarVisible.toggle()
+            }
+        }
+        .accessibilityIdentifier("sidebar.toggleButton")
+    }
+}
+
+private struct PaletteButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        RailButton(iconName: "search", help: String(localized: "Open the command palette (⌘K)"), action: action)
+            .accessibilityIdentifier("sidebar.paletteButton")
+    }
+}
+
+/// A project another window holds, offered in an empty one: drawn like a
+/// project row, so it reads as "this list, from over there".
+private struct ElsewhereProjectRow: View {
+    let project: Project
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Space.tight) {
+                ProjectIcon(project: project, size: 13)
+                    .frame(width: 16)
+                Text(project.name)
+                    .font(Theme.mono(.body))
+                    .foregroundStyle(hovering ? Theme.text : Theme.textDim)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if hovering {
+                    TablerIcon(name: "plus", size: 11, color: Theme.textDim)
+                }
+            }
+            .padding(.horizontal, Theme.Space.tight)
+            .frame(height: 30)
+            .background(
+                hovering ? Theme.panelHover : .clear,
+                in: RoundedRectangle(cornerRadius: SidebarIndent.radius)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: SidebarIndent.radius))
+        }
+        .buttonStyle(.pressable)
+        .onHover { hovering = $0 }
+        .infoHelp(String(localized: "Open \(project.name) in this window"))
+        .accessibilityIdentifier("sidebar.openExisting.\(project.name)")
     }
 }
 
@@ -718,10 +872,10 @@ struct ProjectRowView: View {
             }
             .background(
                 isProjectSelected ? Theme.highlightMuted : (hovering ? Theme.panelHover : .clear),
-                in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                in: RoundedRectangle(cornerRadius: SidebarIndent.radius)
             )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.chip))
-            .padding(.horizontal, 8)
+            .contentShape(RoundedRectangle(cornerRadius: SidebarIndent.radius))
+            .padding(.horizontal, SidebarIndent.outer)
             // Sections used to be separated by the stack's own padding; as
             // outline rows they carry the gap themselves.
             .padding(.top, isFirst ? 0 : 6)
@@ -787,6 +941,7 @@ struct SessionGroupRowView: View {
     let actions: SidebarRowActions
     @EnvironmentObject private var projectStore: ProjectStore
     @ObservedObject private var collapsedGroups = CollapsedGroups.shared
+    @State private var hovering = false
 
     private var group: SessionGroup? {
         projectStore.sessionGroups.first { $0.id == groupID }
@@ -827,10 +982,11 @@ struct SessionGroupRowView: View {
             .padding(.trailing, 10)
             .padding(.vertical, 6)
             .background(
-                isSelected ? Theme.highlightMuted : Theme.panel.opacity(0.45),
-                in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                isSelected ? Theme.highlightMuted : (hovering ? Theme.panelHover : .clear),
+                in: RoundedRectangle(cornerRadius: SidebarIndent.radius)
             )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.chip))
+            .contentShape(RoundedRectangle(cornerRadius: SidebarIndent.radius))
+            .onHover { hovering = $0 }
             .padding(.horizontal, SidebarIndent.outer)
             .overlay(alignment: .leading) { IndentRails(depth: 1) }
             .accessibilityElement(children: .contain)
@@ -1068,10 +1224,10 @@ struct SessionRowView: View {
             // selected row hard to find at a glance.
             .background(
                 isSelected ? Theme.highlightMuted : (hovering ? Theme.panelHover : .clear),
-                in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                in: RoundedRectangle(cornerRadius: SidebarIndent.radius)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                RoundedRectangle(cornerRadius: SidebarIndent.radius)
                     .strokeBorder(isSelected ? Theme.highlightBorder : .clear, lineWidth: 1)
             )
             // A session that stopped to ask something has to be findable
@@ -1086,7 +1242,7 @@ struct SessionRowView: View {
                 occurredAt: sessionStore.attentionLedger.entry(sessionID).occurredAt,
                 leadingInset: SidebarIndent.leading(depth: depth)
             )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.chip))
+            .contentShape(RoundedRectangle(cornerRadius: SidebarIndent.radius))
             .padding(.horizontal, SidebarIndent.outer)
             .overlay(alignment: .leading) { IndentRails(depth: depth) }
             .onHover { hovering = $0 }

@@ -185,16 +185,9 @@ private struct AttentionRow: View {
     }
 }
 
-/// The bell that opens the Attention Center, with an unread mark: a small
-/// glyph in a rail, or a pinned tile at the top of the sidebar.
+/// Sidebar rail bell with an unread badge; opens the Attention Center.
 struct AttentionRailButton: View {
-    enum Style {
-        case rail
-        case tile
-    }
-
     let onOpen: (AttentionItem) -> Void
-    var style: Style = .rail
     @ObservedObject private var store = AttentionStore.shared
     @ObservedObject private var motion = AttentionMotion.shared
     @State private var showPanel = false
@@ -204,24 +197,19 @@ struct AttentionRailButton: View {
         Button {
             showPanel = true
         } label: {
-            switch style {
-            case .rail:
-                ZStack(alignment: .topTrailing) {
-                    bell(size: 12)
-                        .frame(width: 20, height: 20)
-                        .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
-                    unreadMark
+            ZStack(alignment: .topTrailing) {
+                TablerIcon(
+                    name: store.items.isEmpty ? "bell" : "bell-ringing",
+                    size: 12,
+                    color: badgeColor ?? (hovering ? Theme.text : Theme.textDim)
+                )
+                .frame(width: 20, height: 20)
+                .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+                if store.unreadCount > 0 {
+                    Circle()
+                        .fill(badgeColor ?? Theme.highlight)
+                        .frame(width: 6, height: 6)
                         .offset(x: -2, y: 2)
-                }
-            case .tile:
-                PinnedTileSurface(hovering: hovering) {
-                    bell(size: 17)
-                }
-                .overlay(alignment: .topTrailing) {
-                    // Inset by the same amount from both edges, so the mark
-                    // sits on the tile's corner curve rather than off it.
-                    unreadMark
-                        .padding(Theme.Space.tight)
                 }
             }
         }
@@ -242,23 +230,6 @@ struct AttentionRailButton: View {
             .sweepScrollers()
         }
         .dismissWithTransientPopups($showPanel)
-    }
-
-    private func bell(size: CGFloat) -> some View {
-        TablerIcon(
-            name: store.items.isEmpty ? "bell" : "bell-ringing",
-            size: size,
-            color: badgeColor ?? (hovering ? Theme.text : Theme.textDim)
-        )
-    }
-
-    @ViewBuilder
-    private var unreadMark: some View {
-        if store.unreadCount > 0 {
-            Circle()
-                .fill(badgeColor ?? Theme.highlight)
-                .frame(width: 6, height: 6)
-        }
     }
 
     private var badgeColor: Color? {
