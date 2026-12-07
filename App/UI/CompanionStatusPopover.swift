@@ -414,8 +414,12 @@ struct CompanionStatusPopover: View {
             )
             .accessibilityHint(String(localized: "Opens the Watch & iPhone settings"))
         }
-        .padding(6)
+        .padding(Self.actionListInset)
     }
+
+    /// Between the popover's edge and the action rows. The last row sits in
+    /// the popover's bottom corners, so its fill derives its radius from it.
+    fileprivate static let actionListInset: CGFloat = 6
 }
 
 // MARK: - Device card
@@ -642,7 +646,9 @@ private struct CompanionPopoverActionRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 hovering && enabled ? Theme.panelHover : .clear,
-                in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                in: RoundedRectangle(cornerRadius: Theme.Radius.concentric(
+                    Theme.Radius.sheet, inset: CompanionStatusPopover.actionListInset
+                ))
             )
             .contentShape(Rectangle())
         }

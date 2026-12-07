@@ -756,7 +756,7 @@ struct ChatStatusGlyph: View {
             .foregroundStyle(color)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
     }
 }
 

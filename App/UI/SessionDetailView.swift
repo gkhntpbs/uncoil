@@ -35,12 +35,10 @@ struct SessionDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+                // Edge to edge, in the window's title-bar row: the bar is the
+                // title bar, so it takes no margin of its own.
                 header
-                    .padding(.horizontal, 16)
-                    // Tighter than the sides: the bar sits under the title bar,
-                    // and the window's own chrome already supplies the air.
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, Theme.Space.tight)
 
                 if let approval = sessionStore.codexApprovals[record.id] {
                     ApprovalPanel(
@@ -129,7 +127,7 @@ struct SessionDetailView: View {
     // MARK: - Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             SessionHeaderBar(
                 record: record,
                 project: project,
@@ -140,6 +138,8 @@ struct SessionDetailView: View {
                 onOpenProject: { selection = .project(project.id) }
             )
             ProviderSessionNotice(record: record)
+                .padding(.horizontal, 16)
+                .padding(.top, Theme.Space.tight)
         }
     }
 
@@ -218,9 +218,7 @@ struct SplitSessionPane: View {
                 onLeading: onClose,
                 onRestart: { restart() }
             )
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
+            .padding(.bottom, Theme.Space.tight)
 
             SessionSurfaceView(
                 record: record,

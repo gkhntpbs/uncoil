@@ -179,7 +179,9 @@ struct ExtensionSearchResults: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .hoverRow()
+                            // Flush inside the list panel: only its 1pt
+                            // border lies between the two edges.
+                            .hoverRow(radius: Theme.Radius.concentric(Theme.Radius.panel, inset: 1))
                             .accessibilityIdentifier("extensions.search.result.\(row.id)")
                             if index != group.rows.count - 1 {
                                 Divider().overlay(Theme.border)

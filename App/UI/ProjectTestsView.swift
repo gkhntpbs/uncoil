@@ -27,7 +27,7 @@ struct ProjectTestsView: View {
                     .foregroundStyle(Theme.textDim)
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .panel(radius: 8)
+                    .panel()
             }
             ForEach(problems, id: \.self) { problem in
                 Text(problem)

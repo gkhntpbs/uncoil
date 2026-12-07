@@ -43,6 +43,14 @@ struct ProjectDashboardView: View {
     /// Below this the tabs keep their icons and lose their words — the labels
     /// are what wrapped onto a second line in a narrow window.
     private var tabsAreIconOnly: Bool { headerWidth < 720 }
+    /// Padding between the tab track's edge and its tabs; the selected tab's
+    /// fill derives its corners from it.
+    private static let tabTrackInset: CGFloat = 3
+    /// Padding between a panel's edge and the rows listed in it; the rows'
+    /// hover fills derive their corners from it.
+    fileprivate static let listInset: CGFloat = 6
+    /// A row's hover fill, concentric with the panel around it.
+    fileprivate static let rowRadius = Theme.Radius.concentric(Theme.Radius.panel, inset: listInset)
     /// Whether the project has any task source on disk; without one the Tasks
     /// tab is not offered at all, instead of opening onto an empty state.
     private var hasTaskSources: Bool { page.hasTaskSources }
@@ -106,7 +114,7 @@ struct ProjectDashboardView: View {
                 areaTab(candidate)
             }
         }
-        .padding(3)
+        .padding(Self.tabTrackInset)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.panel).strokeBorder(Theme.border, lineWidth: 1)
@@ -165,7 +173,8 @@ struct ProjectDashboardView: View {
             .padding(.vertical, 6)
             .background(
                 isOn ? Theme.panelActive : Color.clear,
-                in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                in: RoundedRectangle(
+                    cornerRadius: Theme.Radius.concentric(Theme.Radius.panel, inset: Self.tabTrackInset))
             )
             .contentShape(Rectangle())
         }
@@ -328,7 +337,7 @@ struct ProjectDashboardView: View {
                         PullRequestRow(pullRequest: pr)
                     }
                 }
-                .padding(6)
+                .padding(Self.listInset)
             }
         }
         .panel()
@@ -345,7 +354,7 @@ struct ProjectDashboardView: View {
                     WorktreeRow(worktree: worktree, project: project, selection: $selection)
                 }
             }
-            .padding(6)
+            .padding(Self.listInset)
 
             Divider().overlay(Theme.border)
 
@@ -530,8 +539,8 @@ struct ProjectDashboardView: View {
                 ) {
                     AgentLauncherStrip(project: project, selection: $selection, chrome: .card)
                 }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 6)
+                .padding(.horizontal, Self.listInset)
+                .padding(.bottom, Self.listInset)
             } else {
                 LazyVStack(spacing: 1) {
                     ForEach(records) { record in
@@ -540,7 +549,7 @@ struct ProjectDashboardView: View {
                         }
                     }
                 }
-                .padding(6)
+                .padding(Self.listInset)
             }
 
             // Closed sessions fold into the same card: they are history, and a
@@ -583,8 +592,8 @@ struct ProjectDashboardView: View {
                             .padding(8)
                         }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, Self.listInset)
+                    .padding(.bottom, Self.listInset)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("dashboard.sessionHistory")
                 }
@@ -900,7 +909,7 @@ private struct SessionCard: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
+            .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: ProjectDashboardView.rowRadius))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("dashboard.session.\(record.title)")
@@ -946,7 +955,7 @@ private struct PullRequestRow: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
+            .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: ProjectDashboardView.rowRadius))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -985,7 +994,7 @@ private struct WorktreeRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
+        .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: ProjectDashboardView.rowRadius))
         .onHover { value in
             withAnimation(Theme.Motion.quick) { hovering = value }
         }
@@ -1077,9 +1086,10 @@ struct DashboardEmptyState<Actions: View>: View {
         .padding(.vertical, 22)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
-        .background(Theme.bg.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
+        // Only shown inside the sessions panel, at the same inset as its rows.
+        .background(Theme.bg.opacity(0.5), in: RoundedRectangle(cornerRadius: ProjectDashboardView.rowRadius))
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.panel)
+            RoundedRectangle(cornerRadius: ProjectDashboardView.rowRadius)
                 .strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
         )
         .accessibilityElement(children: .contain)

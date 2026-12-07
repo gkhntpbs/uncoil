@@ -81,255 +81,48 @@ struct SessionHeaderBar: View {
         )
     }
 
+    /// The bar is the window's title-bar row: exactly as tall, so everything
+    /// in it shares a centre line with the traffic lights.
+    static let height: CGFloat = SidebarView.titlebarClearance
+
+    @Environment(\.titlebarLeadingInset) private var leadingInset
+
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Button(action: onLeading) {
-                Image(systemName: leadingIcon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textDim)
-                    .frame(width: 22, height: 22)
-                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.chip)
-                            .strokeBorder(Theme.border, lineWidth: 1)
-                    )
-            }
-            .buttonStyle(.pressable)
-            .accessibilityIdentifier("session.backButton")
-            .infoHelp(leadingHelp)
-
-            ProviderMark(provider: record.provider, size: 17)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(record.provider.displayName)
-                        .font(Theme.mono(.large, .bold))
-                        .foregroundStyle(Theme.text)
-                    Text(titles.title(for: record))
-                            .infoHelp(titles.title(for: record))
-                            .task(id: "\(record.title)|\(record.providerSessionID ?? "")|\(record.accountID?.uuidString ?? "")") { await titles.resolve(record, project: project, settings: settings) }
-                        .font(Theme.mono(.large))
-                        .foregroundStyle(Theme.textDim)
-                        .lineLimit(1)
-                    // Model and effort: reference, not status. Parenthesised,
-                    // small and faint so it reads as an aside to the name
-                    // rather than competing with the state capsule opposite.
-                    if let runtime = runtimeInfo.summary {
-                        Text("(\(runtime))")
-                            .font(Theme.mono(.small))
-                            .foregroundStyle(Theme.textFaint)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .infoHelp(runtimeInfo.help ?? runtime)
-                            .accessibilityIdentifier("session.runtimeInfo")
-                            .accessibilityValue(runtime)
-                    }
-                }
-                HStack(spacing: 6) {
-                    // The account was printed here and nothing else: multiple
-                    // logins could be entered but never chosen between. It is
-                    // a menu now, and what it can and cannot do mid-session is
-                    // said out loud rather than left to be discovered.
-                    if record.provider.isAgent, !accountChoices.isEmpty {
-                        Menu {
-                            ForEach(accountChoices) { choice in
-                                Button {
-                                    chooseAccount(choice.id)
-                                } label: {
-                                    if choice.id == record.accountID {
-                                        Label(choice.displayName, systemImage: "checkmark")
-                                    } else {
-                                        Text(choice.displayName)
-                                    }
-                                }
-                            }
-                        } label: {
-                            Text(account?.displayName ?? String(localized: "No account"))
-                                .font(Theme.mono(.body))
-                                .foregroundStyle(record.provider.color.opacity(0.9))
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help(String(
-                            localized: "Which login this session runs under. The config directory is handed to the agent when it starts, so switching applies from the next start."
-                        ))
-                        .accessibilityIdentifier("session.accountMenu")
-                        Text("·")
-                            .foregroundStyle(Theme.textFaint)
-                    } else if let account {
-                        Text(account.displayName)
-                            .font(Theme.mono(.body))
-                            .foregroundStyle(record.provider.color.opacity(0.9))
-                        Text("·")
-                            .foregroundStyle(Theme.textFaint)
-                    }
-                    // Beside the account and not anywhere else: a limit belongs
-                    // to the login, not to the session, and two sessions on two
-                    // accounts have two different answers.
-                    //
-                    // Shown whether or not a profile exists. Most people never
-                    // make one — they log into Claude the ordinary way and use
-                    // the provider's own default — and hanging the chip off the
-                    // profile list meant the usual case was the one that never
-                    // saw it. `nil` is that account, and the layer already
-                    // models it as such.
-                    if record.provider.isAgent {
-                        UsageChip(
-                            provider: record.provider,
-                            account: account,
-                            isWorking: status.isWorking,
-                            session: record,
-                            onRequestHandoff: { handoff = $0 }
-                        )
-                        Text("·")
-                            .foregroundStyle(Theme.textFaint)
-                    }
-                    Text(displayPath)
-                        .font(Theme.mono(.body))
-                        .foregroundStyle(Theme.textFaint)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    // Which branch the work is landing on. A session often runs
-                    // in a worktree, so the project's branch is not an answer.
-                    // Inline here rather than chipped: this line is metadata,
-                    // and a bordered box on it would outweigh the title above.
-                    if let branch {
-                        Text("·")
-                            .foregroundStyle(Theme.textFaint)
-                        // Switchable, like the project header's chip: the tree
-                        // the session is in is the one that moves, which for a
-                        // task session is its worktree and not the project.
-                        BranchMenuButton(
-                            repoPath: workingDirectory,
-                            current: branch,
-                            // Re-read at once rather than waiting out the 15s
-                            // poll; blanking the chip would make it disappear
-                            // for the whole gap.
-                            onSwitched: { announceSwitch(to: $0) },
-                            busyWarning: busyWarning
-                        ) {
-                            HStack(spacing: 3) {
-                                TablerIcon(name: "git-branch", size: 10, color: Theme.textFaint)
-                                Text(branch)
-                                    .font(Theme.mono(.body, .medium))
-                                    .foregroundStyle(Theme.textDim)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                // Which tree that branch is checked out in: a
-                                // task session runs in a worktree, and the
-                                // branch alone does not say which.
-                                Text("· \(treeName)")
-                                    .font(Theme.mono(.body))
-                                    .foregroundStyle(Theme.textFaint)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                        }
-                        .fixedSize()
-                        .help("\(branch) in \(treeName) — click to switch")
-                    }
-                }
+        HStack(spacing: Theme.Space.tight) {
+            leadingButton
+            identity
+                .layoutPriority(2)
+            // What runs it and where: the first thing to give way when the
+            // window narrows, one piece at a time, so the title and the
+            // status never have to.
+            ViewThatFits(in: .horizontal) {
+                metadata(showsTree: true)
+                metadata(showsTree: false)
+                metadata(showsTree: false, showsBranch: false)
+                metadata(showsTree: false, showsBranch: false, showsAccount: false)
+                Color.clear.frame(width: 0, height: 0)
             }
             .layoutPriority(1)
 
-            Spacer(minLength: 8)
+            // The gap is the part of the bar that is still a title bar: it
+            // moves the window and double-clicks to zoom.
+            Spacer(minLength: Theme.Space.tight)
 
-            // A terminal session has no agent, so it has no agent status and
-            // no control plane: the MCP binary is never handed to it, and a
-            // badge reporting on one it does not have was reporting on nothing.
-            if record.provider.isAgent {
-                // The detail is whatever the agent last said it was doing, and
-                // that can be a whole sentence. Capped and truncated so it
-                // never shoves the title, path and controls aside; the full
-                // text is on hover.
-                let statusText = sessionStore.detail(of: record.id) ?? status.label
-                HStack(spacing: 7) {
-                    StatusOrb(status: status, size: 13)
-                    // Only the text is capped: the capsule keeps its own size
-                    // (`fixedSize` below, as it always had), and a long detail
-                    // truncates at 240pt instead of pushing the header apart.
-                    Text(statusText)
-                        .font(Theme.mono(.body, .medium))
-                        .foregroundStyle(status.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .cappedWidth(240)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(status.color.opacity(0.10), in: Capsule())
-                .fixedSize()
-                .contentShape(Capsule())
-                // Hovering explains every state and colour, and shows the
-                // full detail the capsule had to truncate.
-                .statusLegend(status, detail: statusText)
-
-                McpStatusBadge(sessionID: record.id)
-            } else if record.provider == .uncoil {
-                // Uncoil Auto has no MCP link of its own; what it can say is
-                // whether the control plane its agents reach is up.
-                McpControlPlaneBadge()
-            }
-
-            HStack(spacing: 2) {
-                // Kept as controls rather than folded into the menu: the run
-                // button is a *state* — the colour says whether this project's
-                // dev server is up — and a menu that has to be opened to be
-                // read is not a status. The handoff button is the other
-                // exception, and for the opposite reason: it appears only when
-                // a login is about to stop the user's work, which is the worst
-                // moment to put an action one level further away.
-                RunDefaultControl(project: project, onOpenLogs: onOpenProject)
-
-                if let usageAlert, usageAlert.state.isAlerting {
-                    ControlButton(
-                        icon: .handoff,
-                        help: String(localized: "Continue this task with another agent or account. The handoff carries the branch, uncommitted changes, and a summary of decisions; you choose the destination before anything starts."),
-                        identifier: "session.handoffButton",
-                        tint: usageAlert.state == .reached ? Theme.danger : Theme.warn
-                    ) {
-                        handoff = usageAlert
-                    }
-                }
-
-                Rectangle().fill(Theme.border).frame(width: 1, height: 16)
-
-                // Everything else the session can be told to do. The same list
-                // is the menu bar's Session menu, so each verb has one name and
-                // one shortcut wherever it is reached from.
-                SessionMenuButton(
-                    record: record,
-                    project: project,
-                    onRestart: onRestart,
-                    onHandoff: usageAlert.map { alert in { handoff = alert } }
-                )
-
-                // Last, at the edge the panel opens from — and in the same
-                // place whether it is open or not, like the sidebar's toggle.
-                if record.provider == .uncoil {
-                    Rectangle().fill(Theme.border).frame(width: 1, height: 16)
-                    ControlButton(
-                        iconName: "layout-sidebar-right",
-                        help: agentsPanelVisible
-                            ? String(localized: "Hide the agents panel (⌥⌘B)")
-                            : String(localized: "Show the agents panel (⌥⌘B)"),
-                        identifier: "session.agentsPanelToggle",
-                        tint: agentsPanelVisible ? Theme.highlight : nil
-                    ) {
-                        agentsPanelVisible.toggle()
-                    }
-                }
-            }
-            .padding(3)
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.panel)
-                    .strokeBorder(Theme.border, lineWidth: 1)
-            )
+            statusCluster
+                .layoutPriority(2)
+            controls
+                .layoutPriority(2)
         }
-        .padding(14)
-        .panel()
+        .padding(.leading, leadingInset + Theme.Space.tight)
+        .padding(.trailing, Theme.Space.tight)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.height)
+        .background(barBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.border).frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("session.titleBar")
         .sheet(item: Binding(
             get: { handoff.map { HandoffRequest(evaluation: $0) } },
             set: { if $0 == nil { handoff = nil } }
@@ -395,6 +188,255 @@ struct SessionHeaderBar: View {
                 try? await Task.sleep(nanoseconds: 15 * NSEC_PER_SEC)
             }
         }
+    }
+
+    // MARK: - Parts
+
+    /// Back to the project, or — in a split pane — close the pane. A plain
+    /// glyph with a hover fill: a bordered box is a card's control, and this
+    /// is a title bar.
+    private var leadingButton: some View {
+        TitleBarIconButton(systemName: leadingIcon, help: leadingHelp, action: onLeading)
+            .accessibilityIdentifier("session.backButton")
+            .titlebarHitTarget()
+    }
+
+    /// Who this is: the agent's mark, the session's title, and — as an aside
+    /// — the model it runs.
+    private var identity: some View {
+        HStack(spacing: Theme.Space.hair + 2) {
+            ProviderMark(provider: record.provider, size: 14)
+            Text(titles.title(for: record))
+                .font(Theme.mono(.body, .semibold))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .task(id: "\(record.title)|\(record.providerSessionID ?? "")|\(record.accountID?.uuidString ?? "")") {
+                    await titles.resolve(record, project: project, settings: settings)
+                }
+            // Model and effort: reference, not status. Small and faint so it
+            // reads as an aside to the name rather than competing with the
+            // state opposite.
+            if let runtime = runtimeInfo.summary {
+                Text(runtime)
+                    .font(Theme.mono(.small))
+                    .foregroundStyle(Theme.textFaint)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .infoHelp(runtimeInfo.help ?? runtime)
+                    .accessibilityIdentifier("session.runtimeInfo")
+                    .accessibilityValue(runtime)
+            }
+        }
+        // The whole identity explains itself on hover: the agent by name, the
+        // full title, and the folder the session runs in — the path is
+        // reference, and the bar has no room to spend on it.
+        .infoHelp("\(record.provider.displayName) — \(titles.title(for: record))\n\(displayPath)")
+    }
+
+    /// The login, its limit, and the branch the work lands on. Each piece can
+    /// be left out, so the bar can shed them as the window narrows.
+    private func metadata(
+        showsTree: Bool,
+        showsBranch: Bool = true,
+        showsAccount: Bool = true
+    ) -> some View {
+        HStack(spacing: Theme.Space.tight) {
+            Rectangle().fill(Theme.border).frame(width: 1, height: 14)
+            // The account was printed here and nothing else: multiple logins
+            // could be entered but never chosen between. It is a menu, and
+            // what it can and cannot do mid-session is said out loud.
+            if showsAccount {
+                if record.provider.isAgent, !accountChoices.isEmpty {
+                    Menu {
+                        ForEach(accountChoices) { choice in
+                            Button {
+                                chooseAccount(choice.id)
+                            } label: {
+                                if choice.id == record.accountID {
+                                    Label(choice.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(choice.displayName)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(account?.displayName ?? String(localized: "No account"))
+                            .font(Theme.mono(.small))
+                            .foregroundStyle(record.provider.color.opacity(0.9))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(String(
+                        localized: "Which login this session runs under. The config directory is handed to the agent when it starts, so switching applies from the next start."
+                    ))
+                    .accessibilityIdentifier("session.accountMenu")
+                    .titlebarHitTarget()
+                } else if let account {
+                    Text(account.displayName)
+                        .font(Theme.mono(.small))
+                        .foregroundStyle(record.provider.color.opacity(0.9))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            // Beside the account and not anywhere else: a limit belongs to the
+            // login, not to the session. Shown whether or not a profile
+            // exists — `nil` is the provider's own default login.
+            if record.provider.isAgent {
+                UsageChip(
+                    provider: record.provider,
+                    account: account,
+                    isWorking: status.isWorking,
+                    session: record,
+                    onRequestHandoff: { handoff = $0 }
+                )
+                .fixedSize()
+                .titlebarHitTarget()
+            }
+            // Which branch the work is landing on. A session often runs in a
+            // worktree, so the project's branch is not an answer. Switchable:
+            // the tree the session is in is the one that moves.
+            if showsBranch, let branch {
+                BranchMenuButton(
+                    repoPath: workingDirectory,
+                    current: branch,
+                    // Re-read at once rather than waiting out the 15s poll;
+                    // blanking the chip would make it disappear for the gap.
+                    onSwitched: { announceSwitch(to: $0) },
+                    busyWarning: busyWarning
+                ) {
+                    HStack(spacing: 3) {
+                        TablerIcon(name: "git-branch", size: 10, color: Theme.textFaint)
+                        Text(branch)
+                            .font(Theme.mono(.small, .medium))
+                            .foregroundStyle(Theme.textDim)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        // Which tree that branch is checked out in: a task
+                        // session runs in a worktree, and the branch alone
+                        // does not say which.
+                        if showsTree {
+                            Text("· \(treeName)")
+                                .font(Theme.mono(.small))
+                                .foregroundStyle(Theme.textFaint)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .fixedSize()
+                .help("\(branch) in \(treeName) — click to switch")
+                .titlebarHitTarget()
+            }
+        }
+        .fixedSize()
+    }
+
+    /// How the session is doing. A terminal session has no agent, so it has
+    /// no agent status and no control plane: a badge reporting on one it does
+    /// not have would be reporting on nothing.
+    @ViewBuilder
+    private var statusCluster: some View {
+        if record.provider.isAgent {
+            // The detail is whatever the agent last said it was doing, and
+            // that can be a whole sentence: capped, with the full text on
+            // hover.
+            let statusText = sessionStore.detail(of: record.id) ?? status.label
+            HStack(spacing: Theme.Space.tight) {
+                HStack(spacing: 5) {
+                    StatusOrb(status: status, size: 10)
+                    Text(statusText)
+                        .font(Theme.mono(.small, .medium))
+                        .foregroundStyle(status.color)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .cappedWidth(220)
+                }
+                .padding(.horizontal, Theme.Space.tight)
+                .padding(.vertical, 4)
+                .background(status.color.opacity(0.10), in: Capsule())
+                .fixedSize()
+                .contentShape(Capsule())
+                // Hovering explains every state and colour, and shows the
+                // full detail the capsule had to truncate.
+                .statusLegend(status, detail: statusText)
+                .titlebarHitTarget()
+
+                McpStatusBadge(sessionID: record.id)
+                    .titlebarHitTarget()
+            }
+        } else if record.provider == .uncoil {
+            // Uncoil Auto has no MCP link of its own; what it can say is
+            // whether the control plane its agents reach is up.
+            McpControlPlaneBadge()
+                .titlebarHitTarget()
+        }
+    }
+
+    /// The controls that act on the session. Bare glyphs, like the window's
+    /// own title-bar buttons; the run button stays a control rather than a
+    /// menu item because its colour is a *state*, and the handoff button
+    /// appears only when a login is about to stop the work — the worst moment
+    /// to put an action one level further away.
+    private var controls: some View {
+        HStack(spacing: 2) {
+            RunDefaultControl(project: project, onOpenLogs: onOpenProject)
+                .titlebarHitTarget()
+
+            if let usageAlert, usageAlert.state.isAlerting {
+                ControlButton(
+                    icon: .handoff,
+                    help: String(localized: "Continue this task with another agent or account. The handoff carries the branch, uncommitted changes, and a summary of decisions; you choose the destination before anything starts."),
+                    identifier: "session.handoffButton",
+                    tint: usageAlert.state == .reached ? Theme.danger : Theme.warn
+                ) {
+                    handoff = usageAlert
+                }
+                .titlebarHitTarget()
+            }
+
+            // Everything else the session can be told to do. The same list is
+            // the menu bar's Session menu, so each verb has one name and one
+            // shortcut wherever it is reached from.
+            SessionMenuButton(
+                record: record,
+                project: project,
+                onRestart: onRestart,
+                onHandoff: usageAlert.map { alert in { handoff = alert } }
+            )
+            .titlebarHitTarget()
+
+            // Last, at the edge the panel opens from — and in the same place
+            // whether it is open or not, like the sidebar's toggle.
+            if record.provider == .uncoil {
+                Rectangle().fill(Theme.border).frame(width: 1, height: 14)
+                    .padding(.horizontal, 2)
+                ControlButton(
+                    iconName: "layout-sidebar-right",
+                    help: agentsPanelVisible
+                        ? String(localized: "Hide the agents panel (⌥⌘B)")
+                        : String(localized: "Show the agents panel (⌥⌘B)"),
+                    identifier: "session.agentsPanelToggle",
+                    tint: agentsPanelVisible ? Theme.highlight : nil
+                ) {
+                    agentsPanelVisible.toggle()
+                }
+                .titlebarHitTarget()
+            }
+        }
+    }
+
+    /// The bar's own colour: the window's, lit faintly from the leading edge
+    /// in the agent's colour, so a glance says whose session this is before
+    /// any text is read.
+    private var barBackground: some View {
+        LinearGradient(
+            colors: [record.provider.color.opacity(0.07), .clear],
+            startPoint: .leading,
+            endPoint: UnitPoint(x: 0.45, y: 0.5)
+        )
+        .background(Theme.bg)
     }
 
     /// Every session sharing this working tree — a tree has one checkout, so a
@@ -500,5 +542,31 @@ private struct HandoffRequest: Identifiable {
 extension ControlButton {
     init(iconName: String, help: String, identifier: String, tint: Color? = nil, action: @escaping () -> Void) {
         self.init(icon: .tabler(iconName), help: help, identifier: identifier, tint: tint, action: action)
+    }
+}
+
+
+/// A bare glyph button for the title bar: no box, a fill under the pointer.
+struct TitleBarIconButton: View {
+    let systemName: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(hovering ? Theme.text : Theme.textDim)
+                .frame(width: 22, height: 22)
+                .background(
+                    hovering ? Theme.panelHover : .clear,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                )
+        }
+        .buttonStyle(.pressable)
+        .animation(Theme.Motion.quick, value: hovering)
+        .onHover { hovering = $0 }
+        .infoHelp(help)
     }
 }

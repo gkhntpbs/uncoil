@@ -51,7 +51,7 @@ struct ProjectIssuesView: View {
                     .foregroundStyle(Theme.textDim)
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .panel(radius: 8)
+                    .panel()
             }
             ForEach(store.problems, id: \.self) { problem in
                 Text(problem)

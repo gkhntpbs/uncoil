@@ -12,16 +12,22 @@ struct SheetTabBar<Tab: Hashable & Identifiable>: View {
     var badge: (Tab) -> Int = { _ in 0 }
     var identifier: (Tab) -> String = { "\($0.id)" }
 
+    /// Between the track's edge and a tab's — what the chosen tab's corner is
+    /// derived from. The border is drawn inside the track's frame, so it lies
+    /// within this padding rather than adding to it.
+    private let trackPadding: CGFloat = 3
+    private let trackBorder: CGFloat = 1
+
     var body: some View {
         HStack(spacing: 2) {
             ForEach(tabs) { tab in
                 button(tab)
             }
         }
-        .padding(3)
+        .padding(trackPadding)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.panel).strokeBorder(Theme.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Theme.Radius.panel).strokeBorder(Theme.border, lineWidth: trackBorder)
         )
     }
 
@@ -52,7 +58,11 @@ struct SheetTabBar<Tab: Hashable & Identifiable>: View {
             .padding(.horizontal, 10)
             .background(
                 isOn ? Theme.panelActive : Color.clear,
-                in: RoundedRectangle(cornerRadius: Theme.Radius.panel - 2)
+                in: RoundedRectangle(
+                    cornerRadius: Theme.Radius.concentric(
+                        Theme.Radius.panel, inset: trackPadding
+                    )
+                )
             )
             .contentShape(Rectangle())
         }

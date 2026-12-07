@@ -78,7 +78,7 @@ struct AttentionCenterView: View {
                     )
                 }
             }
-            .padding(8)
+            .padding(Theme.Space.tight)
             .uncoilScrollers()
         }
         .frame(maxHeight: 380)
@@ -90,6 +90,12 @@ private struct AttentionRow: View {
     let onOpen: () -> Void
     let onResolve: () -> Void
     @State private var hovering = false
+
+    /// The rows sit `Theme.Space.tight` inside the popover (the list's
+    /// padding), so their corners follow the popover's.
+    private var radius: CGFloat {
+        Theme.Radius.concentric(Theme.Radius.sheet, inset: Theme.Space.tight)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -167,9 +173,9 @@ private struct AttentionRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             hovering ? Theme.panelHover : (item.isRead ? .clear : Theme.panel.opacity(0.55)),
-            in: RoundedRectangle(cornerRadius: Theme.Radius.panel)
+            in: RoundedRectangle(cornerRadius: radius)
         )
-        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.panel))
+        .contentShape(RoundedRectangle(cornerRadius: radius))
         .onTapGesture(perform: onOpen)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
@@ -179,9 +185,16 @@ private struct AttentionRow: View {
     }
 }
 
-/// Sidebar rail bell with an unread badge; opens the Attention Center.
+/// The bell that opens the Attention Center, with an unread mark: a small
+/// glyph in a rail, or a pinned tile at the top of the sidebar.
 struct AttentionRailButton: View {
+    enum Style {
+        case rail
+        case tile
+    }
+
     let onOpen: (AttentionItem) -> Void
+    var style: Style = .rail
     @ObservedObject private var store = AttentionStore.shared
     @ObservedObject private var motion = AttentionMotion.shared
     @State private var showPanel = false
@@ -191,19 +204,24 @@ struct AttentionRailButton: View {
         Button {
             showPanel = true
         } label: {
-            ZStack(alignment: .topTrailing) {
-                TablerIcon(
-                    name: store.items.isEmpty ? "bell" : "bell-ringing",
-                    size: 12,
-                    color: badgeColor ?? (hovering ? Theme.text : Theme.textDim)
-                )
-                .frame(width: 20, height: 20)
-                .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
-                if store.unreadCount > 0 {
-                    Circle()
-                        .fill(badgeColor ?? Theme.highlight)
-                        .frame(width: 6, height: 6)
+            switch style {
+            case .rail:
+                ZStack(alignment: .topTrailing) {
+                    bell(size: 12)
+                        .frame(width: 20, height: 20)
+                        .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+                    unreadMark
                         .offset(x: -2, y: 2)
+                }
+            case .tile:
+                PinnedTileSurface(hovering: hovering) {
+                    bell(size: 17)
+                }
+                .overlay(alignment: .topTrailing) {
+                    // Inset by the same amount from both edges, so the mark
+                    // sits on the tile's corner curve rather than off it.
+                    unreadMark
+                        .padding(Theme.Space.tight)
                 }
             }
         }
@@ -224,6 +242,23 @@ struct AttentionRailButton: View {
             .sweepScrollers()
         }
         .dismissWithTransientPopups($showPanel)
+    }
+
+    private func bell(size: CGFloat) -> some View {
+        TablerIcon(
+            name: store.items.isEmpty ? "bell" : "bell-ringing",
+            size: size,
+            color: badgeColor ?? (hovering ? Theme.text : Theme.textDim)
+        )
+    }
+
+    @ViewBuilder
+    private var unreadMark: some View {
+        if store.unreadCount > 0 {
+            Circle()
+                .fill(badgeColor ?? Theme.highlight)
+                .frame(width: 6, height: 6)
+        }
     }
 
     private var badgeColor: Color? {

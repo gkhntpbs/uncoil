@@ -13,6 +13,8 @@ struct SidebarView: View {
     /// from here goes through it, or the sidebar would hold a row for something
     /// the window does not list.
     let openProject: (UUID) -> Void
+    /// Opens the command palette — what the pinned search field is for.
+    var onOpenPalette: () -> Void = {}
     @AppStorage("sidebarVisible") private var sidebarVisible = true
     @Environment(\.openWindow) private var openWindow
 
@@ -110,6 +112,42 @@ struct SidebarView: View {
     /// How far the window's own title bar reaches into the content.
     static let titlebarClearance: CGFloat = 32
 
+    private var settingsHelp: String {
+        !pendingUpdates.isEmpty
+            ? String(localized: "Settings — \(pendingUpdates.count) agent updates waiting")
+            : usageTrustRequired
+                ? String(localized: "Settings — usage reading needs a one-time approval")
+                : String(localized: "Settings")
+    }
+
+    private var settingsBadgeLabel: String {
+        pendingUpdates.isEmpty && usageTrustRequired
+            ? String(localized: "Usage reading needs approval")
+            : String(localized: "\(pendingUpdates.count) updates waiting")
+    }
+
+    /// The badge is a pointer, so the click follows it: one agent with an
+    /// update opens that agent's page, several open the list that marks each.
+    private func openSettings() {
+        if let pane = SettingsAttention.pane(
+            for: pendingUpdates,
+            usageTrustRequired: usageTrustRequired,
+            pendingMigrations: pendingMigrations
+        ) {
+            Router.shared.go(to: .settings(pane: pane))
+        }
+        openWindow(.settings)
+    }
+
+    private func openAttentionItem(_ item: AttentionItem) {
+        if let sessionID = item.sessionID {
+            selectedSessionIDs.removeAll()
+            selection = .session(sessionID)
+        } else if let projectID = item.projectID {
+            selection = .project(projectID)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // The window controls that used to sit here now live in the title
@@ -118,6 +156,19 @@ struct SidebarView: View {
             // column, so a project's header bar starts on the same line as the
             // first project in the list.
             Spacer().frame(height: Self.titlebarClearance)
+
+            // Pinned: the project tree scrolls under it, it does not move.
+            SidebarPinnedPages(
+                onOpenPalette: onOpenPalette,
+                onOpenAttention: { openAttentionItem($0) },
+                onExtensions: { openWindow(.extensions) },
+                onSettings: { openSettings() },
+                settingsHelp: settingsHelp,
+                settingsBadgeCount: settingsBadgeCount,
+                settingsBadgeLabel: settingsBadgeLabel
+            )
+            .padding(.top, Theme.Space.hair)
+            .padding(.bottom, Theme.Space.snug)
 
             SidebarOutline(
                 selection: $selection,
@@ -178,39 +229,9 @@ struct SidebarView: View {
             OnboardingResumeRow()
 
             SidebarFooterBar(
-                settingsHelp: !pendingUpdates.isEmpty
-                    ? String(localized: "Settings — \(pendingUpdates.count) agent updates waiting")
-                    : usageTrustRequired
-                        ? String(localized: "Settings — usage reading needs a one-time approval")
-                        : String(localized: "Settings"),
-                settingsBadgeCount: settingsBadgeCount,
-                settingsBadgeLabel: pendingUpdates.isEmpty && usageTrustRequired
-                    ? String(localized: "Usage reading needs approval")
-                    : String(localized: "\(pendingUpdates.count) updates waiting"),
                 isMultiSelecting: isMultiSelecting,
-                onSettings: {
-                    // The badge is a pointer, so the click follows it: one
-                    // agent with an update opens that agent's page, several
-                    // open the list that marks each of them.
-                    if let pane = SettingsAttention.pane(
-                        for: pendingUpdates,
-                        usageTrustRequired: usageTrustRequired,
-                        pendingMigrations: pendingMigrations
-                    ) {
-                        Router.shared.go(to: .settings(pane: pane))
-                    }
-                    openWindow(.settings)
-                },
                 onAddProject: { showFolderPicker = true },
                 onNewFolder: { newProjectFolder() },
-                onOpenAttention: { item in
-                    if let sessionID = item.sessionID {
-                        selectedSessionIDs.removeAll()
-                        selection = .session(sessionID)
-                    } else if let projectID = item.projectID {
-                        selection = .project(projectID)
-                    }
-                },
                 onToggleMultiSelect: {
                     withAnimation(Theme.Motion.standard) {
                         isMultiSelecting.toggle()
@@ -502,28 +523,21 @@ struct PinMark: View {
 /// end of the spacer, and only when the spacer is wide enough to hold it, so
 /// at a narrow sidebar it gives way instead of pushing or clipping a button —
 /// every button sits exactly where it would without it.
+/// What the sidebar does to its own list: add to it, select in it, fold it.
+/// The pages it leads to — settings, attention — are pinned at the top.
 struct SidebarFooterBar<Status: View>: View {
-    let settingsHelp: String
-    let settingsBadgeCount: Int
-    let settingsBadgeLabel: String
     let isMultiSelecting: Bool
-    let onSettings: () -> Void
     let onAddProject: () -> Void
     let onNewFolder: () -> Void
-    let onOpenAttention: (AttentionItem) -> Void
     let onToggleMultiSelect: () -> Void
     @ViewBuilder let status: () -> Status
 
     var body: some View {
         HStack(spacing: 2) {
-            RailButton(iconName: "settings", help: settingsHelp, action: onSettings)
-                .countBadge(settingsBadgeCount, label: settingsBadgeLabel)
-                .accessibilityIdentifier("sidebar.settingsButton")
             RailButton(iconName: "plus", help: String(localized: "Add a project"), action: onAddProject)
                 .accessibilityIdentifier("sidebar.addProjectButton")
             RailButton(iconName: "folder-plus", help: String(localized: "New Project Folder"), action: onNewFolder)
                 .accessibilityIdentifier("sidebar.addProjectFolderButton")
-            AttentionRailButton(onOpen: onOpenAttention)
             Spacer()
                 .overlay(alignment: .trailing) {
                     ViewThatFits(in: .horizontal) {

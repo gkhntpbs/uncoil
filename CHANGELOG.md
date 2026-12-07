@@ -22,6 +22,26 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- The top of the sidebar is a fixed launcher, in the style of a browser's
+  pinned tabs: a search field that opens the command palette (⌘K), and tiles
+  for Attention, Extensions and Settings. The project tree scrolls under it.
+  Settings and the bell moved there from the footer, which now holds only what
+  acts on the list itself.
+
+### Changed
+
+- A session's header is now the window's title bar. It is one compact line in
+  the title-bar row, aligned with the traffic lights, and no longer a card
+  below it, so the terminal gains about 85 points of height. The title, model,
+  account, usage, branch, status and controls are all still there. Account,
+  branch and the branch's worktree give way one at a time as the window
+  narrows. The working folder is shown on hover. The gaps between controls
+  still move the window, and double-clicking them zooms it.
+- Corners nested inside other rounded surfaces now follow a concentric
+  system: the inner radius is the outer radius minus the inset between them.
+  This applies to tab tracks, list rows inside panels, rows inside popovers
+  and similar cases, so the gap between the two curves stays even all the way
+  around.
 - Economics foundation: Uncoil now records how long you and your agents work
   on each project, on this Mac only. Agent time comes from session status, and
   your own time from prompts and keystrokes, with a five-minute idle window, so

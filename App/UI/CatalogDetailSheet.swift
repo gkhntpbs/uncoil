@@ -315,7 +315,9 @@ struct CatalogDetailSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .hoverRow()
+                        // Flush with the panel's edges (no inset), so the fill
+                        // takes the panel's own corners.
+                        .hoverRow(radius: Theme.Radius.panel)
                     }
                 }
                 .panel()
@@ -403,7 +405,9 @@ struct CatalogDetailSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .hoverRow()
+                        // Flush with the panel's edges (no inset), so the fill
+                        // takes the panel's own corners.
+                        .hoverRow(radius: Theme.Radius.panel)
                         .disabled(isWorking)
                     }
                 }
@@ -519,7 +523,9 @@ struct CatalogDetailSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .hoverRow()
+                    // Flush with the panel's edges (no inset), so the fill
+                    // takes the panel's own corners.
+                    .hoverRow(radius: Theme.Radius.panel)
                     .disabled(reason != nil)
                     .accessibilityIdentifier("extensions.catalog.agent.\(agent.rawValue)")
                 }

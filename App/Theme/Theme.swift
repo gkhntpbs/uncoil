@@ -179,6 +179,25 @@ enum Theme {
         static let panel: CGFloat = 10
         /// Surfaces that float above the window: sheets, the palette, popovers.
         static let sheet: CGFloat = 14
+
+        /// The radius of a surface drawn `inset` points inside one rounded at
+        /// `outer`, so both curves share a centre and the gap between them
+        /// stays even all the way round the corner.
+        ///
+        /// The three steps above are what a *standalone* surface uses. A
+        /// surface nested close inside another one — a hover fill inside a
+        /// control cluster, a row highlight inside a list panel, a segment
+        /// inside a segmented track — takes its radius from its container
+        /// instead: `max(0, outer - inset)`, where `inset` is everything
+        /// between the two edges (padding, the border's width, any spacing).
+        /// Applied recursively, each level derives from the one around it.
+        ///
+        /// Once the inset reaches the outer radius the corners no longer
+        /// share a curve, so the inner surface stands on its own and uses its
+        /// role's step again. Circles, capsules and avatars keep their shape.
+        static func concentric(_ outer: CGFloat, inset: CGFloat) -> CGFloat {
+            max(0, outer - inset)
+        }
     }
 
     /// The spacing steps layouts are built from. A 4pt grid, named by role so

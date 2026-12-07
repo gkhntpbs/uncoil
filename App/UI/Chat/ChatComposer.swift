@@ -150,6 +150,10 @@ struct ChatComposer: View {
 private struct ChatSuggestionList: View {
     @ObservedObject var model: AgentChatModel
 
+    /// Between the list's edge and its rows; the selection fill derives its
+    /// radius from it.
+    private static let inset: CGFloat = 5
+
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             ForEach(Array(model.suggestions.prefix(8).enumerated()), id: \.element.id) { index, suggestion in
@@ -173,7 +177,9 @@ private struct ChatSuggestionList: View {
                     .padding(.vertical, 6)
                     .background(
                         index == model.selectedSuggestion ? Theme.panelActive : .clear,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.concentric(
+                            Theme.Radius.panel, inset: Self.inset
+                        ))
                     )
                     .contentShape(Rectangle())
                 }
@@ -181,7 +187,7 @@ private struct ChatSuggestionList: View {
                 .onHover { if $0 { model.selectedSuggestion = index } }
             }
         }
-        .padding(5)
+        .padding(Self.inset)
         .frame(width: 440, alignment: .leading)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
         .overlay(

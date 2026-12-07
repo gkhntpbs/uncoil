@@ -42,6 +42,10 @@ struct MainWindow: View {
     @State private var missingVolumeMessage: String?
     @ObservedObject private var volumeMonitor = VolumeMonitor.shared
     @AppStorage("sidebarVisible") private var sidebarVisible = true
+    /// Where the traffic lights and the title-bar controls end, measured by
+    /// AppKit. A session's title bar starts after them when the sidebar is
+    /// hidden and nothing else sits under them.
+    @State private var titlebarLeadingExtent: CGFloat = 0
     @AppStorage("sidebarWidth") private var sidebarWidth = Double(Self.defaultSidebarWidth)
     @State private var dragStartWidth: Double?
     /// This window's identity, and everything that depends on knowing which
@@ -235,7 +239,8 @@ struct MainWindow: View {
                         selectedSessionIDs: $selectedSessionIDs,
                         showFolderPicker: $showFolderPicker,
                         scope: projectScope,
-                        openProject: { openInThisWindow($0) }
+                        openProject: { openInThisWindow($0) },
+                        onOpenPalette: { palette.open() }
                     )
                     .frame(width: min(sidebarWidth, max(Self.defaultSidebarWidth, geometry.size.width - 320)))
                     .background(Theme.sidebarSurface)
@@ -305,7 +310,10 @@ struct MainWindow: View {
             // window with neither behind them are just two dead controls.
             Group {
                 if !router.isPresentingOnboarding {
-                    TitlebarControls(onOpenPalette: { palette.open() })
+                    TitlebarControls(
+                        onOpenPalette: { palette.open() },
+                        onLeadingExtent: { titlebarLeadingExtent = $0 }
+                    )
                 }
             }
             .frame(width: 0, height: 0)
@@ -607,13 +615,29 @@ struct MainWindow: View {
     /// happened to get one from the split view it sits in, while the project
     /// page — a plain scroll view — began at the very top of the window, so the
     /// two screens' header bars sat about forty points apart.
+    ///
+    /// A session is the exception: its title bar *is* that row, so it draws
+    /// from the top and the clearance would only push it down a second time.
     private var detail: some View {
         VStack(spacing: 0) {
-            Spacer().frame(height: SidebarView.titlebarClearance)
+            if !showsSessionTitleBar {
+                Spacer().frame(height: SidebarView.titlebarClearance)
+            }
             routedDetail
         }
+        .environment(
+            \.titlebarLeadingInset,
+            sidebarVisible ? 0 : titlebarLeadingExtent + Theme.Space.tight
+        )
         // Without this the split view re-applies the inset that is now here.
         .ignoresSafeArea(edges: .top)
+    }
+
+    /// Whether the detail column is showing a session with its own title bar
+    /// — not one held by another window, which shows a placeholder instead.
+    private var showsSessionTitleBar: Bool {
+        guard case .session(let id) = selection, sessionHolder(of: id) == nil else { return false }
+        return projectStore.sessions.contains { $0.id == id }
     }
 
     @ViewBuilder
@@ -669,6 +693,9 @@ struct MainWindow: View {
                     )
                     .id(record.id)
                     .frame(minWidth: 320)
+                    // Each pane is hosted on its own inside the split view, so
+                    // the title-bar inset has to be declined pane by pane.
+                    .ignoresSafeArea(edges: .top)
 
                     if let splitID = splitSessionID, splitID != id,
                        let splitRecord = projectStore.sessions.first(where: { $0.id == splitID }),
@@ -680,8 +707,10 @@ struct MainWindow: View {
                         )
                         .id(splitID)
                         .frame(minWidth: 320)
+                        .ignoresSafeArea(edges: .top)
                     }
                 }
+                .ignoresSafeArea(edges: .top)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("session.splitGroup")
                 // Opening the session is what "seen" means: the sidebar row

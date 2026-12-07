@@ -745,7 +745,7 @@ struct ProjectTasksView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .panel(radius: 8)
+            .panel(radius: Theme.Radius.chip)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {

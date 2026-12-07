@@ -180,11 +180,15 @@ struct SessionGroupView: View {
                         groupSessionRow(record)
                     }
                 }
-                .padding(6)
+                .padding(Self.rowListInset)
             }
         }
         .panel()
     }
+
+    /// Between the sessions panel's edge and its rows. The last row sits in
+    /// the panel's bottom corners, so the rows derive their radius from it.
+    private static let rowListInset: CGFloat = 6
 
     private func groupSessionRow(_ record: SessionRecord) -> some View {
         let selected = selectedSessionIDs.contains(record.id)
@@ -234,7 +238,9 @@ struct SessionGroupView: View {
         .padding(.vertical, 8)
         .background(
             selected ? Theme.panelActive : Theme.panel.opacity(0.35),
-            in: RoundedRectangle(cornerRadius: Theme.Radius.panel)
+            in: RoundedRectangle(cornerRadius: Theme.Radius.concentric(
+                Theme.Radius.panel, inset: Self.rowListInset
+            ))
         )
         .accessibilityIdentifier("group.session.\(record.title)")
     }

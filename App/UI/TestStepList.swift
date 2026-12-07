@@ -299,9 +299,9 @@ struct TestStepList: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
-                .background(Theme.bg.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                .background(Theme.bg.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: Theme.Radius.panel).strokeBorder(Theme.border, lineWidth: 1)
                 )
             }
         }
@@ -773,9 +773,9 @@ private struct TestArtifactPreview: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: 900, maxHeight: 600)
-                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
+                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: Theme.Radius.panel).strokeBorder(Theme.border, lineWidth: 1)
                     )
             } else {
                 // The record outlives the file: a screenshot deleted between

@@ -126,7 +126,7 @@ private struct RemoteHostRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.panel))
+        .background(hovering ? Theme.panelHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
         .onHover { value in
             withAnimation(Theme.Motion.quick) { hovering = value }
         }
