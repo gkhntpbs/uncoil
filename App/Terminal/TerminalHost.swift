@@ -1278,8 +1278,14 @@ final class RuntimeTerminalDelegate: TerminalViewDelegate {
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         // Keystrokes arrive from AppKit, which is the main thread by
         // definition; the protocol simply does not say so.
-        if typedLine != nil {
-            MainActor.assumeIsolated { watchForFirstPrompt(data) }
+        MainActor.assumeIsolated {
+            if typedLine != nil { watchForFirstPrompt(data) }
+            // SwiftTerm answers terminal queries (cursor reports and the
+            // like) through this same path; only input the user produced is
+            // a sign of them at work.
+            if NSApp.currentEvent?.type == .keyDown {
+                ActivityRecorder.shared?.humanSignal(.keystroke, session: recordID)
+            }
         }
         RuntimeClient.shared.sendInput(Data(data), sid: recordID)
     }

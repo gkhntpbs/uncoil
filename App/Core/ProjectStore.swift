@@ -1372,6 +1372,7 @@ final class SessionStore: ObservableObject {
             statuses[recordID] = status
             recordStatusOccurrence(status, previous: previous, for: recordID)
             recomputeAttentionBudget()
+            ActivityRecorder.shared?.statusChanged(recordID, to: status)
         }
         if details[recordID] != detail { details[recordID] = detail }
         return true

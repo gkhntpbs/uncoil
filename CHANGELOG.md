@@ -22,6 +22,13 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- Economics foundation: Uncoil now records how long you and your agents work
+  on each project, on this Mac only. Agent time comes from session status, and
+  your own time from prompts and keystrokes, with a five-minute idle window, so
+  agents running in parallel never add to your hours. Sleep, screen lock and
+  switching users pause recording. After a crash, time is recovered up to the
+  last minute it was confirmed. History is kept in an append-only local
+  database and is included in backups. There is no Economics screen yet.
 - Apple Watch keeps receiving in the background: In Background (in the
   watch's Settings) keeps checking with the Mac with the wrist down or another
   app in front, for up to an hour after Uncoil was last opened. On Smart, the

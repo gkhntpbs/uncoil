@@ -82,6 +82,7 @@ extension SessionStore {
             setStatus(.idle, for: sessionID)
             clearNotificationDedup(sessionID)
         case .userPromptSubmit:
+            ActivityRecorder.shared?.humanSignal(.prompt, session: sessionID)
             BackgroundCommandWatcher.shared.turnStarted(sessionID)
             subagents.mainResumed(in: sessionID)
             setStatus(.thinking, for: sessionID)
@@ -254,6 +255,9 @@ extension SessionStore {
             setStatus(.idle, for: sessionID)
             clearNotificationDedup(sessionID)
         case .preInvocation, .userPromptSubmit:
+            if event.kind == .userPromptSubmit {
+                ActivityRecorder.shared?.humanSignal(.prompt, session: sessionID)
+            }
             setStatus(.thinking, for: sessionID)
             clearNotificationDedup(sessionID)
         case .preToolUse:

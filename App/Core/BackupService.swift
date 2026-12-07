@@ -17,6 +17,9 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
     case providerMigrations
     /// The user's interface presets and which one is applied.
     case interfacePresets
+    /// Economics history — activity, rates, expenses — exported as NDJSON.
+    /// Restoring merges it in by record id; nothing already recorded is lost.
+    case economics
     /// Whole conversations. Off unless the user asks: they are the largest and
     /// most personal thing Uncoil holds.
     case transcripts
@@ -38,6 +41,7 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
         case .extensionLocks: String(localized: "Extension lock files")
         case .providerMigrations: String(localized: "Provider migrations")
         case .interfacePresets: String(localized: "Interface presets")
+        case .economics: String(localized: "Economics history")
         case .transcripts: String(localized: "Transcripts")
         }
     }
@@ -60,7 +64,7 @@ enum BackupContent: String, CaseIterable, Codable, Identifiable {
         case .providerMigrations: .providerMigrations
         case .interfacePresets: .interfacePresets
         case .extensionRegistry, .extensionSources: .extensionRegistry
-        case .settings, .agentAssignments, .extensionLocks, .transcripts: nil
+        case .settings, .agentAssignments, .extensionLocks, .economics, .transcripts: nil
         }
     }
 }
@@ -184,8 +188,11 @@ struct BackupService {
                     entries[index].contents.append(content)
                     continue
                 }
-                guard let data = FileManager.default.contents(atPath: file.url.path),
-                      let text = String(data: data, encoding: .utf8) else { continue }
+                guard let text = content == .economics
+                    ? Self.economicsExport(dataDirectory: dataDirectory)
+                    : FileManager.default.contents(atPath: file.url.path)
+                        .flatMap({ String(data: $0, encoding: .utf8) })
+                else { continue }
                 guard !Self.looksLikeASecret(text) else { continue }
                 indexByPath[file.relativePath] = entries.count
                 entries.append(UncoilBackup.Entry(
@@ -228,12 +235,26 @@ struct BackupService {
             return [(url, "extensions/locks/registry.json")]
         case .extensionLocks:
             return contents(of: extensionLayout.locks, prefix: "extensions/locks")
+        case .economics:
+            // Where a restore puts the export; the database merges it on open.
+            return data(EconomicsDatabase.restoreFileName).map { ($0.0, $0.1) }
         case .transcripts:
             return contents(
                 of: dataDirectory.appendingPathComponent("transcripts", isDirectory: true),
                 prefix: "transcripts"
             )
         }
+    }
+
+    /// The Economics history as NDJSON, read through SQLite rather than by
+    /// copying the file: a raw copy of a live WAL database can be torn. nil
+    /// when there is no database yet, so an empty history adds no entry.
+    static func economicsExport(dataDirectory: URL) -> String? {
+        let url = dataDirectory.appendingPathComponent(EconomicsDatabase.fileName)
+        guard FileManager.default.fileExists(atPath: url.path),
+              let database = try? EconomicsDatabase(url: url, deviceID: "backup", appVersion: "backup"),
+              let text = try? database.exportNDJSON(), !text.isEmpty else { return nil }
+        return text
     }
 
     private func contents(

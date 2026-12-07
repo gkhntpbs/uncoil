@@ -37,6 +37,7 @@ final class AppServices {
     private var providerLifecycleObservation: AnyCancellable?
     private var dockBadge: DockBadge?
     private var activationObserver: NSObjectProtocol?
+    private var economicsLifecycle: EconomicsLifecycle?
     private var companionObservation: AnyCancellable?
     private var companionUsageObservation: AnyCancellable?
     private var companionStatusObservation: AnyCancellable?
@@ -394,6 +395,7 @@ final class AppServices {
         // Bound once, non-optionally, so the closures below capture the stores
         // rather than an optional that has to be unwrapped at every use.
         guard let projectStore, let sessionStore, let settings else { return }
+        startEconomics(projectStore: projectStore, sessionStore: sessionStore)
         if sessionStore.hookServer == nil {
             let projects = projectStore
             let sessions = sessionStore
@@ -473,6 +475,42 @@ final class AppServices {
             // people who already suspected there was an update.
             await settings.checkCLIUpdates()
         }
+    }
+
+    /// Starts recording activity for Economics. Off under UI testing, where
+    /// fixture sessions would write time nobody worked.
+    private func startEconomics(projectStore: ProjectStore, sessionStore: SessionStore) {
+        guard !LaunchConfig.shared.isUITesting, ActivityRecorder.shared == nil else { return }
+        let info = Bundle.main.infoDictionary
+        let version = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+        let database: EconomicsDatabase
+        do {
+            database = try EconomicsDatabase(
+                dataDirectory: ProjectStore.defaultDirectory(),
+                deviceID: EconomicsDevice.id(),
+                appVersion: version
+            )
+        } catch {
+            AppLog.log(.app, "economics: database unavailable: \(error)")
+            return
+        }
+        let recorder = ActivityRecorder(
+            database: database,
+            sessionInfo: { [weak projectStore, weak sessionStore] id in
+                guard let record = projectStore?.sessions.first(where: { $0.id == id }) else { return nil }
+                return ActivitySessionInfo(
+                    projectID: record.projectID,
+                    provider: record.provider,
+                    modelID: sessionStore?.reportedModel[id]
+                )
+            },
+            currentStatus: { [weak sessionStore] id in sessionStore?.status(of: id) ?? .unknown },
+            liveSessions: { [weak projectStore] in projectStore?.sessions.map(\.id) ?? [] }
+        )
+        recorder.onError = { AppLog.log(.app, "economics: \($0)") }
+        ActivityRecorder.shared = recorder
+        recorder.start()
+        economicsLifecycle = EconomicsLifecycle(recorder: recorder)
     }
 
     /// Wires the two notification sources that are not the hook reducer:
