@@ -20,6 +20,8 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ## Unreleased
 
+## [0.6.0-edge.11] - 2026-12-08
+
 ### Added
 
 - Project notes. Each project page has a Notes panel that is always there,
