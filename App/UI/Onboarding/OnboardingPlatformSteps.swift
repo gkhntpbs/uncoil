@@ -286,6 +286,14 @@ struct OnboardingCapabilitiesStep: View {
                 isOptional: true
             ),
             Group(
+                id: "vault",
+                symbol: "lock.shield",
+                title: String(localized: "Project vault"),
+                detail: String(localized: "uncoil_vault — test accounts and API keys you keep in the Keychain. Each item also says who may read it, and some ask you every time. Off until you turn it on."),
+                keys: ["vault.list", "vault.read"],
+                isOptional: true
+            ),
+            Group(
                 id: "orchestrate",
                 symbol: "arrow.triangle.branch",
                 title: String(localized: "Task orchestration and worktrees"),

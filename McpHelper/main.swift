@@ -61,7 +61,7 @@ let tools: [ToolDef] = [
     ToolDef(name: "uncoil_agents",
             description: "Discover the agents Uncoil can run: installed providers, their accounts, and the models, efforts and working modes each offers. Call {\"action\":\"help\"} for full documentation."),
     ToolDef(name: "uncoil_projects",
-            description: "Inspect Uncoil projects and their git worktrees, create new worktrees, and read or write the project blueprints a new project can be set up from. Call {\"action\":\"help\"} for full documentation."),
+            description: "Inspect Uncoil projects and their git worktrees, create new worktrees, read or write project blueprints, and read the user's notes for the caller's project. Call {\"action\":\"help\"} for full documentation."),
     ToolDef(name: "uncoil_artifacts",
             description: "List, read, and register text artifacts inside session artifact roots. Call {\"action\":\"help\"} for full documentation."),
     ToolDef(name: "uncoil_tasks",
@@ -72,6 +72,8 @@ let tools: [ToolDef] = [
             description: "Report Uncoil control-plane status, version, the full contract (describe), granted capabilities, and health diagnostics; request user permission through an approval window. Call {\"action\":\"help\"} for full documentation."),
     ToolDef(name: "uncoil_browser",
             description: "Drive an isolated headless browser (open, snapshot, click element refs, fill, screenshot, resize the viewport) via the optional agent-browser CLI; needs the browser.use grant. Call {\"action\":\"help\"} for full documentation."),
+    ToolDef(name: "uncoil_vault",
+            description: "Read the caller project's vault — test accounts, passwords, API keys and one-time codes kept in the macOS Keychain. Opt-in vault.list/vault.read grants; each item's own policy decides, and some items ask the user first. Call {\"action\":\"help\"} for full documentation."),
     ToolDef(name: "uncoil_computer",
             description: "Inspect and control native macOS apps through a per-session window binding via the optional cua-driver CLI; graded computer.inspect/background_control/foreground_control grants. Call {\"action\":\"help\"} for full documentation."),
 ]

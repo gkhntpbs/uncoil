@@ -14,6 +14,9 @@ struct PermissionRequest: Codable, Equatable, Identifiable {
     /// How long the grant lasts. Optional for backward compatibility with
     /// permissions.json written before scopes existed; nil ⇒ `.persistent`.
     var scope: Scope?
+    /// What the request is about, in words, for the approval window — e.g.
+    /// the vault item and the agent's stated reason. Never a secret.
+    var note: String? = nil
 
     enum Status: String, Codable {
         case pending
@@ -126,7 +129,9 @@ final class PermissionService: ObservableObject {
     // MARK: - Mutations
 
     @discardableResult
-    func request(grantKey: String, from: String, target: String?, notify: Bool = true) -> PermissionRequest {
+    func request(
+        grantKey: String, from: String, target: String?, note: String? = nil, notify: Bool = true
+    ) -> PermissionRequest {
         pruneExpired()
         if let existing = requests.first(where: {
             $0.matches(from: from, to: target, key: grantKey)
@@ -136,7 +141,8 @@ final class PermissionService: ObservableObject {
         }
         let record = PermissionRequest(
             id: UUID().uuidString, grantKey: grantKey, fromSessionID: from,
-            targetSessionID: target, status: .pending, createdAt: Date(), decidedAt: nil)
+            targetSessionID: target, status: .pending, createdAt: Date(), decidedAt: nil,
+            note: note)
         requests.append(record)
         save()
         if notify { onRequestCreated?(record) }

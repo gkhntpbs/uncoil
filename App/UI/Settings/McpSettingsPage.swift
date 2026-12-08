@@ -81,12 +81,12 @@ struct McpSettingsPage: View {
 
             Section("Tools") {
                 SettingsNote(String(
-                    localized: "Eight tools, each taking an action. Every one of them answers {\"action\":\"help\"} with its own documentation, which is the authoritative list — this page does not repeat it."
+                    localized: "Ten tools, each taking an action. Every one of them answers {\"action\":\"help\"} with its own documentation, which is the authoritative list — this page does not repeat it."
                 ))
                 AdaptiveRow {
                     SettingsLabel(
-                        title: String(localized: "uncoil_projects · uncoil_sessions · uncoil_artifacts · uncoil_tasks"),
-                        detail: String(localized: "uncoil_run · uncoil_system · uncoil_browser · uncoil_computer")
+                        title: String(localized: "uncoil_projects · uncoil_sessions · uncoil_agents · uncoil_artifacts · uncoil_tasks"),
+                        detail: String(localized: "uncoil_run · uncoil_system · uncoil_browser · uncoil_computer · uncoil_vault")
                     )
                 } control: {
                     Button(String(localized: "Capabilities…")) {
@@ -95,7 +95,7 @@ struct McpSettingsPage: View {
                     .settingsID("mcp.openPermissions")
                 }
                 SettingsNote(String(
-                    localized: "Which of them a session may use is a permission, not a setting here: Computer Use, task deletion, orchestration, worktrees and merges stay off until granted."
+                    localized: "Which of them a session may use is a permission, not a setting here: Computer Use, the vault, task deletion, orchestration, worktrees and merges stay off until granted."
                 ))
             }
         }

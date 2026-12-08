@@ -111,6 +111,9 @@ extension CapabilityRouter {
             let list = blueprints.blueprints.map { $0.asJSON() }
             return .success(request, data: .object(["blueprints": .array(list)]))
 
+        case "list_notes", "get_note":
+            return handleNotes(request)
+
         case "inspect_blueprint":
             guard let id = request.args["blueprint_id"]?.stringValue else {
                 return .failure(request, code: .invalidArgument, message: "'blueprint_id' is required")

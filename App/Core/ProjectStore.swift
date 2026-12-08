@@ -409,6 +409,11 @@ final class ProjectStore: ObservableObject {
         // reopening one is instant; a project that is gone keeps nothing.
         ProjectPageStore.shared.forget(project.id)
         ProjectTaskStores.forget(projectID: project.id)
+        ProjectNotesStore.forget(projectID: project.id)
+        // A removed project's secrets would otherwise stay in the Keychain
+        // with nothing left that can show or delete them.
+        VaultStore.shared(for: project.id).deleteEverything()
+        VaultStore.forget(projectID: project.id)
         save()
     }
 

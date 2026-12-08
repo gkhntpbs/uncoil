@@ -91,6 +91,9 @@ final class CapabilityRouter {
     /// First answers to effects, by idempotency key.
     let idempotency = IdempotencyLedger()
 
+    /// The vault store for a project; nil uses the app's (tests inject one).
+    var vaultStoreProvider: ((UUID) -> VaultStore)?
+
     init(
         projectStore: ProjectStore,
         sessionStore: SessionStore,
@@ -185,7 +188,10 @@ final class CapabilityRouter {
         // with the child as it is now rather than as it was.
         if !capabilityDoc.isRead(request.action),
            let key = request.args["idempotency_key"]?.stringValue, !key.isEmpty,
-           !["create_child", "create_session", "request_permission"].contains(request.action) {
+           !["create_child", "create_session", "request_permission"].contains(request.action),
+           // A vault answer can carry a secret; it is never kept in memory to
+           // be replayed.
+           request.capability != "uncoil_vault" {
             return await idempotency.run(
                 key: IdempotencyLedger.key(for: request, idempotencyKey: key),
                 request: request
@@ -249,6 +255,7 @@ final class CapabilityRouter {
         case "uncoil_computer": return await handleComputer(request)
         case "uncoil_run": return await handleRun(request)
         case "uncoil_agents": return await handleAgents(request)
+        case "uncoil_vault": return await handleVault(request)
         default:
             return .failure(request, code: .invalidAction, message: "unhandled capability")
         }

@@ -22,6 +22,31 @@ the Edge builds at `/edge/`, straight from the signed feed.
 
 ### Added
 
+- Project notes. Each project page has a Notes panel that is always there,
+  for the project's own context: free text, labelled fields, links, prompt
+  snippets and checklists, with tags and pinning. Notes are kept with Uncoil's
+  data, never in the repository.
+- Insert from notes. A notes button in every session's title bar, and ⇧⌘K,
+  opens a searchable picker over the project's notes. ⏎ types a field, a
+  snippet or a whole note into the prompt, ⌥⏎ adds its label, and ⌘⏎ also
+  sends it.
+- Agents can read a project's notes through `uncoil_projects list_notes` and
+  `get_note`, for their own project only. They cannot write notes. A note or
+  block can be hidden from agents.
+- Project vault. Each project page has a Vault panel for test accounts,
+  passwords, API keys and one-time codes (TOTP). Values are stored in the macOS
+  Keychain and never in Uncoil's files. Revealing, copying or inserting a value
+  asks for Touch ID or your password. Copied values are cleared from the
+  clipboard after 30 seconds.
+- Each vault item has its own agent access: Never (the default), Ask each
+  time, Sessions of this project, or Specific sessions. Agents read items
+  through a new `uncoil_vault` MCP tool. The tool is off until you grant
+  `vault.list` and `vault.read` to a session. Every agent read is recorded
+  with which session asked and the result, but never the value.
+- Vault values also appear in the notes picker. A secret is only ever typed
+  into the prompt, never sent in the same keystroke. The first time, the
+  picker warns that the value will stay in the agent's transcript.
+
 - Pinned pages at the top of the sidebar, in the style of a browser's pinned
   tabs: tiles for Uncoil's own pages, fixed while the project tree scrolls
   under them. Economics and Extensions are pinned to start with. Drag a tile

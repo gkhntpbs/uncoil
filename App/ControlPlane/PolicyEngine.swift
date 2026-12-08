@@ -40,6 +40,9 @@ enum PolicyEngine {
         // is the core "verify my change actually launches" loop, so all three
         // are default-on; runs.control is still flagged risky in the catalog.
         "runs.read", "runs.write", "runs.control",
+        // The project's own notes, read-only and limited to the caller's
+        // project; notes and blocks the user hid are never returned.
+        "notes.read",
     ]
 
     /// Opt-in grants that are OFF by default; a session must explicitly list
@@ -62,6 +65,10 @@ enum PolicyEngine {
         // way of a child, so it is granted deliberately — or asked for, per
         // target, through the user.
         "sessions.approve",
+        // The project vault. Listing tells an agent which secrets exist;
+        // reading hands one over. Both are granted per session, and even then
+        // each item's own access policy decides — `never` by default.
+        "vault.list", "vault.read",
     ]
 
     static func grants(for record: SessionRecord) -> Set<String> {

@@ -36,6 +36,7 @@ struct SessionHeaderBar: View {
     /// because the chip's card is a popover, and a sheet raised from a view that
     /// is closing never appears.
     @State private var handoff: UsageAlert.Evaluation?
+    @State private var showsNotesPicker = false
     @AppStorage(UncoilAutoAgentsPanel.visibilityKey) private var agentsPanelVisible = true
 
     private var status: AgentSessionStatus { sessionStore.status(of: record.id) }
@@ -378,6 +379,26 @@ struct SessionHeaderBar: View {
                 }
                 .titlebarHitTarget()
             }
+
+            // The project's notes, one keystroke from the prompt (⌘⇧K, also in
+            // the Session menu).
+            ControlButton(
+                iconName: "notes",
+                help: String(localized: "Insert from project notes (⇧⌘K)"),
+                identifier: "session.notesButton",
+                tint: showsNotesPicker ? Theme.highlight : nil
+            ) {
+                showsNotesPicker.toggle()
+            }
+            .popover(isPresented: $showsNotesPicker, arrowEdge: .bottom) {
+                NotesPickerView(record: record, project: project) {
+                    showsNotesPicker = false
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openNotesPicker)) { note in
+                if (note.object as? UUID) == record.id { showsNotesPicker = true }
+            }
+            .titlebarHitTarget()
 
             // Everything else the session can be told to do. The same list is
             // the menu bar's Session menu, so each verb has one name and one

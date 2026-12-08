@@ -31862,6 +31862,1084 @@
           }
         }
       }
+    },
+    "%@ · %@ — read from the Keychain when inserted. Inserting a secret types it, never sends it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@ — eklenirken Anahtar Zinciri’nden okunur. Gizli bir değer yalnızca yazılır, asla gönderilmez."
+          }
+        }
+      }
+    },
+    "(empty)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(boş)"
+          }
+        }
+      }
+    },
+    "API key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API anahtarı"
+          }
+        }
+      }
+    },
+    "Add a note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not ekle"
+          }
+        }
+      }
+    },
+    "Add a secret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli değer ekle"
+          }
+        }
+      }
+    },
+    "Add item" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öğe ekle"
+          }
+        }
+      }
+    },
+    "Add them on the project page; they show up here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proje sayfasından ekleyin; burada görünürler."
+          }
+        }
+      }
+    },
+    "Agent access" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajan erişimi"
+          }
+        }
+      }
+    },
+    "Agent access: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajan erişimi: %@"
+          }
+        }
+      }
+    },
+    "Agent reads" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajan okumaları"
+          }
+        }
+      }
+    },
+    "Agents cannot read this item and are not told it exists." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajanlar bu öğeyi okuyamaz ve var olduğundan haberleri olmaz."
+          }
+        }
+      }
+    },
+    "Agents in this project can read visible notes over MCP. You always see every note." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu projedeki ajanlar görünür notları MCP üzerinden okuyabilir. Siz her notu her zaman görürsünüz."
+          }
+        }
+      }
+    },
+    "An agent may ask for it; you approve or deny each request." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir ajan isteyebilir; her isteği siz onaylar ya da reddedersiniz."
+          }
+        }
+      }
+    },
+    "Any agent session of this project with the vault grants may read it without asking." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu projenin kasa yetkileri olan her ajan oturumu sormadan okuyabilir."
+          }
+        }
+      }
+    },
+    "Ask each time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her seferinde sor"
+          }
+        }
+      }
+    },
+    "Block options" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blok seçenekleri"
+          }
+        }
+      }
+    },
+    "Checklist" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrol listesi"
+          }
+        }
+      }
+    },
+    "Checklist %lld/%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrol listesi %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "Copy — cleared from the clipboard after 30 seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyala — 30 saniye sonra panodan silinir"
+          }
+        }
+      }
+    },
+    "Delete Block" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloğu Sil"
+          }
+        }
+      }
+    },
+    "Delete Note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notu Sil"
+          }
+        }
+      }
+    },
+    "Delete this note?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu not silinsin mi?"
+          }
+        }
+      }
+    },
+    "Delete this vault item?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kasa öğesi silinsin mi?"
+          }
+        }
+      }
+    },
+    "Details" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrıntılar"
+          }
+        }
+      }
+    },
+    "Field" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alan"
+          }
+        }
+      }
+    },
+    "Generate a strong password" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güçlü bir parola üret"
+          }
+        }
+      }
+    },
+    "Hidden from agents" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajanlardan gizli"
+          }
+        }
+      }
+    },
+    "Insert" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekle"
+          }
+        }
+      }
+    },
+    "Insert & send" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekle ve gönder"
+          }
+        }
+      }
+    },
+    "Insert Secret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli Değeri Ekle"
+          }
+        }
+      }
+    },
+    "Insert from Notes…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notlardan Ekle…"
+          }
+        }
+      }
+    },
+    "Insert from project notes (⇧⌘K)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proje notlarından ekle (⇧⌘K)"
+          }
+        }
+      }
+    },
+    "Item" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öğe"
+          }
+        }
+      }
+    },
+    "Its values are removed from your Keychain. This cannot be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değerleri Anahtar Zinciri’nizden silinir. Bu geri alınamaz."
+          }
+        }
+      }
+    },
+    "Keep this project's context here: URLs, accounts, prompt snippets, checklists. Insert any of it into a session from the notes button." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projenin bağlamını burada tutun: URL’ler, hesaplar, prompt parçaları, kontrol listeleri. Herhangi birini notlar düğmesiyle bir oturuma ekleyin."
+          }
+        }
+      }
+    },
+    "Label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiket"
+          }
+        }
+      }
+    },
+    "Link" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı"
+          }
+        }
+      }
+    },
+    "Login" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giriş"
+          }
+        }
+      }
+    },
+    "Monospaced value" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eş aralıklı değer"
+          }
+        }
+      }
+    },
+    "New note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni not"
+          }
+        }
+      }
+    },
+    "New vault item" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni kasa öğesi"
+          }
+        }
+      }
+    },
+    "No agent has read this item." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu öğeyi henüz hiçbir ajan okumadı."
+          }
+        }
+      }
+    },
+    "No matches" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleşme yok"
+          }
+        }
+      }
+    },
+    "Not secret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli değil"
+          }
+        }
+      }
+    },
+    "Not secret — shown in lists" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli değil — listelerde gösterilir"
+          }
+        }
+      }
+    },
+    "Notes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notlar"
+          }
+        }
+      }
+    },
+    "One-time code (TOTP)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tek kullanımlık kod (TOTP)"
+          }
+        }
+      }
+    },
+    "Open link" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantıyı aç"
+          }
+        }
+      }
+    },
+    "Password" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parola"
+          }
+        }
+      }
+    },
+    "Pin to top" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En üste sabitle"
+          }
+        }
+      }
+    },
+    "Project vault" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proje kasası"
+          }
+        }
+      }
+    },
+    "Prompt text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prompt metni"
+          }
+        }
+      }
+    },
+    "Remove item" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öğeyi kaldır"
+          }
+        }
+      }
+    },
+    "Remove this secret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu gizli değeri kaldır"
+          }
+        }
+      }
+    },
+    "Reveal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Göster"
+          }
+        }
+      }
+    },
+    "Search notes, fields, snippets…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notlarda, alanlarda, parçalarda ara…"
+          }
+        }
+      }
+    },
+    "Secret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli değer"
+          }
+        }
+      }
+    },
+    "Secrets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli değerler"
+          }
+        }
+      }
+    },
+    "Sessions of this project" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu projenin oturumları"
+          }
+        }
+      }
+    },
+    "Show all %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü göster (%lld)"
+          }
+        }
+      }
+    },
+    "Show fewer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha az göster"
+          }
+        }
+      }
+    },
+    "Snippet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parça"
+          }
+        }
+      }
+    },
+    "Some" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bazı"
+          }
+        }
+      }
+    },
+    "Specific sessions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belirli oturumlar"
+          }
+        }
+      }
+    },
+    "Stored — type to replace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtlı — değiştirmek için yazın"
+          }
+        }
+      }
+    },
+    "Tags, separated by commas" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiketler, virgülle ayrılmış"
+          }
+        }
+      }
+    },
+    "Test accounts, passwords and API keys for this project, stored in your Keychain. You decide, item by item, which agents may read them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu projenin test hesapları, parolaları ve API anahtarları, Anahtar Zinciri’nizde saklanır. Hangi ajanların okuyabileceğine öğe öğe siz karar verirsiniz."
+          }
+        }
+      }
+    },
+    "The agent receives this secret. Once it has the value, Uncoil cannot take it back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajan bu gizli değeri alır. Değer bir kez ajana ulaştığında Uncoil onu geri alamaz."
+          }
+        }
+      }
+    },
+    "The note is removed from this project. This cannot be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not bu projeden kaldırılır. Bu geri alınamaz."
+          }
+        }
+      }
+    },
+    "The sessions checked below may read it without asking; any other session asks you first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aşağıda işaretli oturumlar sormadan okuyabilir; diğer her oturum önce size sorar."
+          }
+        }
+      }
+    },
+    "The value will be typed into the prompt, visible in the terminal and stored in the agent's transcript. Uncoil cannot take it back from there." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değer prompta yazılır, terminalde görünür ve ajanın konuşma kaydında saklanır. Uncoil onu oradan geri alamaz."
+          }
+        }
+      }
+    },
+    "This note is too long to save. Shorten it or split it into two notes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu not kaydedilemeyecek kadar uzun. Kısaltın ya da iki nota bölün."
+          }
+        }
+      }
+    },
+    "This note no longer exists." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu not artık yok."
+          }
+        }
+      }
+    },
+    "This project already has the maximum number of notes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu projede zaten en fazla sayıda not var."
+          }
+        }
+      }
+    },
+    "This project has no agent sessions yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu projede henüz ajan oturumu yok."
+          }
+        }
+      }
+    },
+    "This project has no notes yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu projede henüz not yok."
+          }
+        }
+      }
+    },
+    "URL" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL"
+          }
+        }
+      }
+    },
+    "Unknown session" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinmeyen oturum"
+          }
+        }
+      }
+    },
+    "Username" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanıcı adı"
+          }
+        }
+      }
+    },
+    "Value" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değer"
+          }
+        }
+      }
+    },
+    "Values are stored in your login Keychain, never in Uncoil's files. A one-time code field takes a base32 seed or an otpauth:// link; only the current code is ever shown or handed out." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değerler oturum Anahtar Zinciri’nizde saklanır, asla Uncoil’in dosyalarında değil. Tek kullanımlık kod alanı base32 bir anahtar ya da otpauth:// bağlantısı alır; yalnızca geçerli kod gösterilir ya da verilir."
+          }
+        }
+      }
+    },
+    "Vault" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasa"
+          }
+        }
+      }
+    },
+    "Vault item" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasa öğesi"
+          }
+        }
+      }
+    },
+    "Vault · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasa · %@"
+          }
+        }
+      }
+    },
+    "Visible to agents" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajanlara görünür"
+          }
+        }
+      }
+    },
+    "With label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiketle"
+          }
+        }
+      }
+    },
+    "copy a secret from the project vault" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proje kasasından gizli bir değer kopyalamak"
+          }
+        }
+      }
+    },
+    "current code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "geçerli kod"
+          }
+        }
+      }
+    },
+    "insert a secret from the project vault into a session" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proje kasasından bir oturuma gizli değer eklemek"
+          }
+        }
+      }
+    },
+    "show a secret from the project vault" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proje kasasından gizli bir değer göstermek"
+          }
+        }
+      }
+    },
+    "snippet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parça"
+          }
+        }
+      }
+    },
+    "whole note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tüm not"
+          }
+        }
+      }
+    },
+    "Read project notes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proje notlarını oku"
+          }
+        }
+      }
+    },
+    "uncoil_projects · uncoil_sessions · uncoil_agents · uncoil_artifacts · uncoil_tasks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uncoil_projects · uncoil_sessions · uncoil_agents · uncoil_artifacts · uncoil_tasks"
+          }
+        }
+      }
+    },
+    "uncoil_run · uncoil_system · uncoil_browser · uncoil_computer · uncoil_vault" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uncoil_run · uncoil_system · uncoil_browser · uncoil_computer · uncoil_vault"
+          }
+        }
+      }
+    },
+    "uncoil_vault — test accounts and API keys you keep in the Keychain. Each item also says who may read it, and some ask you every time. Off until you turn it on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uncoil_vault — Anahtar Zinciri’nde tuttuğunuz test hesapları ve API anahtarları. Her öğe kimin okuyabileceğini ayrıca belirtir; bazıları her seferinde size sorar. Siz açana kadar kapalıdır."
+          }
+        }
+      }
+    },
+    "Ten tools, each taking an action. Every one of them answers {\"action\":\"help\"} with its own documentation, which is the authoritative list — this page does not repeat it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On araç, her biri bir action alır. Her biri {\"action\":\"help\"} çağrısına kendi belgesiyle yanıt verir; yetkili liste odur — bu sayfa onu tekrarlamaz."
+          }
+        }
+      }
+    },
+    "Which of them a session may use is a permission, not a setting here: Computer Use, the vault, task deletion, orchestration, worktrees and merges stay off until granted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir oturumun hangilerini kullanabileceği burada bir ayar değil, bir izindir: Computer Use, kasa, görev silme, orkestrasyon, worktree’ler ve birleştirmeler izin verilene kadar kapalı kalır."
+          }
+        }
+      }
     }
 },
   "version" : "1.0"

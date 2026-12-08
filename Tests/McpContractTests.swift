@@ -237,6 +237,243 @@ final class McpContractTests: XCTestCase {
         }
     }
 
+    // MARK: - Project notes
+
+    /// Seeds the caller's project with one visible note (with a hidden block)
+    /// and one note hidden from agents.
+    private func seedNotes() throws -> (visible: ProjectNote, hidden: ProjectNote, hiddenBlock: NoteBlock) {
+        let notes = ProjectNotesStore(projectID: caller.projectID, dataDirectory: tempDir, saveDelay: .zero)
+        let secretBlock = NoteBlock(kind: .text("internal remark"), agentVisible: false)
+        var visible = try notes.create(title: "Staging", blocks: [
+            NoteBlock(kind: .field(label: "API base", value: "https://staging.example.com", monospaced: true)),
+            secretBlock,
+        ])
+        visible.tags = ["env"]
+        try notes.update(visible)
+        var hidden = try notes.create(title: "Private plan", blocks: [NoteBlock(kind: .text("not for agents"))])
+        hidden.agentVisible = false
+        try notes.update(hidden)
+        notes.flush()
+        return (notes.note(id: visible.id)!, hidden, secretBlock)
+    }
+
+    func testNotesAreReadOnlyCallerProjectAndHideWhatTheUserHid() async throws {
+        let seeded = try seedNotes()
+
+        let list = data(await call("uncoil_projects", "list_notes"))
+        let ids = list["notes"]?.arrayValue?.compactMap { $0.objectValue?["id"]?.stringValue } ?? []
+        XCTAssertEqual(ids, [seeded.visible.id.uuidString], "a hidden note is not listed")
+
+        let tagged = data(await call("uncoil_projects", "list_notes", ["tag": .string("ENV")]))
+        XCTAssertEqual(tagged["notes"]?.arrayValue?.count, 1)
+        let none = data(await call("uncoil_projects", "list_notes", ["query": .string("zzzz")]))
+        XCTAssertEqual(none["notes"]?.arrayValue?.count, 0)
+
+        let note = data(await call("uncoil_projects", "get_note", ["note_id": .string(seeded.visible.id.uuidString)]))
+        let content = note["external_content"]?.objectValue?["content"]?.objectValue
+        XCTAssertEqual(content?["source"]?.stringValue, "project_note")
+        let blocks = content?["blocks"]?.arrayValue ?? []
+        XCTAssertEqual(blocks.count, 1, "a hidden block is left out")
+        XCTAssertEqual(blocks.first?.objectValue?["value"]?.stringValue, "https://staging.example.com")
+        XCTAssertNotNil(note["external_content"]?.objectValue?["note"], "user-written text is marked untrusted")
+
+        let hidden = await call("uncoil_projects", "get_note", ["note_id": .string(seeded.hidden.id.uuidString)])
+        XCTAssertEqual(hidden.error?.code, ControlErrorCode.invalidArgument.rawValue,
+                       "a hidden note answers like an unknown one")
+
+        let elsewhere = await call("uncoil_projects", "list_notes", ["project_id": .string(UUID().uuidString)])
+        XCTAssertEqual(elsewhere.error?.code, ControlErrorCode.permissionDenied.rawValue)
+    }
+
+    func testNotesNeedTheirGrant() async throws {
+        _ = try seedNotes()
+        store.updateSession(caller.id) { $0.capabilities = ["projects.read"] }
+        let refused = await call("uncoil_projects", "list_notes")
+        XCTAssertEqual(refused.error?.code, ControlErrorCode.capabilityDisabled.rawValue)
+        XCTAssertTrue(PolicyEngine.defaultGrants.contains("notes.read"))
+    }
+
+    func testNotesAreReadsAndHaveNoWriteAction() async {
+        XCTAssertTrue(HelpRegistry.projects.isRead("list_notes"))
+        XCTAssertTrue(HelpRegistry.projects.isRead("get_note"))
+        XCTAssertFalse(HelpRegistry.projects.actionNames.contains { $0.contains("note") && !["list_notes", "get_note"].contains($0) })
+        XCTAssertTrue(CapabilityCatalog.all.contains { $0.key == "notes.read" })
+    }
+
+    // MARK: - Vault
+
+    private struct VaultFixture {
+        let store: VaultStore
+        let ask: VaultItem
+        let open: VaultItem
+        let never: VaultItem
+        let totp: VaultItem
+    }
+
+    private let vaultSecret = "s3cret-value-for-contract"
+
+    private func seedVault(grants: [String] = ["vault.list", "vault.read"]) -> VaultFixture {
+        let store = VaultStore(projectID: caller.projectID, dataDirectory: tempDir, backend: InMemoryVaultBackend())
+        router.vaultStoreProvider = { _ in store }
+        let askField = VaultField(label: "Password", kind: .password)
+        let ask = VaultItem(title: "Staging admin", username: "qa-admin", fields: [askField], agentAccess: .ask)
+        store.add(ask, values: [askField.id: vaultSecret])
+        let openField = VaultField(label: "Key", kind: .secret)
+        let open = VaultItem(title: "Test key", kind: .apiKey, fields: [openField], agentAccess: .projectSessions)
+        store.add(open, values: [openField.id: vaultSecret])
+        let neverField = VaultField(label: "Password", kind: .password)
+        let never = VaultItem(title: "Production root", fields: [neverField], agentAccess: .never)
+        store.add(never, values: [neverField.id: vaultSecret])
+        let codeField = VaultField(label: "2FA", kind: .totp)
+        let totp = VaultItem(title: "Admin 2FA", fields: [codeField], agentAccess: .projectSessions)
+        store.add(totp, values: [codeField.id: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"])
+        let base = Array(PolicyEngine.defaultGrants)
+        store.updateSession(caller.id, in: self.store, capabilities: base + grants)
+        return VaultFixture(store: store, ask: ask, open: open, never: never, totp: totp)
+    }
+
+    private func encoded(_ envelope: ControlEnvelope) -> String {
+        String(data: (try? JSONEncoder().encode(envelope)) ?? Data(), encoding: .utf8) ?? ""
+    }
+
+    func testVaultIsOptInAndGetIsAnEffect() async {
+        let body = data(await call("uncoil_system", "describe"))
+        var kinds: [String: String] = [:]
+        for capability in body["capabilities"]?.arrayValue ?? [] {
+            let name = capability.objectValue?["name"]?.stringValue ?? ""
+            for action in capability.objectValue?["actions"]?.arrayValue ?? [] {
+                let object = action.objectValue ?? [:]
+                kinds["\(name).\(object["name"]?.stringValue ?? "")"] = object["kind"]?.stringValue
+            }
+        }
+        XCTAssertEqual(kinds["uncoil_vault.list"], "read")
+        XCTAssertEqual(kinds["uncoil_vault.inspect"], "read")
+        XCTAssertEqual(kinds["uncoil_vault.get"], "effect")
+        XCTAssertEqual(kinds["uncoil_vault.totp"], "effect")
+        XCTAssertEqual(kinds["uncoil_projects.list_notes"], "read")
+
+        // Default grants see nothing.
+        let fixture = seedVault(grants: [])
+        let refused = await call("uncoil_vault", "list")
+        XCTAssertEqual(refused.error?.code, ControlErrorCode.capabilityDisabled.rawValue)
+        let get = await call("uncoil_vault", "get", ["item_id": .string(fixture.open.id.uuidString), "field_label": .string("Key")])
+        XCTAssertEqual(get.error?.code, ControlErrorCode.capabilityDisabled.rawValue)
+    }
+
+    func testVaultListIsMetadataOnlyAndHidesNeverItems() async {
+        let fixture = seedVault()
+        let envelope = await call("uncoil_vault", "list")
+        let items = data(envelope)["items"]?.arrayValue ?? []
+        let titles = items.compactMap { $0.objectValue?["title"]?.stringValue }.sorted()
+        XCTAssertEqual(titles, ["Admin 2FA", "Staging admin", "Test key"])
+        XCTAssertFalse(encoded(envelope).contains(vaultSecret), "list never carries a value")
+        let open = items.first { $0.objectValue?["id"]?.stringValue == fixture.open.id.uuidString }
+        XCTAssertEqual(open?.objectValue?["accessible_without_asking"], .bool(true))
+
+        let hidden = await call("uncoil_vault", "get", ["item_id": .string(fixture.never.id.uuidString), "field_label": .string("Password")])
+        XCTAssertEqual(hidden.error?.code, ControlErrorCode.invalidArgument.rawValue,
+                       "a never-shared item answers like an unknown one")
+    }
+
+    func testAProjectSessionsItemIsReadAndRecordedWithoutItsValue() async throws {
+        let fixture = seedVault()
+        let envelope = await call("uncoil_vault", "get", [
+            "item_id": .string(fixture.open.id.uuidString), "field_label": .string("key"),
+        ])
+        let body = data(envelope)
+        XCTAssertEqual(body["external_content"]?.objectValue?["value"]?.stringValue, vaultSecret)
+        XCTAssertNotNil(body["handling"])
+        XCTAssertEqual(fixture.store.reads(for: fixture.open.id).first?.outcome, .allowed)
+        let trail = try String(contentsOf: fixture.store.readsURL, encoding: .utf8)
+        XCTAssertFalse(trail.contains(vaultSecret))
+        XCTAssertNotNil(fixture.store.item(id: fixture.open.id)?.lastAgentReadAt)
+    }
+
+    func testAnUnverifiedCallerCannotReadAValue() async {
+        let fixture = seedVault()
+        let envelope = await call("uncoil_vault", "get", [
+            "item_id": .string(fixture.open.id.uuidString), "field_label": .string("Key"),
+        ], signature: .none)
+        XCTAssertEqual(envelope.error?.code, ControlErrorCode.identityUnverified.rawValue)
+        XCTAssertTrue(fixture.store.reads.isEmpty)
+    }
+
+    func testAnAskItemWaitsForTheUser() async throws {
+        let fixture = seedVault()
+        let permissions = try XCTUnwrap(router.permissions)
+        let args: [String: JSONValue] = [
+            "item_id": .string(fixture.ask.id.uuidString), "field_label": .string("Password"),
+            "reason": .string("log in to staging"), "timeout_s": .int(5),
+        ]
+        async let pending = call("uncoil_vault", "get", args)
+        var request: PermissionRequest?
+        for _ in 0..<50 where request == nil {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            request = permissions.pending().first { $0.grantKey == VaultPolicy.approvalKey }
+        }
+        let asked = try XCTUnwrap(request, "an approval request appears")
+        XCTAssertEqual(asked.targetSessionID, VaultPolicy.approvalTarget(itemID: fixture.ask.id))
+        XCTAssertTrue(asked.note?.contains("log in to staging") == true)
+        XCTAssertFalse(asked.note?.contains(vaultSecret) == true)
+        permissions.grant(id: asked.id, scope: .once)
+        let answered = await pending
+        XCTAssertEqual(data(answered)["external_content"]?.objectValue?["value"]?.stringValue, vaultSecret)
+        XCTAssertEqual(fixture.store.reads(for: fixture.ask.id).first?.outcome, .approved)
+
+        // A one-time approval is used up.
+        XCTAssertFalse(permissions.isGranted(from: caller.id.uuidString,
+                                             to: VaultPolicy.approvalTarget(itemID: fixture.ask.id),
+                                             key: VaultPolicy.approvalKey))
+    }
+
+    func testADeniedAskIsRefused() async throws {
+        let fixture = seedVault()
+        let permissions = try XCTUnwrap(router.permissions)
+        async let pending = call("uncoil_vault", "get", [
+            "item_id": .string(fixture.ask.id.uuidString), "field_label": .string("Password"), "timeout_s": .int(5),
+        ])
+        var request: PermissionRequest?
+        for _ in 0..<50 where request == nil {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            request = permissions.pending().first
+        }
+        permissions.deny(id: try XCTUnwrap(request).id)
+        let answered = await pending
+        XCTAssertEqual(answered.error?.code, ControlErrorCode.permissionDenied.rawValue)
+        XCTAssertFalse(encoded(answered).contains(vaultSecret))
+        XCTAssertEqual(fixture.store.reads(for: fixture.ask.id).first?.outcome, .denied)
+    }
+
+    func testAnUnansweredAskTimesOut() async {
+        let fixture = seedVault()
+        let answered = await call("uncoil_vault", "get", [
+            "item_id": .string(fixture.ask.id.uuidString), "field_label": .string("Password"), "timeout_s": .int(0),
+        ])
+        XCTAssertEqual(answered.error?.code, ControlErrorCode.timeout.rawValue)
+    }
+
+    func testTotpHandsOutACodeNeverTheSeed() async {
+        let fixture = seedVault()
+        let seedRead = await call("uncoil_vault", "get", [
+            "item_id": .string(fixture.totp.id.uuidString), "field_label": .string("2FA"),
+        ])
+        XCTAssertEqual(seedRead.error?.code, ControlErrorCode.invalidArgument.rawValue)
+        let code = data(await call("uncoil_vault", "totp", ["item_id": .string(fixture.totp.id.uuidString)]))
+        XCTAssertEqual(code["code"]?.stringValue?.count, 6)
+        XCTAssertNotNil(code["valid_for_s"]?.intValue)
+    }
+
+    func testVaultAnswersAreNeverReplayedFromTheIdempotencyLedger() async {
+        let fixture = seedVault()
+        let args: [String: JSONValue] = [
+            "item_id": .string(fixture.open.id.uuidString), "field_label": .string("Key"),
+            "idempotency_key": .string("k1"),
+        ]
+        _ = await call("uncoil_vault", "get", args)
+        _ = await call("uncoil_vault", "get", args)
+        XCTAssertEqual(fixture.store.reads(for: fixture.open.id).count, 2, "each call is its own recorded read")
+    }
+
     func testTheMcpEnvironmentCarriesATokenOnlyThatSessionVerifies() {
         let credentials = SessionCredentials(directory: tempDir)
         let environment = ControlProtocol.mcpEnvironment(for: caller, socketPath: "/tmp/x.sock", credentials: credentials)
@@ -699,5 +936,11 @@ final class ControlPlaneCancellationTests: XCTestCase {
         }
         guard result == 0 else { throw POSIXError(.ECONNREFUSED) }
         return fd
+    }
+}
+
+private extension VaultStore {
+    func updateSession(_ id: UUID, in projects: ProjectStore, capabilities: [String]) {
+        projects.updateSession(id) { $0.capabilities = capabilities }
     }
 }

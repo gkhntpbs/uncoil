@@ -52,7 +52,11 @@ sessions.read  sessions.read_all  sessions.control_children  sessions.control_al
 sessions.create_children  sessions.cross_project  sessions.organize
 artifacts.read  artifacts.write
 browser.use  browser.persistent_state
+tasks.read  tasks.write  runs.read  runs.write  runs.control
+notes.read
 ```
+
+`notes.read` covers the caller's own project notes only; agents cannot write notes.
 
 Opt-in grants, OFF by default and enabled explicitly:
 
@@ -63,7 +67,16 @@ computer.foreground_control bring_to_front (focus steal)
 sessions.approve           answer another session's approvals
 tasks.delete  tasks.orchestrate  tasks.worktree  tasks.merge
 blueprints.write
+vault.list                 which vault items exist (metadata only)
+vault.read                 vault values, subject to each item's agent access
 ```
+
+The vault grants sit on top of a second, per-item gate the user sets on each item:
+`never` (the default — not even listed), `ask`, `project_sessions` or
+`specific_sessions`. An `ask` read opens the approval window inline from
+`uncoil_vault get` — no separate `request_permission` round-trip — under the key
+`vault.read_item` and the target `vault:<itemID>`. The request carries the item, the
+field and the agent's stated `reason` for the window to show.
 
 `sessions.approve` is opt-in because answering an approval decides, on the user's
 behalf, that a command may run or a file may change. A session holding it for every
@@ -118,6 +131,7 @@ Computer Use and `bring_to_front` — the handler returns
 | `computer.foreground_control` | bring the bound window to the foreground |
 | `sessions.control` | submit / send_text / interrupt / resume on a session policy does not cover |
 | `sessions.close` | stop an unrelated session |
+| `vault.read_item` | read one vault item's values (target `vault:<itemID>`; asked for by `uncoil_vault get`/`totp` itself) |
 | `sessions.approve` | answer approvals of one target session |
 
 Explicit per-session capability overrides can still disable any default grant.

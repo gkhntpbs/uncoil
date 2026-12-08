@@ -56,6 +56,18 @@ child never started (daemon unreachable), the prompt is dropped; check `doctor`.
 `worktree_path` must exactly match a path from
 `uncoil_projects {"action":"list_worktrees"}` for that project.
 
+**`uncoil_vault get` → `INTERNAL_ERROR` "the value could not be read".**
+The item is allowed, but the Keychain did not hand the value over without a dialog.
+Either the login keychain is locked, or the build reading it is signed differently
+from the one that stored it (Debug and Release builds are different signers, and the
+legacy keychain ties each item's access list to the signature). Open the item in
+Uncoil and reveal it once; macOS asks whether this build may access it — choose
+Always Allow — and agent reads work again.
+
+**`uncoil_vault get` → `INVALID_ARGUMENT` "unknown vault item".**
+The item may exist but be set to **Never** for agents, which answers exactly like a
+missing item. Change its agent access in the project's Vault panel.
+
 ## Where to look
 
 - Decisions: `<AppSupport>/Uncoil/audit/<yyyy-mm-dd>.jsonl` (arg keys, not values).

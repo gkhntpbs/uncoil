@@ -13,6 +13,10 @@ import SwiftUI
 ///   -issues-expand <number> open that issue's details when the Issues screen opens
 ///   -route <route>         "project" (default) | "session" | "extensions" | "onboarding"
 ///   -chat-fixture          Uncoil Auto sessions play a scripted conversation
+///   -notes-fixture         the demo project has three notes (fields, a link,
+///                          a snippet, a checklist)
+///   -vault-fixture         the demo project has vault items, one per access
+///                          policy (values live in memory only)
 ///   -legacy-provider-fixture  the demo project also has a closed Gemini CLI
 ///                          session, so the legacy notice and the migration
 ///                          preview can be reached (needs `gemini` on PATH)
@@ -89,6 +93,12 @@ struct LaunchConfig {
     /// Seeds a closed Gemini CLI session into the demo project — the state the
     /// legacy-provider banner and the migration preview are for.
     let legacyProviderFixture: Bool
+    /// Seeds notes into the demo project, so the notes panel, the editor and
+    /// the session picker have something to show.
+    let notesFixture: Bool
+    /// Seeds vault items into the demo project. UI-test launches keep vault
+    /// values in memory, so this never touches the real keychain.
+    let vaultFixture: Bool
     /// Answers the handoff's "ask the outgoing agent" step with a stub script
     /// instead of a real CLI, so the whole ask-and-merge path runs in a test
     /// without a login or a quota. The path everything else takes is
@@ -139,6 +149,8 @@ struct LaunchConfig {
         economicsFixture = isUITesting && arguments.contains("-economics-fixture")
         usageFixtureTrust = isUITesting && arguments.contains("-usage-fixture-trust")
         legacyProviderFixture = isUITesting && arguments.contains("-legacy-provider-fixture")
+        notesFixture = isUITesting && arguments.contains("-notes-fixture")
+        vaultFixture = isUITesting && arguments.contains("-vault-fixture")
         handoffAgentStub = isUITesting && arguments.contains("-handoff-agent-stub")
         notificationSelfTest = arguments.contains("-notification-selftest")
         companionFixture = isUITesting
@@ -233,6 +245,70 @@ struct LaunchConfig {
         )
     }
 
+    /// Three notes covering every block kind, one of them pinned and one
+    /// hidden from agents.
+    @MainActor
+    static func seedFixtureNotes(projectID: UUID, dataDirectory: URL) {
+        let store = ProjectNotesStore(projectID: projectID, dataDirectory: dataDirectory, saveDelay: .zero)
+        guard store.notes.isEmpty else { return }
+        if var staging = try? store.create(title: "Staging setup", blocks: [
+            NoteBlock(kind: .field(label: "API base", value: "https://staging.example.com", monospaced: true)),
+            NoteBlock(kind: .field(label: "Admin user", value: "qa-admin", monospaced: true)),
+            NoteBlock(kind: .link(title: "Dashboard", url: "https://dashboard.example.com")),
+            NoteBlock(kind: .text("Staging is reset every night at 02:00 UTC.")),
+        ]) {
+            staging.tags = ["env", "qa"]
+            staging.isPinned = true
+            try? store.update(staging)
+        }
+        _ = try? store.create(title: "Prompt: review style", blocks: [
+            NoteBlock(kind: .snippet(
+                label: "Review",
+                body: "Review this diff for race conditions and missing tests. Answer with a short list."
+            )),
+        ])
+        if var release = try? store.create(title: "Release checklist", blocks: [
+            NoteBlock(kind: .checklist([
+                ChecklistItem(text: "Bump the version", done: true),
+                ChecklistItem(text: "Close the CHANGELOG section", done: true),
+                ChecklistItem(text: "Run the unit suite"),
+                ChecklistItem(text: "Tag the release"),
+            ])),
+        ]) {
+            release.agentVisible = false
+            try? store.update(release)
+        }
+        store.flush()
+    }
+
+    /// Vault items covering each access policy. Values are fixture strings,
+    /// stored in whatever backend the store has — memory under UI testing.
+    @MainActor
+    static func seedFixtureVault(into store: VaultStore, allowedSession: UUID?) {
+        guard store.items.isEmpty else { return }
+        let password = VaultField(label: "Password", kind: .password)
+        let code = VaultField(label: "2FA", kind: .totp)
+        store.add(VaultItem(
+            title: "Staging admin", kind: .login, url: "https://staging.example.com",
+            username: "qa-admin", fields: [password, code], agentAccess: .ask
+        ), values: [password.id: "fixture-password-1", code.id: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"])
+        let key = VaultField(label: "Secret key", kind: .secret)
+        store.add(VaultItem(
+            title: "Stripe test key", kind: .apiKey, fields: [key],
+            agentAccess: .projectSessions
+        ), values: [key.id: "sk_test_fixture"])
+        let token = VaultField(label: "Token", kind: .secret)
+        store.add(VaultItem(
+            title: "Analytics token", kind: .apiKey, fields: [token],
+            agentAccess: .specificSessions, allowedSessionIDs: allowedSession.map { [$0] } ?? []
+        ), values: [token.id: "analytics-fixture"])
+        let root = VaultField(label: "Password", kind: .password)
+        store.add(VaultItem(
+            title: "Production root", kind: .login, username: "root", fields: [root],
+            agentAccess: .never
+        ), values: [root.id: "never-share-me"])
+    }
+
     /// Seeds fixture data. Runs on first launch of a UI-testing session.
     @MainActor
     func seedFixture(projectStore: ProjectStore) {
@@ -290,6 +366,15 @@ struct LaunchConfig {
             $0.providerSessionID = "019efe2f-5276-77c2-bd90-5191ecd4b7a0"
         }
         projectStore.markSessionEnded(history.id, exitCode: 0)
+        if notesFixture {
+            Self.seedFixtureNotes(projectID: project.id, dataDirectory: root)
+        }
+        if vaultFixture {
+            Self.seedFixtureVault(
+                into: VaultStore.shared(for: project.id),
+                allowedSession: main.id
+            )
+        }
         if legacyProviderFixture {
             let legacy = projectStore.createSession(
                 projectID: project.id, provider: .gemini, accountID: nil, title: "gemini: old task"

@@ -1,8 +1,8 @@
 # MCP control plane — capabilities & actions
 
-Nine MCP tools (capabilities): `uncoil_sessions`, `uncoil_agents`, `uncoil_projects`,
+Ten MCP tools (capabilities): `uncoil_sessions`, `uncoil_agents`, `uncoil_projects`,
 `uncoil_artifacts`, `uncoil_tasks`, `uncoil_run`, `uncoil_system`, `uncoil_browser`,
-`uncoil_computer`. Every call is `{"action": "...", ...args}`. Each tool
+`uncoil_computer`, `uncoil_vault`. Every call is `{"action": "...", ...args}`. Each tool
 also exposes `{"action":"help"}` (whole tool) and `{"action":"help","for_action":"x"}`
 (one action) — the authoritative, always-current docs live in `HelpRegistry.swift`;
 this file summarizes them.
@@ -52,8 +52,8 @@ remembered.
 
 ## uncoil_projects
 
-Inspect projects and worktrees, create worktrees, enumerate presets, and read
-or write blueprints.
+Inspect projects and worktrees, create worktrees, enumerate presets, read
+or write blueprints, and read the user's notes for the caller's project.
 
 | action | grant | params | returns |
 |---|---|---|---|
@@ -69,6 +69,8 @@ or write blueprints.
 | `inspect_blueprint` | projects.read | `blueprint_id` | one blueprint object |
 | `save_blueprint` | **blueprints.write** | `name` (1–60), `prompt` (≤ 8000), `icon?`, `blueprint_id?` | the stored blueprint |
 | `delete_blueprint` | **blueprints.write** | `blueprint_id` | `{deleted}` |
+| `list_notes` | notes.read | `query?`, `tag?` | `notes:[{id,title,tags,pinned,updated_at,block_count}]` |
+| `get_note` | notes.read | `note_id` | `{id,title,tags,updated_at,external_content:{note,content:{source:"project_note",blocks}}}` |
 
 `context` is the project context block Uncoil hands an agent at launch (Claude:
 `--append-system-prompt`; Codex: `developer_instructions`) — today the SSH hosts
@@ -83,6 +85,17 @@ leave instructions behind for a session that has not started yet. Anything
 written through this surface is stored as a draft: `needs_review` is true and
 `starts_immediately` is forced false, so it cannot open a session by itself
 until a person has opened and kept it. See `../extensions/BLUEPRINTS.md`.
+
+Project notes are what the user keeps on the project page: free text, labelled
+fields, links, prompt snippets and checklists, stored under Application Support
+(`projects/<id>/notes/notes.json`), never in the repository. Agents read them and
+never write them — a writable note would be a prompt planted for the next session,
+the same reason blueprints are opt-in to write. Only the caller's own project is
+readable; another `project_id` is `PERMISSION_DENIED`. Notes and blocks the user
+marked hidden from agents are left out, and a hidden note answers like an unknown
+one. Block shapes: `text{text}`, `field{label,value}`, `link{title,url}`,
+`snippet{label,body}`, `checklist{items:[{text,done}]}`. The content is user-written
+and returned under `external_content`.
 
 ## uncoil_sessions
 
@@ -226,3 +239,36 @@ update remedy, and Settings › Integrations › Drivers offers the update — o
 the user's click. Older releases drive Playwright's headless shell, newer ones are
 a native binary driving Chrome (a detected Chrome/Brave, or one fetched with
 `agent-browser install`); the runtime check follows whichever is installed.
+
+## uncoil_vault
+
+The caller project's secrets: test accounts, passwords, API keys and one-time
+codes. Values live in the macOS login Keychain (service
+`com.gokhantopbas.uncoil.vault.v1`); Uncoil's files hold metadata only.
+
+| action | kind | grant | params | returns |
+|---|---|---|---|---|
+| `list` | read | **vault.list** | `query?` | `items:[{id,title,kind,url,username,fields:[{id,label,kind}],agent_access,accessible_without_asking}]` |
+| `inspect` | read | **vault.list** | `item_id` or `item_title` | one item, plus its notes under `external_content` |
+| `get` | effect | **vault.read** | `item_id`/`item_title`, `field_id`/`field_label`, `reason?` (≤ 200), `timeout_s?` (0–300, default 120) | `{item_id,field_id,label,kind,external_content:{source:"vault",value},handling}` |
+| `totp` | effect | **vault.read** | `item_id`/`item_title`, `field_id?`, `reason?`, `timeout_s?` | `{item_id,field_id,code,valid_for_s}` |
+
+Both grants are opt-in. Even with them, each item's **agent access** decides:
+
+| agent access | `list` | `get` / `totp` |
+|---|---|---|
+| `never` (default) | not listed; answers like an unknown item | — |
+| `ask` | listed | approval window every time (Once or Until Revoked) |
+| `project_sessions` | listed | answered at once for any verified session of the project |
+| `specific_sessions` | listed | answered at once for the listed sessions, approval for the rest |
+
+`get` and `totp` are effects, so only a verified session (valid `UNCOIL_SESSION_TOKEN`)
+reaches them. A TOTP seed is never returned — `get` on a one-time code field is
+`INVALID_ARGUMENT`; `totp` returns the current code. A denied request is
+`PERMISSION_DENIED` (the decision is reused until the user removes it in Settings →
+Permissions), an unanswered one `TIMEOUT`. Vault answers are never replayed from the
+idempotency ledger, never emitted as events, and every read is recorded by id and
+outcome — never by value — in the item's read history and the audit log. A locked
+keychain, or one waiting for the user to allow a newly signed build, is
+`INTERNAL_ERROR` rather than a dialog the agent would wait on.
+

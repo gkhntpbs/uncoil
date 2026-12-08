@@ -219,6 +219,12 @@ struct ProjectDashboardView: View {
                 )
             }
             summaryStrip
+            if !isWide {
+                // Pinned: on a narrow page the notes come straight after the
+                // summary rather than below the sessions.
+                ProjectNotesPanel(project: project)
+                ProjectVaultPanel(project: project)
+            }
             if isWide {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(alignment: .leading, spacing: 14) {
@@ -243,6 +249,12 @@ struct ProjectDashboardView: View {
 
     @ViewBuilder
     private var sideColumn: some View {
+        if isWide {
+            // Pinned to the top of the side column: the project's own
+            // context, always in the same place.
+            ProjectNotesPanel(project: project)
+            ProjectVaultPanel(project: project)
+        }
         // What this project could turn on. Only here, because the tabs
         // deliberately show nothing for an area with nothing in it, and
         // without this there would be no way to find the feature at all.

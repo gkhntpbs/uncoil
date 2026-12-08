@@ -8,7 +8,7 @@ import Foundation
 enum CapabilityCatalog {
     /// Capability domains, in display order.
     enum Domain: String, CaseIterable, Identifiable {
-        case projects, worktrees, sessions, tasks, runs, browser, computer, artifacts
+        case projects, worktrees, sessions, tasks, runs, browser, computer, artifacts, vault
         var id: String { rawValue }
 
         var title: String {
@@ -21,6 +21,7 @@ enum CapabilityCatalog {
             case .browser: "Browser"
             case .computer: "Bilgisayar"
             case .artifacts: "Artifact"
+            case .vault: "Vault"
             }
         }
 
@@ -34,6 +35,7 @@ enum CapabilityCatalog {
             case .browser: "world"
             case .computer: "device-desktop"
             case .artifacts: "file-text"
+            case .vault: "shield-lock"
             }
         }
     }
@@ -61,6 +63,20 @@ enum CapabilityCatalog {
         .init(key: "blueprints.write", domain: .projects,
               label: "Write a blueprint",
               detail: "Can save and delete project blueprints. A blueprint an agent writes is stored as a draft and never starts a session on its own.",
+              risky: true),
+
+        .init(key: "notes.read", domain: .projects,
+              label: "Read project notes",
+              detail: "Reads the notes kept for its own project. Notes and blocks hidden from agents are never returned; agents cannot write notes.",
+              risky: false),
+
+        .init(key: "vault.list", domain: .vault,
+              label: "List vault items",
+              detail: "Sees which secrets its project's vault holds — titles, usernames and field names, never values. Items set to Never stay invisible.",
+              risky: false),
+        .init(key: "vault.read", domain: .vault,
+              label: "Read vault secrets",
+              detail: "Can receive a secret value or a one-time code, subject to each item's agent access: Never refuses, Ask each time shows you an approval.",
               risky: true),
 
         .init(key: "worktrees.read", domain: .worktrees,

@@ -63,6 +63,12 @@ struct SessionMenuContent: View {
             NSPasteboard.general.setString(directory.path, forType: .string)
         }
 
+        Divider()
+        Button(String(localized: "Insert from Notes…")) {
+            NotificationCenter.default.post(name: .openNotesPicker, object: record.id)
+        }
+        .keyboardShortcut("k", modifiers: [.command, .shift])
+
         if let onHandoff {
             Divider()
             Button(String(localized: "Hand the Work to Another Agent…"), action: onHandoff)

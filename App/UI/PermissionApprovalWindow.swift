@@ -63,7 +63,7 @@ final class PermissionApprovalWindow: NSObject, NSWindowDelegate {
         let content = NSHostingView(rootView: PermissionApprovalView(
             request: request,
             caller: sessionName(request.fromSessionID),
-            target: request.targetSessionID.map(sessionName),
+            target: request.targetSessionID.map { targetName($0, from: request.fromSessionID) },
             decide: { [weak self] scope in
                 guard let self else { return }
                 if let scope {
@@ -81,6 +81,17 @@ final class PermissionApprovalWindow: NSObject, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if let displayedID { permissions.deny(id: displayedID) }
         return false
+    }
+
+    /// A session, or — for a vault read — the vault item being asked for.
+    private func targetName(_ raw: String, from caller: String) -> String {
+        guard raw.hasPrefix("vault:") else { return sessionName(raw) }
+        let itemID = UUID(uuidString: String(raw.dropFirst("vault:".count)))
+        let projectID = projects.sessions.first { $0.id.uuidString == caller }?.projectID
+        if let itemID, let projectID, let item = VaultStore.shared(for: projectID).item(id: itemID) {
+            return String(localized: "Vault · \(item.title)")
+        }
+        return String(localized: "Vault item")
     }
 
     private func sessionName(_ raw: String) -> String {
@@ -112,6 +123,11 @@ private struct PermissionApprovalView: View {
             String(localized: "The agent can stop the target session.")
         case "sessions.approve":
             String(localized: "The agent can answer the target session's approvals on your behalf, allowing commands and file changes.")
+        case VaultPolicy.approvalKey:
+            // The field and the agent's own reason come first: they are what
+            // the user is actually deciding about.
+            (request.note.map { $0 + "\n" } ?? "")
+                + String(localized: "The agent receives this secret. Once it has the value, Uncoil cannot take it back.")
         default:
             request.grantKey
         }
@@ -151,6 +167,8 @@ private struct PermissionApprovalView: View {
                 .foregroundStyle(.white.opacity(0.65))
                 .multilineTextAlignment(.center)
                 .lineSpacing(3)
+                .lineLimit(4)
+                .minimumScaleFactor(0.75)
                 .frame(height: 76)
                 .accessibilityIdentifier("permission.detail")
                 .padding(.top, 12)

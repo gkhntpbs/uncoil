@@ -84,3 +84,29 @@ computer actions operate on the per-session bound window in the background.
 `agent-browser` and `cua-driver` are optional external CLIs. Uncoil never installs them
 silently. Any install of these drivers, or any remote install script, MUST be run only
 with explicit user approval.
+
+## Vault secrets
+
+The project vault keeps secret values in the macOS login Keychain as generic
+passwords (`AfterFirstUnlockThisDeviceOnly`, never synchronised). Uncoil's own files
+hold metadata only: titles, usernames, URLs, field labels and the read history.
+
+| Threat | Mitigation |
+|---|---|
+| A prompt-injected agent exfiltrates secrets | `vault.list` and `vault.read` are opt-in; each item defaults to `never` and is then not even listed; `ask` items show the user the item, field and stated reason; values come back under `external_content` with handling instructions; every read is recorded |
+| Another local process pretends to be a session | 0600 euid-checked socket; HMAC session token; `get`/`totp` are effects, so an unverified caller never reaches them |
+| A child escalates | Child grants are an intersection; no built-in preset carries vault grants |
+| Values leak into logs or events | The audit log records item and field ids and the outcome; no event-hub emission; vault answers are excluded from the idempotency ledger; UI-test journals record `vault:<item>/<field>`, never the value |
+| A seed leaks | TOTP seeds never leave the store; only the current code does |
+| Clipboard sniffing | Copies carry `org.nspasteboard.ConcealedType` and are cleared after 30 seconds unless something else was copied since |
+| An unattended Mac | Revealing, copying or inserting a value asks for the owner's Touch ID or password (one check covers a minute) and a revealed value hides itself after 20 seconds |
+| Agent blocks on a system dialog | Agent reads never allow Keychain UI; a locked keychain or an ACL prompt is an error the agent can report |
+
+A value inserted into a session's prompt, or handed to an agent, is in that agent's
+transcript from then on; Uncoil cannot take it back. The picker says so the first
+time, and never inserts-and-sends a secret in one keystroke.
+
+Environment-variable injection of secrets at launch is deliberately not offered: the
+environment is visible to every child process and cannot be revoked or audited per
+read.
+
